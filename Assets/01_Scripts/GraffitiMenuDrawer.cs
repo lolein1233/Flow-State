@@ -44,6 +44,12 @@ public class GraffitiMenuDrawer : MonoBehaviour
     void Update()
     {
         if (PauseMenuController.GameplayInputBlocked) return;
+        if (quickPainter != null && (quickPainter.BookOpen || quickPainter.MenuClosedThisFrame)) return;
+        if (fps != null && fps.IsGraffitiMode() && fps.Backpack != null && fps.Backpack.Equipped == BackpackItem.Rodillo)
+        {
+            if (currentMenu != null) CloseMenu();
+            return;
+        }
         if (quickPainter != null && quickPainter.IsQuickMode)
         {
             if (currentMenu != null) CloseMenu();

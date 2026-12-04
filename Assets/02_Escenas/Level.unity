@@ -2409,7 +2409,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 7ef00f3e08b60f7419be85f6d99621dc, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -2839,6 +2839,10 @@ PrefabInstance:
     - target: {fileID: 919132149155446097, guid: ba760ce9947fe934da87759abe10b1b0, type: 3}
       propertyPath: m_Name
       value: Blocking_HQ
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: ba760ce9947fe934da87759abe10b1b0, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -3794,7 +3798,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &2066424525
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3951,7 +3955,10 @@ MonoBehaviour:
   walkSpeed: 4.5
   sprintSpeed: 8
   acceleration: 16
+  deceleration: 20
   airControl: 0.45
+  airDeceleration: 1.4
+  directionChangeBoost: 1.5
   rotationSmoothTime: 0.08
   sprintKey: 304
   jumpKey: 32
@@ -3978,6 +3985,9 @@ MonoBehaviour:
   thirdPersonRotationSharpness: 18
   thirdPersonLookAheadDistance: 0.62
   thirdPersonLookAheadSmoothTime: 0.16
+  thirdPersonLateralLookAheadMultiplier: 0
+  thirdPersonBackwardLookAheadMultiplier: 0.3
+  thirdPersonLookAheadDeadZone: 0.2
   thirdPersonMinCameraDistance: 0.28
   cameraCollisionSnapSmoothTime: 0.025
   cameraCollisionReturnSmoothTime: 0.18
@@ -3992,6 +4002,9 @@ MonoBehaviour:
   parkourMask:
     serializedVersion: 2
     m_Bits: 4294967295
+  movementCollisionMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
   wallCheckDistance: 1.15
   wallCheckHeight: 1.05
   vaultMaxHeight: 1.15
@@ -4004,6 +4017,7 @@ MonoBehaviour:
   climbArcHeight: 0.25
   landingProbeHeight: 2.4
   wallProbeRadius: 0.16
+  groundProbeRadius: 0.18
   landingClearance: 0.06
   minimumGroundNormal: 0.55
   lowVaultMaxHeight: 0.65
@@ -4034,6 +4048,9 @@ MonoBehaviour:
   climbInputDeadZone: 0.08
   climbAnimationResponse: 10
   climbContactGraceTime: 0.12
+  climbProbeVerticalSpread: 0.5
+  climbProbeSideSpread: 0.24
+  climbNormalContinuityWeight: 0.45
   enableWallJump: 1
   wallJumpDistance: 4.25
   wallJumpDuration: 0.58
@@ -4043,6 +4060,7 @@ MonoBehaviour:
   wallJumpProbeRadius: 0.2
   fallingAnimationVelocity: -0.85
   minimumFallingAirTime: 0.12
+  minimumFallingDistance: 0.35
   landingAnimationLeadTime: 0.34
   landingAnimationProbeDistance: 4
   enableAirRoll: 1
@@ -4051,12 +4069,25 @@ MonoBehaviour:
   visualRoot: {fileID: 1969941081}
   animator: {fileID: 1969941080}
   hideVisualInGraffitiMode: 1
+  useGroundContactShadow: 1
+  walkAnimationReferenceSpeed: 1.1
+  runAnimationReferenceSpeed: 3.5
   alignFeetToGroundOnStart: 1
   controllerSkinWidthOnGround: 0.03
   footGroundPadding: 0.015
   footGroundProbeHeight: 5
   footGroundProbeDistance: 20
   maxFootGroundSnap: 0.35
+  groundedStepOffset: 0.52
+  airborneStepOffset: 0
+  groundSnapDistance: 0.52
+  groundSnapSpeed: 13
+  groundStickVelocity: 3.5
+  groundProbeStartOffset: 0.06
+  groundProbeRadiusScale: 0.74
+  jumpGroundProbeLockout: 0.16
+  stepSurfaceProbeInset: 0.16
+  stepHeightTolerance: 0.06
 --- !u!114 &2066424530
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4101,10 +4132,14 @@ MonoBehaviour:
   depthSensitivity: 0.11
   handResponse: 18
   maximumWristRotation: {x: 16, y: 22, z: 7}
+  linearHandDeltaRadius: 0.03
+  maximumHandDeltaRadius: 0.045
   handComfortZone: 0.68
   maximumEdgeCameraShare: 0.94
   edgeCameraDegreesPerMouseUnit: {x: 3.2, y: 2.8}
+  maximumCameraDegreesPerFrame: {x: 0.48, y: 0.4}
   useAdaptiveSprayDistance: 1
+  gestureIntentSensitivity: {x: 0.045, y: 0.045}
   adaptivePrecisionCone: 0.03
   adaptiveIdleCone: 0.32
   precisionGestureSpeed: 0.55
@@ -4112,9 +4147,11 @@ MonoBehaviour:
   cornerStartDegreesPerSecond: 150
   cornerFullDegreesPerSecond: 650
   cornerPrecision: 0.86
+  immediateGestureWeight: 0.76
   gestureSpeedResponse: 14
   coneExpandResponse: 8.5
   conePrecisionResponse: 13
+  immediateConeAttack: 0.26
   menuOpen: 0
   currentSprayColor: {r: 0, g: 0, b: 0, a: 1}
   brushMinSize: 0.08
@@ -4501,6 +4538,10 @@ PrefabInstance:
     - target: {fileID: 919132149155446097, guid: 14876a13f2b8f8d4d82c38d979942aad, type: 3}
       propertyPath: m_Name
       value: Scenario_FS
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 14876a13f2b8f8d4d82c38d979942aad, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

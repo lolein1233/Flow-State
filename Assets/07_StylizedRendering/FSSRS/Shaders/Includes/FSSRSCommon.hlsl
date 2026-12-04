@@ -35,4 +35,17 @@ inline float FSSRS_Hash21(float2 p)
     return frac(p.x * p.y);
 }
 
+inline float FSSRS_ComicPose(float tick)
+{
+    return floor(tick) + smoothstep(0.35, 1.0, frac(tick));
+}
+
+inline half3 FSSRS_ComicPigmentCycle(float2 pixelPosition, float time)
+{
+    float cycle = frac((pixelPosition.x + pixelPosition.y * 1.37h) * 0.007h - time * 0.32h);
+    half3 color = lerp(_FSSRS_AccentColor.rgb, _FSSRS_MidColor.rgb, smoothstep(0.0, 0.40, cycle));
+    color = lerp(color, _FSSRS_HighlightColor.rgb, smoothstep(0.40, 0.75, cycle));
+    return lerp(color, _FSSRS_AccentColor.rgb, smoothstep(0.75, 1.0, cycle));
+}
+
 #endif

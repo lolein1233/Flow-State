@@ -1,0 +1,270 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: db528e73f2d74491ba582e95615a9347, type: 3}
+  m_Name: PisarElCielo
+  m_EditorClassIdentifier: 
+  missionId: ciudad-nueva-l01
+  title: Pisar el cielo
+  startCheckpoint: CN_A01_Checkpoint
+  events:
+  - id: Intro
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: tutorial.SprayCollected
+    from: 0
+    to: -1
+    requires: []
+    checkpoint: ""
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: tutorial.WallPainted
+    from: 0
+    to: -1
+    requires:
+    - tutorial.SprayCollected
+    checkpoint: ""
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: tutorial.Completed
+    from: 0
+    to: -1
+    requires:
+    - tutorial.WallPainted
+    checkpoint: ""
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Accept
+    from: 0
+    to: 1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: LeaveBase
+    from: 1
+    to: 2
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Nina
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Supplies
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Map
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Plaza
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Rooftops
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: ServiceRoad
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: FirstTagStart
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: FirstTagPainted
+    from: -1
+    to: -1
+    requires:
+    - FirstTagStart
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Kiosk
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: BoxPickup
+    from: -1
+    to: -1
+    requires:
+    - Kiosk
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: BoxDelivery
+    from: -1
+    to: -1
+    requires:
+    - BoxPickup
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Mural
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Neighbor
+    from: -1
+    to: -1
+    requires:
+    - Mural
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: SecretRoute
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 5, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Latch
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: TowerPerimeter
+    from: 2
+    to: 3
+    requires: []
+    checkpoint: CN_A03_TowerPerimeter
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Landing
+    from: 3
+    to: -1
+    requires: []
+    checkpoint: CN_A03_LandingCheckpoint
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: WhiteTags
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Evidence
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: UpperPlatform
+    from: 3
+    to: 4
+    requires: []
+    checkpoint: CN_A03_BillboardReached
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: FalseSignature
+    from: -1
+    to: -1
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: work.Overpaint
+    from: 4
+    to: 5
+    requires: []
+    checkpoint: CN_A05_PreEncounterCheckpoint
+    reputation: {x: 15, y: 20, z: 5}
+    relationships: {x: -2, y: 0, z: 2}
+  - id: work.Respect
+    from: 4
+    to: 5
+    requires: []
+    checkpoint: CN_A05_PreEncounterCheckpoint
+    reputation: {x: 20, y: 5, z: 15}
+    relationships: {x: 2, y: 0, z: -1}
+  - id: work.Expose
+    from: 4
+    to: 5
+    requires: []
+    checkpoint: CN_A05_PreEncounterCheckpoint
+    reputation: {x: 15, y: -5, z: 25}
+    relationships: {x: 1, y: 2, z: -1}
+  - id: encounter.Defended
+    from: 5
+    to: 6
+    requires: []
+    checkpoint: 
+    reputation: {x: 5, y: 10, z: 0}
+    relationships: {x: -1, y: 1, z: 1}
+  - id: encounter.Escaped
+    from: 5
+    to: 6
+    requires: []
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: PlazaReturn
+    from: 6
+    to: -1
+    requires: []
+    checkpoint: CN_A06_PlazaReturn
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: CleanupFinished
+    from: 6
+    to: 7
+    requires:
+    - PlazaReturn
+    checkpoint: 
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}
+  - id: Debrief
+    from: 7
+    to: 8
+    requires: []
+    checkpoint: CN_A06_MissionCompleted
+    reputation: {x: 0, y: 0, z: 0}
+    relationships: {x: 0, y: 0, z: 0}

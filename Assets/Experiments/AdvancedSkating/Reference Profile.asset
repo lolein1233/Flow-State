@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4da6560a389303d459a3b0b929a0bba0, type: 3}
+  m_Name: Reference Profile
+  m_EditorClassIdentifier: 
+  unityUnitsPerSourceUnit: 0.1
+  solidLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  groundProbe: 0.22
+  railCatchRadius: 0.42
+  wallReach: 0.36
+  railEntryAngle: 45
+  minimumGrindSpeed: 0.45
+  minimumWallSpeed: 0.8
+  sideCollisionRetention: 0.5
+  propulsionKey: 101
+  trickKey: 116
+  exitSurfaceKey: 306

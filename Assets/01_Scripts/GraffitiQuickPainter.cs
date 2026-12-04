@@ -17,7 +17,6 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     public Vector2 sizeMultiplierRange = new Vector2(0.4f, 2.5f);
     [Range(0.01f, 0.5f)] public float sizeChangePerStep = 0.12f;
     [SerializeField] float selectedSizeMultiplier = 1f;
-    public KeyCode toggleModeKey = KeyCode.E;
     [Min(1)] public int maximumPieces = 128;
     public int selectedIndex;
     GraffitiMenuDrawer drawer;
@@ -27,6 +26,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     int pieceCount;
     int menuClosedFrame = -1;
     int selectedFrame = -1;
+    bool pendingNotebookArtwork;
 
     public bool IsQuickMode { get; private set; }
     public bool StrokeActive { get; private set; }
@@ -46,6 +46,13 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         if (freeModeHint != null) freeModeHint.SetActive(false);
     }
 
+    void Start()
+    {
+        if (freeModeHint == null || player == null || player.Backpack == null) return;
+        var hint = freeModeHint.GetComponentInChildren<TMP_Text>(true);
+        if (hint != null) hint.text = "GRAFFITI LIBRE   ·   [" + player.Backpack.OpenKey + "] MOCHILA";
+    }
+
     void Update()
     {
         if (PauseMenuController.GameplayInputBlocked) return;
@@ -55,17 +62,16 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(toggleModeKey) && (painter == null || !painter.menuOpen || BookOpen))
-            SetQuickMode(!IsQuickMode);
-        else if (IsQuickMode && Input.GetKeyDown(KeyCode.Q))
+        if (pendingNotebookArtwork)
         {
-            if (BookOpen) book.Close(); else OpenBook();
+            pendingNotebookArtwork = false;
+            SetQuickMode(true, false);
         }
-        else if (BookOpen && Input.GetKeyDown(KeyCode.Escape)) book.Close();
 
         if (BookOpen)
         {
-            if (Input.GetKeyDown(KeyCode.RightArrow)) book.ChangePage(1);
+            if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.Escape)) book.Close();
+            else if (Input.GetKeyDown(KeyCode.RightArrow)) book.ChangePage(1);
             if (Input.GetKeyDown(KeyCode.LeftArrow)) book.ChangePage(-1);
         }
         if (Input.mouseScrollDelta.y != 0f) AdjustSize(Input.mouseScrollDelta.y);
@@ -84,18 +90,36 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
 
     public void SetQuickMode(bool quick)
     {
+        pendingNotebookArtwork = false;
+        SetQuickMode(quick, true);
+    }
+
+    void SetQuickMode(bool quick, bool openBook)
+    {
         if (quick && (player == null || !player.IsGraffitiMode() || Selected == null || book == null)) return;
         if (painter != null) painter.CancelPaintingForMenu();
         if (drawer != null && drawer.IsMenuOpen) drawer.CloseMenu();
         if (BookOpen) book.Close();
         IsQuickMode = quick;
         StrokeActive = false;
-        if (quick) OpenBook();
+        if (quick && openBook) OpenBook();
         else
         {
             HidePreview();
             if (modeHud != null) modeHud.SetActive(false);
         }
+    }
+
+    public void OpenFromBackpack()
+    {
+        if (book == null || player == null) return;
+        if (player.IsGraffitiMode())
+        {
+            painter?.CancelPaintingForMenu();
+            book.OpenForDrawing();
+            HidePreview();
+        }
+        else book.OpenForExploration(Mathf.Max(0, selectedIndex / 6), true);
     }
 
     public void OpenBook()
@@ -117,7 +141,11 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         if (library == null || index < 0 || index >= library.Length) return;
         selectedIndex = index;
         selectedFrame = Time.frameCount;
+        bool fromBackpack = book != null && book.PreparesArtwork;
         if (BookOpen) book.Close();
+        if (!fromBackpack || player == null) return;
+        if (player.IsGraffitiMode()) SetQuickMode(true, false);
+        else pendingNotebookArtwork = true;
     }
 
     public bool CanStartThisFrame => selectedFrame != Time.frameCount && !BookOpen;
@@ -201,7 +229,8 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         bool valid = hitWall && CanPlace(hit, Selected, selectedSizeMultiplier) && pieceCount < maximumPieces;
         if (modeLabel != null) modeLabel.text = "GRAFFITI RÁPIDO  /  " + Selected.title.ToUpperInvariant() +
             "  ·  " + Mathf.RoundToInt(selectedSizeMultiplier * 100f) + "%" +
-            "\n[E] LIBRE   ·   [Q] LIBRETA   ·   RUEDA: TAMAÑO   ·   " + (valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
+            "\n[" + (player.Backpack != null ? player.Backpack.OpenKey.ToString() : "I") +
+            "] MOCHILA   ·   RUEDA: TAMAÑO   ·   " + (valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
         if (!hitWall) { HidePreview(); return; }
         if (preview == null || previewEntry != Selected)
         {

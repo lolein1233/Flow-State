@@ -49,6 +49,7 @@ public class Pintando : MonoBehaviour
     float lastPaintCone01;
     int firstStampFrame = -1;
     public bool CapacityReached { get; private set; }
+    public Material StampMaterial { get { EnsureMaterial(); return sprayMaterial; } }
     Collider fullSurface;
 
     void Awake()
@@ -236,7 +237,7 @@ public class Pintando : MonoBehaviour
         float seed = strokeSeed + strokeSampleIndex++ * 0.013f;
         Vector4 profile = mainPainter.GetStampProfile(distance01, seed);
         Vector4 spray = mainPainter.GetSpraySettings();
-        canvas.AddStamp(position, normal, tangent, width, height, color, profile, spray);
+        canvas.AddStamp(position, normal, tangent, width, height, color, profile, spray, point);
     }
 
     void ApplyNozzleAspect(ref float width, ref float height)

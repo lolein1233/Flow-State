@@ -16,8 +16,23 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     public TMP_Text pageLabel;
     public TMP_Text selectionLabel;
     public bool IsOpen { get; private set; }
+    public bool PreparesArtwork { get; private set; }
+    public event System.Action<int> PageChanged;
     int page;
     bool previousCanMove;
+    bool exploring;
+    CursorLockMode previousLock;
+    bool previousCursor;
+    static QuickGraffitiBook explorationBook;
+    static int closedExplorationFrame = -1;
+    public static bool ExplorationInputBlocked => explorationBook != null || closedExplorationFrame == Time.frameCount;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetExploration()
+    {
+        explorationBook = null;
+        closedExplorationFrame = -1;
+    }
 
     void Awake()
     {
@@ -34,13 +49,37 @@ public sealed class QuickGraffitiBook : MonoBehaviour
 
     public void Open()
     {
+        OpenAt(Mathf.Clamp(owner.selectedIndex / 6, 0, pages.Length - 1));
+    }
+
+    public void OpenForDrawing()
+    {
+        if (IsOpen) return;
+        PreparesArtwork = true;
+        Open();
+    }
+
+    public void OpenForExploration(int initialPage, bool preparesArtwork = false)
+    {
+        if (IsOpen) return;
+        PreparesArtwork = preparesArtwork;
+        exploring = true;
+        explorationBook = this;
+        previousLock = Cursor.lockState;
+        previousCursor = Cursor.visible;
+        owner.player.SetPauseInputSuspended(true);
+        OpenAt(initialPage);
+    }
+
+    void OpenAt(int initialPage)
+    {
         if (IsOpen) return;
         previousCanMove = owner.player.canMove;
         owner.player.canMove = false;
         owner.painter.menuOpen = true;
         IsOpen = true;
         canvasRoot.SetActive(true);
-        page = Mathf.Clamp(owner.selectedIndex / 6, 0, pages.Length - 1);
+        page = Mathf.Clamp(initialPage, 0, pages.Length - 1);
         Refresh();
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -50,10 +89,20 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     {
         if (!IsOpen) return;
         IsOpen = false;
+        PreparesArtwork = false;
         canvasRoot.SetActive(false);
         owner.painter.menuOpen = false;
         owner.player.canMove = previousCanMove;
         owner.NotifyBookClosed();
+        if (exploring)
+        {
+            exploring = false;
+            explorationBook = null;
+            closedExplorationFrame = Time.frameCount;
+            owner.player.SetPauseInputSuspended(false);
+            Cursor.lockState = previousLock;
+            Cursor.visible = previousCursor;
+        }
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
     }
 
@@ -61,6 +110,23 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     {
         page = (page + direction + pages.Length) % pages.Length;
         Refresh();
+    }
+
+    public int AppendPage(GameObject spread)
+    {
+        int index = pages.Length;
+        System.Array.Resize(ref pages, index + 1);
+        pages[index] = spread;
+        spread.SetActive(false);
+        return index;
+    }
+
+    void Update()
+    {
+        if (!exploring) return;
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.J)) Close();
+        else if (Input.GetKeyDown(KeyCode.RightArrow)) ChangePage(1);
+        else if (Input.GetKeyDown(KeyCode.LeftArrow)) ChangePage(-1);
     }
 
     void Refresh()
@@ -73,6 +139,9 @@ public sealed class QuickGraffitiBook : MonoBehaviour
             selectionLabel.text = "EN LA LATA: " + owner.Selected.title.ToUpperInvariant();
         if (EventSystem.current != null && artworkButtons.Length > page * 6)
             EventSystem.current.SetSelectedGameObject(artworkButtons[page * 6].gameObject);
+        else if (EventSystem.current != null && nextButton != null)
+            EventSystem.current.SetSelectedGameObject(nextButton.gameObject);
+        PageChanged?.Invoke(page);
     }
 
     void OnDisable() { if (IsOpen) Close(); }

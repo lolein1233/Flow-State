@@ -45,6 +45,7 @@ public class GraffitiPainter : MonoBehaviour
     [SerializeField, Range(0.5f, 1f)] float maximumEdgeCameraShare = 0.8f;
     [SerializeField] Vector2 edgeCameraDegreesPerMouseUnit = new Vector2(0.82f, 0.68f);
     [SerializeField] Vector2 maximumCameraDegreesPerFrame = new Vector2(0.48f, 0.4f);
+    [SerializeField, Min(0.01f)] float freeCameraSensitivityMultiplier = 1f;
 
     [Header("Distancia adaptativa por gesto")]
     public bool useAdaptiveSprayDistance = true;
@@ -137,6 +138,8 @@ public class GraffitiPainter : MonoBehaviour
 
     public bool IsPainting => isPainting;
     public bool IsQuickMode => quickPainter != null && quickPainter.IsQuickMode;
+    public GraffitiContactPainter ContactPainter { get; private set; }
+    public bool ContactToolEquipped => fps != null && fps.Backpack != null && !fps.Backpack.SprayEquipped;
     public bool CanEmitPaint => isPainting && emissionAllowed && sprayResources != null && sprayResources.HasPaint && !sprayResources.IsShaking && !sprayResources.IsChangingCan;
     public float MinimumStampExposure => Mathf.Clamp(minimumStampExposure, 0.25f, 1f);
     public float SprayCone01 => usePhysicalSprayControl && physicalControlWasActive
@@ -177,6 +180,7 @@ public class GraffitiPainter : MonoBehaviour
     void Update()
     {
         if (PauseMenuController.GameplayInputBlocked) return;
+        if (ContactToolEquipped) return;
         bool active = IsGraffitiModeActive();
         SetGraffitiToolVisible(active);
         UpdatePhysicalSprayControl(active);
@@ -184,7 +188,22 @@ public class GraffitiPainter : MonoBehaviour
 
     void LateUpdate()
     {
-        if (PauseMenuController.GameplayInputBlocked) return;
+        if (PauseMenuController.GameplayInputBlocked)
+        {
+            ContactPainter?.Suspend();
+            return;
+        }
+        if (ContactToolEquipped)
+        {
+            if (isPainting) StopPainting();
+            SetGraffitiToolVisible(false);
+            SetPaintUIVisible(false, false);
+            if (resourceHUD != null) resourceHUD.SetVisible(false);
+            if (raycastUI != null) raycastUI.RefreshSurface();
+            ContactPainter?.Tick(wallCursor);
+            return;
+        }
+        ContactPainter?.Suspend();
         RefreshPhysicalSprayRay();
         if (raycastUI != null)
             raycastUI.RefreshSurface();
@@ -295,6 +314,9 @@ public class GraffitiPainter : MonoBehaviour
 
         if (freePainter == null)
             freePainter = GetComponent<Pintando>();
+        ContactPainter = GetComponent<GraffitiContactPainter>();
+        if (ContactPainter == null && freePainter != null && fps != null)
+            ContactPainter = gameObject.AddComponent<GraffitiContactPainter>();
         if (quickPainter == null)
             quickPainter = GetComponent<GraffitiQuickPainter>();
 
@@ -631,33 +653,7 @@ public class GraffitiPainter : MonoBehaviour
             if (!menuOpen)
             {
                 Vector2 rawMouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
-                Vector2 intentHandDelta = Vector2.Scale(rawMouse, handMouseSensitivity);
-                Vector2 handDelta = GraffitiGestureDynamics.CompressControlDelta(
-                    intentHandDelta, linearHandDeltaRadius, maximumHandDeltaRadius);
-                float controlScale = intentHandDelta.sqrMagnitude > 0.000001f
-                    ? handDelta.magnitude / intentHandDelta.magnitude
-                    : 1f;
-                Vector2 controlledMouse = rawMouse * controlScale;
-                Vector2 prospectiveHand = targetHandPosition + handDelta;
-                float cameraShareX = GraffitiGestureDynamics.GetCameraShare(
-                    targetHandPosition.x, prospectiveHand.x, controlledMouse.x, handComfortZone, maximumEdgeCameraShare);
-                float cameraShareY = GraffitiGestureDynamics.GetCameraShare(
-                    targetHandPosition.y, prospectiveHand.y, controlledMouse.y, handComfortZone, maximumEdgeCameraShare);
-
-                targetHandPosition.x = Mathf.Clamp(targetHandPosition.x + handDelta.x * (1f - cameraShareX), -1f, 1f);
-                targetHandPosition.y = Mathf.Clamp(targetHandPosition.y + handDelta.y * (1f - cameraShareY), -1f, 1f);
-
-                if (fps != null && (cameraShareX > 0f || cameraShareY > 0f))
-                {
-                    Vector2 requestedLookDelta = new Vector2(
-                        controlledMouse.x * cameraShareX * edgeCameraDegreesPerMouseUnit.x,
-                        -controlledMouse.y * cameraShareY * edgeCameraDegreesPerMouseUnit.y);
-                    Vector2 safeLookDelta = GraffitiGestureDynamics.LimitCameraDelta(
-                        requestedLookDelta, maximumCameraDegreesPerFrame);
-                    fps.ApplyGraffitiLookDelta(
-                        safeLookDelta.x,
-                        safeLookDelta.y);
-                }
+                ApplyPhysicalAim(rawMouse);
 
                 // Width reads the uncompressed gesture: a quick sweep still asks
                 // for a broad cap even though the hand and camera no longer jump.
@@ -690,6 +686,36 @@ public class GraffitiPainter : MonoBehaviour
         }
 
         physicalControlWasActive = true;
+    }
+
+    void ApplyPhysicalAim(Vector2 rawMouse)
+    {
+        Vector2 intentHandDelta = Vector2.Scale(rawMouse, handMouseSensitivity);
+        Vector2 handDelta = GraffitiGestureDynamics.CompressControlDelta(
+            intentHandDelta, linearHandDeltaRadius, maximumHandDeltaRadius);
+        float controlScale = intentHandDelta.sqrMagnitude > 0.000001f
+            ? handDelta.magnitude / intentHandDelta.magnitude
+            : 1f;
+        Vector2 controlledMouse = rawMouse * controlScale;
+        Vector2 prospectiveHand = targetHandPosition + handDelta;
+        float cameraShareX = GraffitiGestureDynamics.GetCameraShare(
+            targetHandPosition.x, prospectiveHand.x, controlledMouse.x, handComfortZone, maximumEdgeCameraShare);
+        float cameraShareY = GraffitiGestureDynamics.GetCameraShare(
+            targetHandPosition.y, prospectiveHand.y, controlledMouse.y, handComfortZone, maximumEdgeCameraShare);
+
+        targetHandPosition.x = Mathf.Clamp(targetHandPosition.x + handDelta.x * (1f - cameraShareX), -1f, 1f);
+        targetHandPosition.y = Mathf.Clamp(targetHandPosition.y + handDelta.y * (1f - cameraShareY), -1f, 1f);
+
+        if (fps != null && (cameraShareX > 0f || cameraShareY > 0f))
+        {
+            Vector2 requestedLookDelta = new Vector2(
+                controlledMouse.x * cameraShareX * edgeCameraDegreesPerMouseUnit.x,
+                -controlledMouse.y * cameraShareY * edgeCameraDegreesPerMouseUnit.y);
+            float cameraMultiplier = IsQuickMode ? 1f : freeCameraSensitivityMultiplier;
+            Vector2 lookDelta = GraffitiGestureDynamics.LimitCameraDelta(
+                requestedLookDelta, maximumCameraDegreesPerFrame) * cameraMultiplier;
+            fps.ApplyGraffitiLookDelta(lookDelta.x, lookDelta.y);
+        }
     }
 
     void UpdateAdaptiveSprayDistance(Vector2 rawMouse)
@@ -959,6 +985,7 @@ public class GraffitiPainter : MonoBehaviour
 
     public void CancelPaintingForMenu()
     {
+        ContactPainter?.Suspend();
         if (isPainting)
             StopPainting();
 
@@ -985,6 +1012,7 @@ public class GraffitiPainter : MonoBehaviour
     {
         if (!hideSprayCanOutsideGraffiti)
             return;
+        if (ContactToolEquipped) visible = false;
 
         if (sprayVFX != null)
         {

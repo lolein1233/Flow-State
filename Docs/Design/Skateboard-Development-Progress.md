@@ -1,0 +1,51 @@
+# Desarrollo de skateboard en FLOWSTATE
+
+Actualizado el 28 de noviembre de 2026. La [especificación maestra íntegra](Skateboard-Master-Specification.md) conserva los 23 apartados, las fases A–L y sus criterios de calidad. Su SHA-256 coincide con el archivo entregado: `fba17cb83275197bcfcc1003ccfd859c591ae978787564f8220ac3754fddd5ff`.
+
+## Objetivos y estado
+
+| Fase | Trabajo recuperado | Pendiente para completar el alcance |
+| --- | --- | --- |
+| A · Investigación y auditoría | Comparativa de tres referencias, inspección estática y prueba de la aplicación web. Inventario del rig Generic, cámara, movimiento y vínculos en Ciudad Nueva y el laboratorio. | Completar medidas y evidencias de los módulos durante sus entregas. |
+| B · Locomoción | Motor de paso fijo, empuje, frenado de pie, rodaje, carving, derrape, cambio de stance, fakie, gravedad tangencial y resistencia por superficie. Perfiles independientes FLOWSTATE, Bomb Rush Cyberfunk, Shopify Skate y Jet Set Radio. | Medir distancia de frenado, radio, cambios de material y física de conducción hacia atrás en rutas representativas. Completar contraste, ajuste de límites y pérdida/recuperación bajo condiciones de carga. |
+| C · Animación e IK | Pies procedurales, apoyo de propulsión, torso, cadera y compresión. En Shopify el ciclo de propulsión recibe la fase del motor. | Revisar clips originales, apoyos, tobillos, elasticidad, anticipación y trayectorias cuadro a cuadro con vistas frontal, lateral y de pies. |
+| D · Tabla y equipamiento | Transporte con agarre, lanzamiento con trayectoria, montaje y recogida. Transporte compatible con caminar, correr y salto ordinario. | Validar ciclos con carrera, recepción, recogida en movimiento y cambios hacia parkour. Completar funcionamiento de ruedas, ejes, rebotes, puntos de contacto y animaciones específicas. |
+| E · Saltos y trucos | Catálogo de variantes de pop, flips, 180/360 y cuatro grabs, con dirección y combinaciones. Presentación con giro del cuerpo, separación tabla/pies y alcance de mano. | Verificar cada entrada y fases de ejecución, comprobar contacto de la mano, recepción y feedback. Ajustar coreografía propia donde la trayectoria lo requiera. |
+| F · Grinding | Raíles segmentados, curvos y conectados, ángulo y rapidez de entrada, salidas y once posturas de grind. | Predicción de contacto, transiciones de apoyo y saltos entre raíles, fricción y recuperación. Autoría visual y validación de cada postura y apoyo. |
+| G · Manuales y equilibrio | Manual y nose manual con error acumulado, corrección, salida y pérdida de cadena. | Validar apoyo de ruedas, estabilidad, recuperación y enlaces entre trucos, grind y manual. |
+| H · Rampas y movimiento avanzado | Wall ride, salto de pared, salida con inercia por labio de rampa, pendientes y superficies irregulares. | Estaciones de quarter pipe y half pipe, maniobras y transferencias, control y recuperación. |
+| I · Combos y game feel | Puntuación de cadena, rodamiento, chispas de grind y respuesta moderada de cámara/FOV. | Verificar registro y cobro de puntuación, feedback de trucos y combos, audio y VFX de acción/superficie, vibración configurable. |
+| J · Integración | Cesión de cápsula a pie, graffiti y parkour en el laboratorio. Interrupción por combate y teletransporte. Vistas temporales de diagnóstico. | Instalación y validación en Ciudad Nueva, incluidas rutas, entradas/salidas, escalada, graffiti, interacciones, misiones, reputación y combate. |
+| K · Mejoras originales | FLOWSTATE mantiene perfil propio para comparar con referencias. | Validar primero cada módulo. Comparar fluidez, respuesta, legibilidad, accesibilidad y estabilidad con evidencia de gameplay. |
+| L · Validación integral | Escena aislada, telemetría CSV, suites de Unity y una primera toma visual. | Abarcar toda la especificación en pruebas, medir tolerancias y capturar pruebas visuales multivista e integración en la ciudad. |
+
+## Investigación y evidencias disponibles
+
+- **Bomb Rush Cyberfunk.** Copia Steam en `E:/SteamLibrary/steamapps/common/BombRushCyberfunk`. REA e ILSpy analizaron `Assembly-CSharp.dll` en `Bomb Rush Cyberfunk_Data/Managed`. Identidad, métodos y valores en [Board-Skating-Reference.md](Board-Skating-Reference.md). Paquete local `C:/Users/alons/Documents/FLOWSTATE-BRC-Skate-REA-20261127.json`. La selección posterior `ev_f511561f743e266d8f653b608ccfda7400fbab4cf80d8a656bfde1a129ef6a06` cubre IK, props, animación y cámara. La ventana de acreditación de la habilidad aérea y el margen de repetición del grind se documentan en [Board-Tricks-and-Balance.md](Board-Tricks-and-Balance.md).
+- **Shopify Skate.** Playwright cargó el canvas público WebGPU y comprobó actividad visual con entradas. El video local de referencia está en `C:/Users/alons/Videos/NVIDIA/Desktop/Desktop 2026.11.27 - 21.13.50.01.mp4`. Los módulos observados el 28 están en `C:/Users/alons/AppData/Local/Temp/flowstate-shopify-skate-20261128`. La extracción puntual de parámetros y la comparación están en [Skate-Motion-Profiles.md](Skate-Motion-Profiles.md) y [Skateboard-Integration.md](Skateboard-Integration.md). Paquete REA anterior `C:/Users/alons/Documents/FLOWSTATE-REA-Skate-Direccion-20261127.json`. [Shopify Skate](https://bfcm.shopify.com/skate)
+- **Jet Set Radio PC.** [Informe estático y anclas](Jet-Set-Radio-PC-Skating-Static-Analysis.md) y 504 registros en `C:/Users/alons/Documents/FLOWSTATE-JSR-26f0ab97-REA-Evidence.json`. Las evidencias E11 y E13 fundamentan impulso, frenado, curvatura y pendiente del perfil arcade de 30 Hz.
+
+## Recuperación y problemas detectados
+
+- **Tricks new.** Se conservaron catálogo, lectura direccional, balance y combo. La existencia del catálogo y su presentación parcial todavía requieren validación específica por maniobra.
+- **Pose new.** Se conservaron los apoyos, agarres y giros de cuerpo. El montaje interrumpido referenciaba tres veces un `BodyPitch` ausente del catálogo. Se retiró esa ruta incompleta, manteniendo el giro longitudinal de tabla y el giro corporal documentado.
+- **Physics new.** Se conservaron los modelos independientes de movimiento. Estaban sin seleccionar en la escena. El salto de Shopify consumía el flanco de pulsación antes de acumular carga y la presentación calculaba un ciclo de empuje separado. Se conectaron selección, liberación del salto y fase de contacto.
+- **Integración.** Quedaron recuperadas la transferencia a parkour con avance, derrape y salto, el transporte a pie y las cámaras temporales de diagnóstico. La inspección anterior encontró Ciudad Nueva sin el adaptador avanzado asignado.
+
+## Pruebas y próxima tarea
+
+La compilación de recuperación inicial falló con tres `CS1061`. Después de corregirlos, Unity 6000.0.41f1 pasó 27 EditMode de skate y 17 PlayMode del laboratorio. La regresión de fase B añade pruebas de impulso tras el contacto, carga al soltar, rumbo relativo a cámara, pérdida pasiva y selección de los cuatro perfiles.
+
+La revisión final compiló con 0 errores y 0 avisos. Pasaron 29 de 29 EditMode y 19 de 19 PlayMode. PlayMode verificó además que la transferencia a parkour conserva el skate en espacio libre y cede el control de la cápsula al detectar un obstáculo válido. Durante una captura intermedia, el editor intentó entrar de nuevo en Play Mode mientras cerraba la suite. Se reabrió `SkatingLab`, se grabó la toma por separado y la última suite finalizó con la escena de laboratorio activa y guardada.
+
+La [toma lateral de Shopify](<C:/Users/alons/Documents/FLOWSTATE-Skate-Perfiles-QA/MAIKOL - Empuje y salto cargado.mp4>) y su [CSV](C:/Users/alons/Documents/FLOWSTATE-Skate-Perfiles-QA/samples.csv) recogen 104 fotogramas. La tabla permaneció a 0 u/s antes del contacto de empuje. El salto salió al soltar con 0,5 s de carga acumulada. La rodilla trasera flexionó unos 61° al final de la preparación y llegó al límite de extensión del IK de 15° en el empuje. La toma es de Unity con mando virtual y permite localizar la próxima corrección de pose.
+
+`F7` muestra el perfil activo en la esquina superior derecha. Si MAIKOL está sobre la tabla, muestra el perfil pendiente y lo aplica al bajar. La prueba PlayMode envía la tecla con un teclado virtual, recorre los cuatro perfiles y verifica el cambio diferido. La revisión pasó 29 EditMode y 19 PlayMode. La comprobación visual mostró Bomb Rush activo y Shopify pendiente, con activación de Shopify al desmontar.
+
+El 29 de noviembre se contrastó el empuje regular de Shopify con el módulo público ya guardado. El simulador del referente usa pasos de 20 ms y conserva un segundo toque de avance hasta terminar el primer empuje. El perfil de Unity pasó de 60 a 50 Hz y ahora conserva ese toque. Con pulsaciones en los pasos 1 y 8 y suelo plano, la prueba EditMode comprobó cuatro velocidades de la referencia calculada con tolerancia de 0,001 u/s. El caso cubre el empuje ordinario tras equiparse. Pasaron 30 EditMode y 19 PlayMode. La animación completa y las transiciones de rampa y de raíl requieren sus propias comparaciones.
+
+La siguiente revisión corrigió el giro aéreo de Shopify y la transición al rodaje. A/D usa el objetivo de 420°/s y su respuesta exponencial, con trayectoria independiente durante el salto. La adherencia al aterrizar redirige el movimiento de forma progresiva. Con entrada lateral máxima durante 0,20 s, la prueba midió 51,19° en ambos sentidos. Pasaron 32 EditMode y 19 PlayMode.
+
+El agarre orienta la mano y cierra los dedos sobre el canto de la tabla. Para empujar, MAIKOL baja la cadera cerca del contacto, planta el pie más cerca del cuerpo y levanta el talón antes de recuperarlo. En la toma, la flexión de la rodilla trasera en la muestra de contacto del segundo empuje pasó de 15° a 32°. Algunas muestras previas al contacto aún alcanzaron el límite de 15°. [Toma de Unity](<C:/Users/alons/Documents/FLOWSTATE-Skate-Agarre-Giro-20261129/MAIKOL - Agarre, empuje y giro.mp4>) · [Telemetría de la toma](C:/Users/alons/Documents/FLOWSTATE-Skate-Agarre-Giro-20261129/samples.csv)
+
+La siguiente tarea de la fase C es corregir la extensión restante durante la preparación del apoyo y verificar el pie delantero a distintas velocidades. La comparación visual completa de las poses de Shopify continúa pendiente.

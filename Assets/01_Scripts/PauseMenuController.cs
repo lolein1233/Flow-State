@@ -25,7 +25,8 @@ public sealed class PauseMenuController : MonoBehaviour
     public static PauseMenuController Instance { get; private set; }
     public bool IsPaused { get; private set; }
     public bool IsControlsOpen { get; private set; }
-    public static bool GameplayInputBlocked => Instance != null && Instance.IsPaused;
+    public static bool GameplayInputBlocked => (Instance != null && Instance.IsPaused) ||
+        QuickGraffitiBook.ExplorationInputBlocked || GraffitiBackpack.InputBlocked;
 
     [Header("Menús editables de la escena")]
     [SerializeField] private GameObject menuRoot;
@@ -108,6 +109,7 @@ public sealed class PauseMenuController : MonoBehaviour
         graffitiPainter = Object.FindFirstObjectByType<GraffitiPainter>(FindObjectsInactive.Include);
         if (menuRoot == null || controlsRoot == null)
             CreateEditableMenus();
+        AddStealthControls();
         menuRoot.SetActive(false);
         controlsRoot.SetActive(false);
         WireMenuCallbacks();
@@ -147,6 +149,7 @@ public sealed class PauseMenuController : MonoBehaviour
 
     private void Update()
     {
+        if (QuickGraffitiBook.ExplorationInputBlocked || GraffitiBackpack.InputBlocked) return;
         if (IsPaused)
         {
             if (closing)
@@ -611,8 +614,8 @@ public sealed class PauseMenuController : MonoBehaviour
         AddControlsColumn(controlsPages[0].transform, bodyFont, "02 / DEJA TU MARCA", 1, new string[,]
         {
             { graffiti + " / PARED", "Entrar al modo graffiti" },
-            { "E", "Alternar graffiti libre / rápido" },
-            { graffiti + " OTRA VEZ", "Colores (libre) / libreta (rápido)" },
+            { "I", "Abrir mochila, herramientas y libreta" },
+            { graffiti + " OTRA VEZ", "Abrir colores en modo libre" },
             { "MANTÉN CLIC", "Pintar; suelta para pausar la pieza" },
             { KeyLabel(drawer != null ? drawer.selectKey : KeyCode.E) + " / CLIC", "Elegir dibujo, color o boquilla" },
             { "← / →", "Pasar páginas de la libreta" },
@@ -661,20 +664,55 @@ public sealed class PauseMenuController : MonoBehaviour
         for (int i = 0; i < rows.GetLength(0); i++)
         {
             float y = -316f - i * (rows.GetLength(0) > 10 ? 39f : 47f);
-            var key = CreateRect("Key" + i, parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(left + 112f, y), new Vector2(224f, 37f));
-            key.gameObject.AddComponent<UnityEngine.UI.Image>().color = Ink;
-            var keyText = CreateText("KeyLabel", key, font, rows[i, 0], 22f, Paper, TextAlignmentOptions.Center, FontStyles.Bold);
-            keyText.enableAutoSizing = true;
-            keyText.fontSizeMin = 16f;
-            keyText.fontSizeMax = 22f;
-            var description = CreateText("Action" + i, parent, font, rows[i, 1], 23f, Ink, TextAlignmentOptions.Left, FontStyles.Normal);
-            SetRect(description.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(left + 239f, y - 20f), new Vector2(left + 650f, y + 20f));
-            description.enableAutoSizing = true;
-            description.fontSizeMin = 19f;
-            description.fontSizeMax = 23f;
+            AddControlRow(parent, font, left, y, i.ToString(), rows[i, 0], rows[i, 1]);
         }
+    }
+
+    private void AddStealthControls()
+    {
+        if (controlsPages == null || controlsPages.Length == 0 || controlsPages[0] == null || controlsPageLabel == null)
+            return;
+
+        Transform page = controlsPages[0].transform;
+        string crouch = KeyLabel(fpsController != null ? fpsController.crouchKey : KeyCode.LeftControl);
+        string listen = KeyLabel(fpsController != null ? fpsController.listenKey : KeyCode.X);
+        AddControlRow(page, controlsPageLabel.font, 70f, -784f, "Stealth", crouch + " / " + listen,
+            "Agacharte / mantén " + listen + " para escuchar");
+    }
+
+    private void Start()
+    {
+        if (controlsPages == null || controlsPages.Length == 0 || controlsPages[0] == null) return;
+        string backpackKey = fpsController != null && fpsController.Backpack != null
+            ? KeyLabel(fpsController.Backpack.OpenKey) : "I";
+        foreach (var label in controlsPages[0].GetComponentsInChildren<TMP_Text>(true))
+        {
+            if (label.text == "Alternar graffiti libre / rápido")
+                label.text = "Abrir mochila, herramientas y libreta";
+            else if (label.text == "Colores (libre) / libreta (rápido)")
+                label.text = "Abrir colores en modo libre";
+            if (label.transform.parent.name == "Key1" &&
+                label.transform.parent is RectTransform key && key.anchoredPosition.x > 690f)
+                label.text = backpackKey;
+        }
+    }
+
+    private static void AddControlRow(Transform parent, TMP_FontAsset font, float left, float y, string suffix,
+        string keyLabel, string actionLabel)
+    {
+        var key = CreateRect("Key" + suffix, parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(left + 112f, y), new Vector2(224f, 37f));
+        key.gameObject.AddComponent<UnityEngine.UI.Image>().color = Ink;
+        var keyText = CreateText("KeyLabel", key, font, keyLabel, 22f, Paper, TextAlignmentOptions.Center, FontStyles.Bold);
+        keyText.enableAutoSizing = true;
+        keyText.fontSizeMin = 16f;
+        keyText.fontSizeMax = 22f;
+        var description = CreateText("Action" + suffix, parent, font, actionLabel, 23f, Ink, TextAlignmentOptions.Left, FontStyles.Normal);
+        SetRect(description.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(left + 239f, y - 20f), new Vector2(left + 650f, y + 20f));
+        description.enableAutoSizing = true;
+        description.fontSizeMin = 19f;
+        description.fontSizeMax = 23f;
     }
 
     private static TMP_FontAsset ResolveReadableFont()
@@ -688,6 +726,7 @@ public sealed class PauseMenuController : MonoBehaviour
     {
         if (key == KeyCode.Space) return "ESPACIO";
         if (key == KeyCode.LeftShift || key == KeyCode.RightShift) return "SHIFT";
+        if (key == KeyCode.LeftControl || key == KeyCode.RightControl) return "CTRL";
         return key.ToString().ToUpperInvariant();
     }
 

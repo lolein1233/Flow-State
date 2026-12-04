@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 [DefaultExecutionOrder(250)]
 public sealed class GraffitiSurfaceCanvas : MonoBehaviour
 {
-    const int BaseSortingOrder = 24;
+    static int nextPaintOrder = 24;
     public const int MaxCanvasesPerSurface = 8;
     public const int MaxCanvasesTotal = 64;
     static readonly Dictionary<int, GraffitiSurfaceCanvas> activeCanvases = new Dictionary<int, GraffitiSurfaceCanvas>();
@@ -27,13 +27,37 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
     bool meshDirty;
     int stampCount;
 
+    int PaintOrder => meshRenderer.sortingOrder;
+
     public bool IsFull => stampCount >= Mathf.Max(1, maxStampCount);
+    // The optional centre identifies a direct spray hit. Runoff is visual paint too,
+    // but must not earn additional coverage for holding the nozzle still.
+    public static event System.Action<GraffitiSurfaceCanvas, Vector3?> StampApplied;
+
+    public struct Stamp
+    {
+        public Vector3 bottomLeft, bottomRight, topRight, topLeft;
+        public Color32 color;
+        public Vector4 profile, spray;
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetRuntimeCache()
     {
         activeCanvases.Clear();
         liveCanvases.Clear();
+        StampApplied = null;
+        nextPaintOrder = 24;
+    }
+
+    internal static bool HasNewerFreePaint(Transform surface, int order) =>
+        surface != null && activeCanvases.TryGetValue(surface.GetInstanceID(), out var canvas) &&
+        canvas != null && canvas.stampCount > 0 && canvas.PaintOrder > order;
+
+    internal static int BeginArtworkLayer(Transform surface)
+    {
+        if (surface != null) activeCanvases.Remove(surface.GetInstanceID());
+        return nextPaintOrder++;
     }
 
     public static GraffitiSurfaceCanvas GetOrCreate(Transform surface, Material material)
@@ -51,8 +75,12 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
 
         GraffitiSurfaceCanvas[] canvases = surface.GetComponentsInChildren<GraffitiSurfaceCanvas>(true);
         GraffitiSurfaceCanvas available = null;
+        GraffitiSurfaceCanvas empty = null;
         int canvasCount = 0;
-        int highestSiblingIndex = -1;
+        int lastArtworkOrder = 0;
+        foreach (Transform child in surface)
+            if (child.TryGetComponent(out QuickGraffitiPiece piece))
+                lastArtworkOrder = Mathf.Max(lastArtworkOrder, piece.PaintOrder);
 
         foreach (GraffitiSurfaceCanvas canvas in canvases)
         {
@@ -61,18 +89,23 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
 
             canvasCount++;
             canvas.SetMaterial(material);
-            int siblingIndex = canvas.transform.GetSiblingIndex();
-            if (!canvas.IsFull && siblingIndex > highestSiblingIndex)
-            {
+            if (canvas.stampCount == 0) empty = canvas;
+            if (!canvas.IsFull && canvas.PaintOrder > lastArtworkOrder &&
+                (available == null || canvas.PaintOrder > available.PaintOrder))
                 available = canvas;
-                highestSiblingIndex = siblingIndex;
-            }
         }
 
         if (available != null)
         {
             activeCanvases[surfaceId] = available;
             return available;
+        }
+
+        if (empty != null)
+        {
+            empty.meshRenderer.sortingOrder = nextPaintOrder++;
+            activeCanvases[surfaceId] = empty;
+            return empty;
         }
 
         if (canvasCount >= MaxCanvasesPerSurface || liveCanvases.Count >= MaxCanvasesTotal)
@@ -96,18 +129,21 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
         canvasObject.transform.localScale = Vector3.one;
 
         GraffitiSurfaceCanvas canvas = canvasObject.AddComponent<GraffitiSurfaceCanvas>();
-        canvas.Initialize(material, BaseSortingOrder + canvasIndex);
+        canvas.Initialize();
+        canvas.SetMaterial(material);
         return canvas;
     }
 
     void Awake()
     {
         liveCanvases.Add(this);
-        Initialize(null);
+        Initialize();
     }
 
-    void Initialize(Material material, int sortingOrder = BaseSortingOrder)
+    void Initialize()
     {
+        if (mesh != null) return;
+
         if (mesh == null)
         {
             mesh = new Mesh
@@ -134,8 +170,7 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
             meshRenderer.allowOcclusionWhenDynamic = false;
         }
 
-        meshRenderer.sortingOrder = sortingOrder;
-        SetMaterial(material);
+        meshRenderer.sortingOrder = nextPaintOrder++;
     }
 
     public void SetMaterial(Material material)
@@ -152,7 +187,8 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
         float height,
         Color color,
         Vector4 profile,
-        Vector4 spray)
+        Vector4 spray,
+        Vector3? directHit = null)
     {
         if (IsFull || width <= 0f || height <= 0f)
             return false;
@@ -168,23 +204,46 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
         Vector3 halfTangent = tangent * (width * 0.5f);
         Vector3 halfBitangent = bitangent * (height * 0.5f);
 
+        AppendLocalStamp(new Stamp {
+            bottomLeft = transform.InverseTransformPoint(worldPoint - halfTangent - halfBitangent),
+            bottomRight = transform.InverseTransformPoint(worldPoint + halfTangent - halfBitangent),
+            topRight = transform.InverseTransformPoint(worldPoint + halfTangent + halfBitangent),
+            topLeft = transform.InverseTransformPoint(worldPoint - halfTangent + halfBitangent),
+            color = color, profile = profile, spray = spray
+        });
+        StampApplied?.Invoke(this, directHit);
+        return true;
+    }
+
+    internal Stamp GetLocalStamp(int index)
+    {
+        int vertex = 4 * index;
+        return new Stamp {
+            bottomLeft = vertices[vertex], bottomRight = vertices[vertex + 1],
+            topRight = vertices[vertex + 2], topLeft = vertices[vertex + 3],
+            color = colors[vertex], profile = profiles[vertex], spray = spraySettings[vertex]
+        };
+    }
+
+    // Replay restores exact mesh data without generating another gameplay event.
+    internal void AppendLocalStamp(Stamp stamp)
+    {
         int startVertex = vertices.Count;
-        vertices.Add(transform.InverseTransformPoint(worldPoint - halfTangent - halfBitangent));
-        vertices.Add(transform.InverseTransformPoint(worldPoint + halfTangent - halfBitangent));
-        vertices.Add(transform.InverseTransformPoint(worldPoint + halfTangent + halfBitangent));
-        vertices.Add(transform.InverseTransformPoint(worldPoint - halfTangent + halfBitangent));
+        vertices.Add(stamp.bottomLeft);
+        vertices.Add(stamp.bottomRight);
+        vertices.Add(stamp.topRight);
+        vertices.Add(stamp.topLeft);
 
         uvs.Add(new Vector2(0f, 0f));
         uvs.Add(new Vector2(1f, 0f));
         uvs.Add(new Vector2(1f, 1f));
         uvs.Add(new Vector2(0f, 1f));
 
-        Color32 color32 = color;
         for (int i = 0; i < 4; i++)
         {
-            colors.Add(color32);
-            profiles.Add(profile);
-            spraySettings.Add(spray);
+            colors.Add(stamp.color);
+            profiles.Add(stamp.profile);
+            spraySettings.Add(stamp.spray);
         }
 
         triangles.Add(startVertex);
@@ -196,7 +255,18 @@ public sealed class GraffitiSurfaceCanvas : MonoBehaviour
 
         stampCount++;
         meshDirty = true;
-        return true;
+    }
+
+    internal void ClearStamps()
+    {
+        vertices.Clear();
+        uvs.Clear();
+        colors.Clear();
+        profiles.Clear();
+        spraySettings.Clear();
+        triangles.Clear();
+        stampCount = 0;
+        meshDirty = true;
     }
 
     void LateUpdate()

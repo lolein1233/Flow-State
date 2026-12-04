@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using TMPro;
 [DefaultExecutionOrder(200)]
 public class GraffitiRaycastUI : MonoBehaviour
@@ -11,6 +11,7 @@ public class GraffitiRaycastUI : MonoBehaviour
 
     public LayerMask wallLayer;
     public bool isPainting = false;
+    public bool ShowSurfacePrompt { get; set; } = true;
     public GameObject promptUI;
     public Camera cam;
     public FPSController fps;
@@ -48,7 +49,22 @@ public class GraffitiRaycastUI : MonoBehaviour
             return;
         surfaceFrame = Time.frameCount;
 
+        if (fps != null && !fps.GraffitiAvailable)
+        {
+            canDetectGraffitiSurface = false;
+            canPaint = false;
+            currentHit = default;
+            return;
+        }
+
         bool graffitiModeActive = fps != null && fps.IsGraffitiMode();
+        if (painter != null && painter.ContactToolEquipped && painter.ContactPainter != null)
+        {
+            var aim = new Ray(cam.transform.position, cam.transform.forward);
+            canDetectGraffitiSurface = painter.ContactPainter.TryAim(aim, Mathf.Max(distance, graffitiDetectionDistance), out currentHit);
+            canPaint = canDetectGraffitiSurface && painter.ContactPainter.CanReach(currentHit);
+            return;
+        }
         Ray ray = graffitiModeActive && painter != null ? painter.GetSprayRay() : new Ray(cam.transform.position, cam.transform.forward);
         RaycastHit hit;
         float detectionDistance = Mathf.Max(distance, graffitiDetectionDistance);
@@ -69,13 +85,14 @@ public class GraffitiRaycastUI : MonoBehaviour
 
     void LateUpdate()
     {
+        if (PauseMenuController.GameplayInputBlocked) { SetPromptVisible(false); return; }
         RefreshSurface();
         if (canDetectGraffitiSurface && enterGraffitiOnInteract && fps != null && !fps.IsGraffitiMode() &&
             !fps.IsClimbing() && Input.GetKeyDown(interactKey))
             fps.EnterGraffitiMode();
         UpdatePromptText();
         bool graffitiActive = fps != null && fps.IsGraffitiMode();
-        SetPromptVisible(canDetectGraffitiSurface && !isPainting && !graffitiActive);
+        SetPromptVisible(ShowSurfacePrompt && canDetectGraffitiSurface && !isPainting && !graffitiActive);
     }
 
     public bool CanPaint() => canPaint;

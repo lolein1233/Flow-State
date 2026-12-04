@@ -1,0 +1,462 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEditor.SceneManagement;
+using UnityEngine.TestTools;
+
+public sealed class CiudadNuevaScenePlayTests
+{
+    // Gameplay belongs to Assembly-CSharp. Tests in a named assembly discover its serialized
+    // components by type, as moving all legacy player scripts to an asmdef would change the project.
+    const BindingFlags Private=BindingFlags.Instance|BindingFlags.NonPublic;
+    Component world, mission;
+    GameObject Get(string name)=>GameObject.Find(name);
+    Type Gameplay(string name)=>Type.GetType(name+", Assembly-CSharp",true);
+    string Act=>mission.GetType().GetProperty("Act").GetValue(mission).ToString();
+
+    static readonly string[] TutorialFinished =
+        { "tutorial.SprayCollected", "tutorial.WallPainted", "tutorial.Completed" };
+
+    string[] initialEvents;
+    bool startInTutorial;
+    void Isolate(Scene scene,LoadSceneMode mode){
+            if(scene.name!="CiudadNueva_L01")return;
+            mission=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaMission"));
+            var type=mission.GetType();
+            type.GetField("storageBlocked",Private).SetValue(mission,true);
+            var definition=type.GetField("definition").GetValue(mission);
+            var history = new System.Collections.Generic.List<string>();
+            if (!startInTutorial) history.AddRange(TutorialFinished);
+            if (initialEvents != null) history.AddRange(initialEvents);
+            type.GetField("state",Private).SetValue(mission,Activator.CreateInstance(Gameplay("CnMissionState"),new object[]{definition,history}));
+        }
+
+    [UnityTest]
+    public IEnumerator PracticeAlleyUnlocksGraffitiOnPickupAndReturnsToTheWorkshop()
+    {
+        startInTutorial = true;
+        initialEvents = null;
+        SceneManager.sceneLoaded += Isolate;
+        try
+        {
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            yield return new WaitForFixedUpdate();
+            var player = Get("Player");
+            var body = player.GetComponent<CharacterController>();
+            var fps = player.GetComponent(Gameplay("FPSController"));
+            var intro = Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaIntro"));
+            var introType = intro.GetType();
+            var pickUp = introType.GetMethod("TryCollect");
+            var exit = introType.GetMethod("TryContinue");
+
+            for (int frame = 0; frame < 15 && !body.isGrounded; frame++) yield return new WaitForFixedUpdate();
+            Assert.That(player.transform.position.x, Is.EqualTo(237f).Within(0.5f));
+            Assert.That(player.transform.position.z, Is.EqualTo(-1390f).Within(0.5f));
+            Assert.That(player.transform.position.y, Is.GreaterThan(36f));
+            Assert.That(body.isGrounded, Is.True, "El arranque debe apoyar al jugador sobre el suelo del pasaje.");
+            Assert.That(Get("03 · Aerosol"), Is.Not.Null);
+            Assert.That(Get("05 · Camino al taller"), Is.Null);
+            Assert.That(pickUp.Invoke(intro, null), Is.EqualTo(false));
+            fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            Assert.That(fps.GetType().GetMethod("IsGraffitiMode").Invoke(fps, null), Is.EqualTo(false));
+
+            var route = Get("Ruta peatonal hasta el aerosol").transform;
+            Assert.That(route.childCount, Is.GreaterThan(2));
+            foreach (Transform waypoint in route)
+                yield return WalkTo(body, waypoint.position);
+
+            var cue = Get("Burbuja de interacción").GetComponent(Gameplay("CiudadNuevaWorldCue"));
+            var worldComponent = Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
+            var view = (Camera)worldComponent.GetType().GetField("view").GetValue(worldComponent);
+            var anchor = Get("03 · Aerosol").transform.position;
+            view.transform.LookAt(anchor);
+            worldComponent.GetType().GetMethod("LateUpdate", Private).Invoke(worldComponent, null);
+            Assert.That(cue.GetType().GetProperty("IsVisible").GetValue(cue), Is.EqualTo(true));
+            Assert.That(pickUp.Invoke(intro, null), Is.EqualTo(true));
+            Assert.That(Get("Aerosol equipado"), Is.Not.Null);
+            Assert.That(pickUp.Invoke(intro, null), Is.EqualTo(false));
+            Assert.That(Get("04 · Pared de práctica"), Is.Not.Null);
+            fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            Assert.That(fps.GetType().GetMethod("IsGraffitiMode").Invoke(fps, null), Is.EqualTo(true));
+            Assert.That(exit.Invoke(intro, null), Is.EqualTo(false));
+
+            var wall = Get("Ladrillos (procedurales).046").GetComponent<Collider>();
+            Assert.That(wall.gameObject.layer, Is.EqualTo(3));
+            Assert.That(wall.Raycast(new Ray(new Vector3(224f,37.8f,-1191f), Vector3.left), out var hit, 5f), Is.True);
+            var paint = player.GetComponent(Gameplay("Pintando"));
+            paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[] { hit, 0.08f });
+            Assert.That(Get("05 · Camino al taller"), Is.Not.Null);
+
+            fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return WalkTo(body, new Vector3(224.7f,0,-1185.8f));
+            Assert.That(exit.Invoke(intro, null), Is.EqualTo(true));
+            Assert.That(player.transform.position.x, Is.EqualTo(-240f).Within(1.5f));
+            Assert.That(Act, Is.EqualTo("Offer"));
+        }
+        finally
+        {
+            SceneManager.sceneLoaded -= Isolate;
+            startInTutorial = false;
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator MovementCardsAppearInOrderWithoutBlockingTheRoute()
+    {
+        startInTutorial = true;
+        initialEvents = null;
+        SceneManager.sceneLoaded += Isolate;
+        try
+        {
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (Get("MUÉVETE") == null && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(Get("MUÉVETE"), Is.Not.Null);
+            Assert.That(Get("TOMA IMPULSO"), Is.Null);
+
+            float closeDeadline = Time.realtimeSinceStartup + 5f;
+            while (Get("MUÉVETE") != null && Time.realtimeSinceStartup < closeDeadline) yield return null;
+            Assert.That(Get("MUÉVETE"), Is.Null);
+            Assert.That(Get("TOMA IMPULSO"), Is.Null, "El segundo aviso espera a que avance el jugador.");
+
+            var body = Get("Player").GetComponent<CharacterController>();
+            yield return WalkTo(body, Get("Salida de la explanada").transform.position);
+            yield return null;
+            Assert.That(Get("TOMA IMPULSO"), Is.Not.Null);
+            Assert.That(Get("MUÉVETE"), Is.Null);
+            var fps = body.GetComponent(Gameplay("FPSController"));
+            Assert.That(fps.GetType().GetField("canMove").GetValue(fps), Is.EqualTo(true));
+        }
+        finally
+        {
+            SceneManager.sceneLoaded -= Isolate;
+            startInTutorial = false;
+        }
+    }
+
+    static IEnumerator WalkTo(CharacterController body, Vector3 target)
+    {
+        int steps = Mathf.CeilToInt(Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude / .16f) + 64;
+        for (int step = 0; step < steps; step++)
+        {
+            var direction = Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up);
+            if (direction.sqrMagnitude < .04f) break;
+            body.Move(Vector3.ClampMagnitude(direction, .16f) + Vector3.down * .07f);
+            if (step % 8 == 0) yield return new WaitForFixedUpdate();
+        }
+        Assert.That(Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude,
+            Is.LessThan(.35f), "Tramo bloqueado hacia " + target);
+    }
+
+    [UnityTest]
+    public IEnumerator ConstructionBeginsWithTheOriginalTutorialAndContinuesOnFoot()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity",
+            new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForFixedUpdate();
+
+        var player = Get("Player");
+        var body = player.GetComponent<CharacterController>();
+        var fps = player.GetComponent(Gameplay("FPSController"));
+        var tutorial = Get("Misión 1 · Pasaje de práctica").GetComponent(Gameplay("CiudadNuevaIntro"));
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var presentation = Get("Tutorial · Presentación cinematográfica")
+            .GetComponent(Gameplay("CiudadNuevaTutorialPresentation"));
+        var phase = mission.GetType().GetProperty("CurrentStep");
+        var introType = tutorial.GetType();
+        var pickUp = introType.GetMethod("TryCollect");
+        var continueToSite = introType.GetMethod("TryContinue");
+
+        Assert.That(player.transform.position.x, Is.EqualTo(237f).Within(0.5f));
+        Assert.That(player.transform.position.z, Is.EqualTo(-1390f).Within(0.5f));
+        Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Tutorial"));
+        Assert.That(pickUp.Invoke(tutorial, null), Is.False);
+        Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
+
+        float deadline = Time.realtimeSinceStartup + 5f;
+        while (Get("MUÉVETE") == null && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(Get("MUÉVETE"), Is.Not.Null);
+        deadline = Time.realtimeSinceStartup + 5f;
+        while (Get("MUÉVETE") != null && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(Get("MUÉVETE"), Is.Null);
+
+        var route = Get("Ruta peatonal hasta el aerosol").transform;
+        yield return WalkTo(body, route.GetChild(0).position);
+        yield return null;
+        Assert.That(Get("TOMA IMPULSO"), Is.Not.Null);
+        Assert.That(fps.GetType().GetField("canMove").GetValue(fps), Is.True);
+        for (int i = 1; i < route.childCount; i++)
+            yield return WalkTo(body, route.GetChild(i).position);
+
+        Assert.That(pickUp.Invoke(tutorial, null), Is.True);
+        Assert.That(introType.GetField("revealing", Private).GetValue(tutorial), Is.True);
+        var pickup = presentation.GetType().GetField("pickup", Private).GetValue(presentation) as CanvasGroup;
+        Assert.That(pickup.gameObject.activeInHierarchy, Is.True);
+        Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
+
+        var wall = Get("Ladrillos (procedurales).046").GetComponent<Collider>();
+        Assert.That(wall.Raycast(new Ray(new Vector3(224f, 37.8f, -1191f), Vector3.left), out var hit, 5f), Is.True);
+        fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+        var paint = player.GetComponent(Gameplay("Pintando"));
+        paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[] { hit, 0.08f });
+        fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+
+        yield return WalkTo(body, Get("05 · Camino al taller").transform.position);
+        Vector3 positionBeforeContinuing = player.transform.position;
+        Assert.That(continueToSite.Invoke(tutorial, null), Is.True);
+        Assert.That(player.transform.position, Is.EqualTo(positionBeforeContinuing));
+        Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Approach"));
+
+        var approach = (Transform[])mission.GetType().GetField("approach", Private).GetValue(mission);
+        foreach (Transform waypoint in approach)
+            yield return WalkTo(body, waypoint.position);
+        yield return null;
+        Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Stealth"));
+    }
+
+    [UnityTest]
+    public IEnumerator WorkshopRequiresConsentAndPhysicalExit()
+    {
+        initialEvents=null;
+        SceneManager.sceneLoaded+=Isolate;
+        try{
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;yield return new WaitForFixedUpdate();
+            world=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
+            Assert.AreEqual("Offer",Act);
+            var player=Get("Player");var body=player.GetComponent<CharacterController>();
+            Assert.That(body.isGrounded,Is.True);
+            var lata=Get("CN_A01_LataInteraction").GetComponent(Gameplay("CiudadNuevaPoint"));
+            var use=world.GetType().GetMethod("Use");
+            use.Invoke(world,new object[]{lata});Assert.AreEqual("Offer",Act);
+            use.Invoke(world,new object[]{lata});Assert.AreEqual("Workshop",Act);
+            var confirm=Get("FLOWSTATE_CiudadNueva_L01").GetComponent(Gameplay("CiudadNuevaPaintBridge"));
+            Assert.AreEqual(false,confirm.GetType().GetMethod("TryConfirm").Invoke(confirm,null));
+            foreach(Vector3 destination in new[]{new Vector3(-240,0,-1093.5f),new Vector3(-250,0,-1093.5f)}){
+                for(int step=0;step<130;step++){
+                    var delta=Vector3.ProjectOnPlane(destination-player.transform.position,Vector3.up);
+                    if(delta.sqrMagnitude<.06f)break;
+                    body.Move(Vector3.ClampMagnitude(delta,.17f)+Vector3.down*.07f);
+                    if(step%4==0)yield return new WaitForFixedUpdate();
+                }
+            }
+            yield return new WaitForFixedUpdate();
+            Assert.AreEqual("Explore",Act,"La salida debe responder al controlador de Maikol.");
+            Assert.IsNull(Get("CN_A05_RielEntry_01"));
+            Assert.IsNull(Get("CN_A05_RielEntry_02"));
+        }finally{SceneManager.sceneLoaded-=Isolate;}
+    }
+    [UnityTest]
+    public IEnumerator PlazaRouteFromWorkshopToBillboardWithoutTeleport()
+    {
+        initialEvents=null;
+        SceneManager.sceneLoaded+=Isolate;
+        try
+        {
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;
+            yield return new WaitForFixedUpdate();
+            var level=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
+            var lata=Get("CN_A01_LataInteraction").GetComponent(Gameplay("CiudadNuevaPoint"));
+            var interact=level.GetType().GetMethod("Use");
+            interact.Invoke(level,new object[]{lata});
+            interact.Invoke(level,new object[]{lata});
+            var player=Get("Player").GetComponent<CharacterController>();
+            var route=new System.Collections.Generic.List<Vector3>{
+                new Vector3(-240,35.44f,-1093.5f),new Vector3(-253.5f,35.3f,-1093.5f),
+                new Vector3(-254.5f,35.2f,-1104),new Vector3(-254.5f,35.2f,-1143),
+                new Vector3(-249,35.2f,-1151),new Vector3(-221.5f,35.2f,-1151),
+                new Vector3(-221.5f,35.2f,-1153.5f),new Vector3(-221.5f,48.15f,-1184.8f),
+                new Vector3(-221.5f,48.15f,-1186.1f),new Vector3(-214,48.15f,-1186.1f)
+            };
+            const float rise=(183.35f-48.15f)/12;
+            for(int flight=0;flight<12;flight++){
+                bool west=flight%2==0;
+                float y=48.15f+flight*rise,z=west?-1184.8f:-1178.7f;
+                route.Add(new Vector3(west?-213.6f:-172.4f,y,z));
+                route.Add(new Vector3(west?-172.4f:-213.6f,y+rise,z));
+            }
+            route.Add(new Vector3(-214,183.35f,-1191));
+            route.Add(new Vector3(-196,183.35f,-1192));
+            foreach(var target in route){
+                for(int step=0;step<500;step++){
+                    var d=Vector3.ProjectOnPlane(target-player.transform.position,Vector3.up);
+                    if(d.sqrMagnitude<.04f)break;
+                    player.Move(Vector3.ClampMagnitude(d,.15f)+Vector3.down*.075f);
+                    if(step%12==0)yield return new WaitForFixedUpdate();
+                }
+                yield return new WaitForFixedUpdate();
+                Assert.That(Vector3.Distance(player.bounds.center-Vector3.up*player.bounds.extents.y,target),Is.LessThan(1.75f),"Obstrucción frente a "+target);
+            }
+            Assert.AreEqual("Paint",Act);
+            Assert.IsNull(Get("CN_A05_RielEntry_01"));
+        }
+        finally{SceneManager.sceneLoaded-=Isolate;}
+    }
+    [UnityTest]
+    public IEnumerator OptionalJobsUseTheirOwnItemsAndKeepTheMainOfferAvailable()
+    {
+        initialEvents=null;
+        SceneManager.sceneLoaded+=Isolate;
+        string scratch=System.IO.Path.Combine(Application.temporaryCachePath,"CN-jobs-"+Guid.NewGuid().ToString("N"));
+        try{
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;yield return new WaitForFixedUpdate();
+            var level=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
+            void Interact(string id){
+                var point=Get(id).GetComponent(Gameplay("CiudadNuevaPoint"));
+                level.GetType().GetMethod("Use").Invoke(level,new object[]{point});
+            }
+            var history=(System.Collections.Generic.IReadOnlyList<string>)Gameplay("CnMissionState").GetProperty("History").GetValue(mission.GetType().GetProperty("State").GetValue(mission));
+            Interact("CN_A02_MaterialBoxPickup");Interact("CN_A02_NeighborDialogue");
+            CollectionAssert.DoesNotContain(history,"BoxPickup");
+            CollectionAssert.DoesNotContain(history,"Neighbor");
+            Interact("CN_A02_MuralInspection");Interact("CN_A02_NeighborDialogue");
+            CollectionAssert.Contains(history,"Neighbor");
+            Interact("CN_A02_KioskInteraction");Interact("CN_A02_MaterialBoxPickup");
+            Assert.IsNull(Get("CN_A02_MaterialBoxPickup"));
+            Interact("CN_A02_KioskInteraction");CollectionAssert.Contains(history,"BoxDelivery");
+            var bridge=Get("FLOWSTATE_CiudadNueva_L01").GetComponent(Gameplay("CiudadNuevaPaintBridge"));
+            bridge.GetType().GetField("folder",Private).SetValue(bridge,scratch);
+            bridge.GetType().GetMethod("ClearArchive").Invoke(bridge,null);
+            Interact("CN_A02_FirstTagStart");
+            var wall=Get("CN_A02_FirstTagSurface").GetComponent<Collider>();
+            var painter=Get("Player").GetComponent(Gameplay("Pintando"));
+            for(int i=0;i<12;i++){
+                var from=wall.bounds.center+new Vector3(i*.18f-.8f,0,1.5f);
+                Assert.IsTrue(wall.Raycast(new Ray(from,Vector3.back),out var hit,3));
+                painter.GetType().GetMethod("PaintStroke",Private).Invoke(painter,new object[]{hit,.08f});
+            }
+            CollectionAssert.Contains(history,"FirstTagPainted");
+            Assert.AreEqual("Offer",Act);
+            Assert.IsNull(Get("CN_A05_RielEntry_01"));
+        }finally{
+            SceneManager.sceneLoaded-=Isolate;
+            if(System.IO.Directory.Exists(scratch))System.IO.Directory.Delete(scratch,true);
+        }
+    }
+    static readonly string[] BillboardCases={"Overpaint/Defended","Overpaint/Escaped","Respect/Defended","Respect/Escaped","Expose/Defended","Expose/Escaped"};
+    [UnityTest]
+    public IEnumerator BillboardToDebrief([ValueSource(nameof(BillboardCases))] string branch)
+    {
+        var pair=branch.Split('/' );
+        string decision=pair[0];bool defend=pair[1]=="Defended";
+        initialEvents=new[]{"Accept","LeaveBase","TowerPerimeter","UpperPlatform"};
+        SceneManager.sceneLoaded+=Isolate;
+        string scratch=System.IO.Path.Combine(Application.temporaryCachePath,"CN-scene-"+Guid.NewGuid().ToString("N"));
+        try{
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;yield return new WaitForFixedUpdate();
+            Assert.AreEqual("Paint",Act);
+            var bridge=Get("FLOWSTATE_CiudadNueva_L01").GetComponent(Gameplay("CiudadNuevaPaintBridge"));
+            bridge.GetType().GetField("folder",Private).SetValue(bridge,scratch);
+            bridge.GetType().GetMethod("ClearArchive").Invoke(bridge,null);
+            var collider=Get(decision=="Expose"?"CN_A04_ExposeWhiteStrip":decision=="Overpaint"?"CN_A04_RielMainSurface":"CN_A04_RespectSideSurface").GetComponent<Collider>();
+            var painter=Get("Player").GetComponent(Gameplay("Pintando"));
+            var sample=painter.GetType().GetMethod("PaintStroke",Private);
+            for(int i=0;i<16;i++){
+                var from=collider.bounds.center+new Vector3(i*.2f-1f,0,2f);
+                Assert.IsTrue(Physics.Raycast(from,Vector3.back,out var hit,3f,1<<3));
+                Assert.AreEqual(collider,hit.collider);
+                sample.Invoke(painter,new object[]{hit,.08f});
+            }
+            Assert.AreEqual(decision,bridge.GetType().GetProperty("PreviewDecision").GetValue(bridge).ToString());
+            Assert.IsNull(Get("CN_A05_RielEntry_01"));
+            Assert.AreEqual(true,bridge.GetType().GetMethod("TryConfirm").Invoke(bridge,null));
+            Assert.AreEqual("Conflict",Act);
+            var rival=Get("CN_A05_RielEntry_01");
+            Assert.IsNotNull(rival);
+            var encounter=Get("07_Riel").GetComponent(Gameplay("CiudadNuevaRielEncounter"));
+            var advance=encounter.GetType().GetMethod("Advance");
+            var meeting=(Transform)encounter.GetType().GetField("billboardMeetingPoint").GetValue(encounter);
+            for(int i=0;i<900 && Vector3.Distance(rival.transform.position,meeting.position)>9;i++)
+                advance.Invoke(encounter,new object[]{.05f});
+            Assert.That(Vector3.Distance(rival.transform.position,meeting.position),Is.LessThan(9f),"El rival debe llegar caminando a la plataforma: "+rival.transform.position);
+            Assert.That(System.IO.Directory.Exists(scratch));
+
+            var player=Get("Player");
+            var cc=player.GetComponent<CharacterController>();
+            if(defend){
+                var hit=encounter.GetType().GetMethod("TryStrike");
+                var rivals=(Array)encounter.GetType().GetField("rivals").GetValue(encounter);
+                for(int tick=0;tick<1200 && Act=="Conflict";tick++){
+                    Component target=null;
+                    float best=float.MaxValue;
+                    foreach(Component r in rivals){
+                        if((bool)r.GetType().GetProperty("Withdrew").GetValue(r))continue;
+                        var d=(r.transform.position-player.transform.position).sqrMagnitude;
+                        if(d<best){target=r;best=d;}
+                    }
+                    if(target){
+                        var d=Vector3.ProjectOnPlane(target.transform.position-player.transform.position,Vector3.up);
+                        if(d.sqrMagnitude>.04f)player.transform.rotation=Quaternion.LookRotation(d);
+                        if(d.magnitude>1.6f)cc.Move(d.normalized*.1f+Vector3.down*.05f);
+                        if(d.magnitude<2.25f)hit.Invoke(encounter,null);
+                    }
+                    advance.Invoke(encounter,new object[]{.05f});
+                }
+            }else{
+                foreach(var waypoint in new[]{new Vector3(-214,0,-1192),new Vector3(-214,0,-1178.7f),new Vector3(-172.4f,0,-1178.7f),new Vector3(-172.4f,0,-1184.8f),new Vector3(-213.8f,0,-1184.8f)}){
+                    for(int tick=0;tick<450&&Act=="Conflict";tick++){
+                        var d=Vector3.ProjectOnPlane(waypoint-player.transform.position,Vector3.up);
+                        if(d.magnitude<.2f)break;
+                        cc.Move(Vector3.ClampMagnitude(d,.20f)+Vector3.down*.12f);
+                        advance.Invoke(encounter,new object[]{.05f});
+                    }
+                }
+                for(int i=0;i<200&&Act=="Conflict";i++)advance.Invoke(encounter,new object[]{.05f});
+            }
+            Assert.AreEqual("Revelation",Act);
+            Assert.AreEqual(defend?"Defended":"Escaped",mission.GetType().GetProperty("Outcome").GetValue(mission).ToString());
+            // Travel between separately surveyed route sections via their authored checkpoint anchors.
+            var fps=player.GetComponent(Gameplay("FPSController"));
+            var teleport=fps.GetType().GetMethod("TryTeleportToGround");
+            var cps=Get("10_Checkpoints").transform;
+            Assert.AreEqual(true,teleport.Invoke(fps,new object[]{cps.Find("CN_A06_PlazaReturn")}));
+            yield return new WaitForFixedUpdate();yield return new WaitForFixedUpdate();
+            float deadline=Time.realtimeSinceStartup+25f;
+            while(Act=="Revelation"&&Time.realtimeSinceStartup<deadline)yield return null;
+            Assert.AreEqual("Homecoming",Act,"pos="+player.transform.position+" checkpoint="+mission.GetType().GetProperty("CheckpointId").GetValue(mission)+" operation="+(Get("CN_A06_CleanupOperation")!=null));
+            Assert.IsNotNull(Get("CN_A06_MuralErasure"));
+            Assert.AreEqual(true,teleport.Invoke(fps,new object[]{cps.Find("CN_A01_Checkpoint")}));
+            var w=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
+            w.GetType().GetMethod("Use").Invoke(w,new object[]{Get("CN_A01_LataInteraction").GetComponent(Gameplay("CiudadNuevaPoint"))});
+            Assert.AreEqual("Complete",Act);
+        }finally{
+            SceneManager.sceneLoaded-=Isolate;
+            if(System.IO.Directory.Exists(scratch)) System.IO.Directory.Delete(scratch,true);
+        }
+    }
+    [UnityTest]
+    public IEnumerator RoofLadderAcceptsMaikolAndFindsTopOutBesideTank()
+    {
+        initialEvents=null;
+        SceneManager.sceneLoaded+=Isolate;
+        try{
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/CiudadNueva_L01.unity",new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;yield return new WaitForFixedUpdate();
+            var player=Get("Player");var fps=player.GetComponent(Gameplay("FPSController"));
+            var body=player.GetComponent<CharacterController>();
+            var ladder=Get("Escala de azotea").GetComponent<BoxCollider>();
+            var start=ladder.bounds.center;
+            start.y=ladder.bounds.min.y+body.bounds.extents.y+.05f;
+            start.z=ladder.bounds.min.z-body.bounds.extents.z-.12f;
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps,new object[]{start,Quaternion.identity});
+            Assert.IsTrue(ladder.Raycast(new Ray(start,Vector3.forward),out var hit,2f));
+            Assert.AreEqual(true,fps.GetType().GetMethod("TryEnterClimb",Private).Invoke(fps,new object[]{hit}));
+            var probe=fps.GetType().GetMethod("TryFindClimbTop",Private);
+            object[] output={Vector3.zero};bool found=false;
+            for(int i=0;i<240&&!found;i++){
+                body.Move(Vector3.up*.12f);
+                if(player.transform.position.y>ladder.bounds.max.y-2.4f)found=(bool)probe.Invoke(fps,output);
+            }
+            Assert.IsTrue(found,"Falta espacio de recepción al final de la escala. Raíz "+player.transform.position);
+            Assert.Greater(((Vector3)output[0]).y,65f);
+        }finally{SceneManager.sceneLoaded-=Isolate;}
+    }
+}
+#endif

@@ -111,6 +111,21 @@ public sealed class ReputationSystem : MonoBehaviour
     public static float GetCityImpact() => Data.CityImpact;
     public static float GetOverallReputation() => Data.OverallReputation;
 
+    public static bool GrantMissionReward(string receiptId, Vector3 delta)
+    {
+        if (string.IsNullOrEmpty(receiptId)) return false;
+        string key = "FlowState.Reputation.Receipt." + receiptId;
+        if (PlayerPrefs.HasKey(key)) return false;
+        ReputationSystem system = Instance;
+        ReputationData values = system.currentValues;
+        values.Set(values.Recognition + delta.x, values.CrewRespect + delta.y, values.CityImpact + delta.z);
+        // A capped attribute still consumes this reward. Flush the receipt with all three attributes.
+        PlayerPrefs.SetInt(key, 1);
+        Save();
+        OnReputationChanged?.Invoke();
+        return true;
+    }
+
     public static void Save()
     {
         ReputationSystem system = Instance;

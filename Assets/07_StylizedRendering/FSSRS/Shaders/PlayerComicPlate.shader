@@ -97,8 +97,7 @@ Shader "FLOWSTATE/FSSRS/Player Comic Plate"
                 // Float phase keeps this motion stable during long play sessions.
                 float time = _Time.y * _FlowSpeed * lerp(0.75h, 1.45h, energy) + _AnimationPhase;
                 float tick = time * lerp(2.0h, 8.0h, energy);
-                float poseBlend = smoothstep(0.35, 1.0, frac(tick));
-                float steppedTime = (floor(tick) + poseBlend) * 0.125;
+                float steppedTime = FSSRS_ComicPose(tick) * 0.125;
                 half edgeNoise = sin(dot(input.positionOS.xyz, float3(17.13, 29.71, 11.83)) + steppedTime);
                 half flowingWave = sin(dot(input.positionOS.xyz, float3(4.8, 7.1, 3.2)) - time * 2.4h);
                 half breath = sin(time * 1.35h + input.positionOS.y * 2.8h);
@@ -140,11 +139,7 @@ Shader "FLOWSTATE/FSSRS/Player Comic Plate"
                 half crossWave = 0.5h + 0.5h * sin((pixelPosition.x * -0.31h + pixelPosition.y) * 0.075h + time * 2.1h);
                 half movingPanel = 0.5h + 0.5h * sin((pixelPosition.x + pixelPosition.y * 0.72h) * 0.04h - time * 4.2h);
                 half stripe = smoothstep(0.32h, 0.68h, stripeWave);
-                float cyclePosition = frac((pixelPosition.x + pixelPosition.y * 1.37h) * 0.007h - time * 0.32h);
-                half3 colorCycle = lerp(_FSSRS_AccentColor.rgb, _FSSRS_MidColor.rgb, smoothstep(0.0, 0.40, cyclePosition));
-                colorCycle = lerp(colorCycle, _FSSRS_HighlightColor.rgb, smoothstep(0.40, 0.75, cyclePosition));
-                // Close the existing pigment cycle instead of snapping highlight back to accent.
-                colorCycle = lerp(colorCycle, _FSSRS_AccentColor.rgb, smoothstep(0.75, 1.0, cyclePosition));
+                half3 colorCycle = FSSRS_ComicPigmentCycle(pixelPosition, time);
 
                 half3 plateColor = _FSSRS_PaperColor.rgb;
                 half alpha = _Alpha;

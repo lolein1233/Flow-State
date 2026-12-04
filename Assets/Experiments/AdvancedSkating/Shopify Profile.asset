@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4da6560a389303d459a3b0b929a0bba0, type: 3}
+  m_Name: Shopify Profile
+  m_EditorClassIdentifier: 
+  unityUnitsPerSourceUnit: 0.1
+  solidLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  groundProbe: 0.22
+  railCatchRadius: 0.42
+  wallReach: 0.36
+  railEntryAngle: 45
+  minimumGrindSpeed: 0.45
+  minimumWallSpeed: 0.8
+  sideCollisionRetention: 0.5
+  propulsionKey: 101
+  trickKey: 116
+  threeSixtyFlipKey: 121
+  exitSurfaceKey: 306
+  useBoardTuning: 1
+  boardBehaviour: 2
+  boardTuning:
+    rideSpeed: 9
+    slowSpeed: 5
+    boostSpeed: 15.6
+    grindSpeed: 11.2
+    groundAcceleration: 11.5
+    groundDeceleration: 11
+    coastDeceleration: 2.8
+    airAcceleration: 7.5
+    airDeceleration: 2
+    turnAtRest: 25
+    turnAtSpeed: 3.1
+    turnInAir: 1.22
+    jumpSpeed: 8
+    gravity: 21.582
+    terminalSpeed: 14.5
+    grindJumpBonus: 1.5
+    wallJumpBonus: 2
+    grindAcceleration: 8
+    grindSlowDeceleration: 10
+    grindFastDeceleration: 2.9
+    slideSlowDeceleration: 1.7
+    slideFastDeceleration: 0.4

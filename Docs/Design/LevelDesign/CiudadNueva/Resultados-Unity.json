@@ -1,0 +1,486 @@
+[
+  {
+    "mode": "EditMode",
+    "job": "e330f40d5f9b45b1a22e567114eb9a90",
+    "summary": {
+      "total": 104,
+      "passed": 104,
+      "failed": 0,
+      "skipped": 0,
+      "durationSeconds": 2.0057607,
+      "resultState": "Passed"
+    },
+    "tests": [
+      {
+        "name": "CiudadNuevaPaintTests.EmptyValveAndAnEmptyRaycastDoNotRegisterAPaintedCell",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaPaintTests.MixedInterventionPreservesAllPanelsAndRestoresTheTieBreaker",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaPaintTests.OutOfOrderPaintAndRunoffCannotFinishTheRooftopChallenge",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaPaintTests.ReachingEffectiveCoverageStillRequiresConfirmation(RielMain,Overpaint)",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaPaintTests.ReachingEffectiveCoverageStillRequiresConfirmation(SidePanel,Respect)",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaPaintTests.ReachingEffectiveCoverageStillRequiresConfirmation(WhiteStrip,Expose)",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.DuplicateRecordsCannotRepeatRewardsOrOverrideTheConfirmedBranch",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Overpaint_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Overpaint_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Respect_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Respect_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Expose_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Plaza_Expose_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Overpaint_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Overpaint_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Respect_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Respect_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Expose_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_Rooftops_Expose_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Overpaint_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Overpaint_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Respect_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Respect_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Expose_Defended",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.PisarElCielo_ServiceRoad_Expose_Escaped",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.InvalidEventsDoNotStartConflictOrSkipTheRevelation",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaProgressionTests.OptionalJobsCanBeInterleavedPausedAndDeliveredOnce",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaRielTests.BreakingSightAfterContactSearchesLastSightingBeforeEscape",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaRielTests.GuardConsumesStaminaAndDefeatAllowsFreshAttempt",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaRielTests.HiddenStationaryPlayerCannotFinishAndCannotStrikeThroughWall",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaRielTests.TwoWithdrawalsResolveDefenseOnceWithoutRequiringLock",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaRielTests.WitnessNeedsLineOfSightAndCannotStartEncounter",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.AdaptiveGestureControlsFootprintAtTheSameWallDistance",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.AerosolNozzleProfilesPreserveReadableCapHierarchy",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.CartoonAerosolBuildsFourBoundedBillboardLayersAndNeutralizesLegacyScale",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.ChiselAerosolShapesThePuffsAndStartsAtTheNozzleRay",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.CloseToFarStrokeWidensContinuouslyInsideOneFrame",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.DepositionIsStableAt30_60_144Fps(0.0f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.DepositionIsStableAt30_60_144Fps(1.0f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.DepositionIsStableAt30_60_144Fps(8.0f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.DistanceWidensEveryNozzleAndPreviewUsesItsAspect",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.DrawnMenuPresentationScalePreservesItsAnimatedTarget",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.EmptyAndReplacedCanNeverMutatesDepositedColors",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.EveryNozzleKeepsARealisticPrecisionToCoverageRange",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FastSweepCameraDeltaIsBoundedWithoutChangingItsDirection",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FastSweepCompressionPreservesPrecisionDirectionAndLimitsTravel",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FastSweepKeepsBroadIntentWhilePhysicalTravelIsCompressed",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FirstFastFrameBeginsOpeningConeWithoutAWidthPop",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FootprintCurveKeepsUsefulIntermediateWidths",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FpsFindsMenuDrawerOnItsCameraChild",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.FullMixtureMaintainsMaximumOpacityAcrossNozzleProfiles",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.GestureIntentMakesFastSweepsWideAndSharpCornersPrecise",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.GraffitiLookDeltaExtendsAimAndRespectsVerticalSafetyLimit",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.GraffitiMenuUsesOriginalPresentationScaleByDefault",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.HandEdgeTransfersOutwardMotionToCameraButReturnsDirectly",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MenuRayFollowsPointerWithoutRotatingCamera",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MinimumStampExposureRespectsConfiguredRange(0.0f,0.25f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MinimumStampExposureRespectsConfiguredRange(0.25f,0.25f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MinimumStampExposureRespectsConfiguredRange(0.68f,0.68f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MinimumStampExposureRespectsConfiguredRange(1.0f,1.0f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MinimumStampExposureRespectsConfiguredRange(2.0f,1.0f)",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.MovingStrokeStretchesSamplesAlongThePath",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.NaturalFastSweepJitterStaysBroadButDeliberateCornerNarrows",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.NozzleDiameterDoesNotRandomlyPulseBetweenSamples",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.NozzleHintDiscoveryExcludesInactiveControlsMenu",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.NozzlePreviewIsAComposedStrokeInsteadOfOneLargeDisk",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.RawFastGestureRespondsWithoutSnappingToMaximum",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.ShortClickDepositsOneStrongStampImmediately",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.SlowPrecisionFootprintIsFineAndCoverageStillOpensWide",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.SmallAndMediumCapsReceiveExtraCoverageRange",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.SprayRayUsesExactMeshNozzleAndRespectsHierarchyScale",
+        "result": "Passed"
+      },
+      {
+        "name": "GraffitiInteractionTests.WallCursorTracksPaintHitAndReplacesScreenMarker",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.AirbornePoseCanBecomeHangAndThenClimb(\"Jump\")",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.AirbornePoseCanBecomeHangAndThenClimb(\"Falling\")",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.AirbornePoseCanBecomeHangAndThenClimb(\"AirRoll\")",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.AirbornePoseCanBecomeHangAndThenClimb(\"FallLanding\")",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ClimbDetectionAcceptsExplicitTriggerSensor",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.CompoundParkourBoundsIncludeSiblingColliders",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.FallingAnimationRequiresMeaningfulVerticalDrop",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.GroundedStepOffsetHasMarginForGameplayStairRise",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.GroundProbeBridgesAStairSizedDrop",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.InitialVisualGroundAlignmentWaitsUntilGroundContact",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.LandingProbeUsesMovementLayersInsteadOfParkourLayers",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ParkourModuleDoesNotMistakeUnderlyingFloorForWalkableStep(0.85f)",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ParkourModuleDoesNotMistakeUnderlyingFloorForWalkableStep(1.1f)",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ParkourModuleDoesNotMistakeUnderlyingFloorForWalkableStep(1.75f)",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.StairRiserIsHandledAsWalkableStepInsteadOfParkourWall",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.TeleportInterruptedParkourRestoresDisabledCollisionComponents",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.TeleportRearmsVisualGroundAlignment",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ThirdPersonCameraLookAheadIgnoresPureStrafe",
+        "result": "Passed"
+      },
+      {
+        "name": "ParkourDetectionTests.ThirdPersonCameraLookAheadKeepsForwardAnticipation",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.CatalogContainsOnlyTheTwoHologramsAndTwelveTrimmedGraffitis",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.FreeModeHintKeepsEditableTextAndOnlyAppearsDuringFreeGraffiti",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.GraffitiModeRestoresEachHintsPreviousVisibility",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.PlacementRejectsEdgesAndHorizontalSurfaces",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.PreviewSizeAndSprayPathUseTheSameScaledDimensions",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.ReleasingPaintPausesAndClickingSamePieceResumesIt",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.RevealPaintsPassesRatherThanFadingTheWholeImage",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.ScaledPlacementStillRejectsWallEdges",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.SprayPathAlternatesDirectionsAcrossTheArtwork",
+        "result": "Passed"
+      },
+      {
+        "name": "QuickGraffitiTests.WheelResizesWithinBoundsAndLeavesDepositedArtworkUnchanged",
+        "result": "Passed"
+      },
+      {
+        "name": "FlowState.Menu.Tests.GraffitiPlacementTests.CarouselWrapsInBothDirections",
+        "result": "Passed"
+      },
+      {
+        "name": "FlowState.Menu.Tests.GraffitiPlacementTests.LongSessionsRespectLogoAndCanRegions",
+        "result": "Passed"
+      },
+      {
+        "name": "FlowState.Menu.Tests.GraffitiPlacementTests.SeedReproducesCompositionAndRepeatedWordsVary",
+        "result": "Passed"
+      }
+    ]
+  },
+  {
+    "job": "a59a2b923e474eaea8dd98e513d49e5d",
+    "mode": "PlayMode",
+    "summary": {
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "durationSeconds": 99.6270512,
+      "resultState": "Passed"
+    },
+    "tests": [
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Overpaint/Defended\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Overpaint/Escaped\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Respect/Defended\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Respect/Escaped\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Expose/Defended\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.BillboardToDebrief(\"Expose/Escaped\")",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.OptionalJobsUseTheirOwnItemsAndKeepTheMainOfferAvailable",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.PlazaRouteFromWorkshopToBillboardWithoutTeleport",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.RoofLadderAcceptsMaikolAndFindsTopOutBesideTank",
+        "result": "Passed"
+      },
+      {
+        "name": "CiudadNuevaScenePlayTests.WorkshopRequiresConsentAndPhysicalExit",
+        "result": "Passed"
+      }
+    ]
+  }
+]

@@ -204,7 +204,22 @@ public sealed class SprayResourceSystem : MonoBehaviour
         return Mathf.Sin(normalized * shakeCycles * Mathf.PI * 2f) * envelope;
     }
 
-    // Punto de integracion para el futuro inventario o cambio de lata.
+    public void RestoreSupply(float paintLevel, float mixtureLevel, int spareCans)
+    {
+        EndSpray();
+        shakeTimer = canChangeTimer = 0f;
+        drawSoundPlayed = false;
+        paint = Mathf.Clamp(paintLevel, 0f, 100f);
+        mixture = Mathf.Clamp(mixtureLevel, 0f, 100f);
+        remainingSpareCans = Mathf.Max(0, spareCans);
+    }
+
+    public void Restock()
+    {
+        RestoreSupply(100f, newCanStartingMixture, Mathf.Max(remainingSpareCans, startingSpareCans));
+    }
+
+    // Punto de integracion para el inventario o cambio de lata.
     public void ReloadPaint(float amount = 100f)
     {
         paint = Mathf.Clamp(amount, 0f, 100f);

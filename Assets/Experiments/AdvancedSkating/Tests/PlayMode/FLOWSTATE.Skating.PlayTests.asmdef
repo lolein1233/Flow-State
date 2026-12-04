@@ -1,0 +1,5 @@
+{
+  "name": "FLOWSTATE.Skating.PlayTests",
+  "references": ["Unity.InputSystem"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

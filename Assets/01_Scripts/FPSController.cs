@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using FlowState.BodyFlow;
+using Flowstate.Skating;
 using UnityEngine;
 
 [RequireComponent(typeof(CharacterController))]
@@ -20,6 +21,7 @@ public class FPSController : MonoBehaviour
 
     [Header("Modo graffiti")]
     public bool startInGraffitiMode = false;
+    public bool GraffitiAvailable { get; set; } = true;
     public KeyCode graffitiModeKey = KeyCode.Q;
     public KeyCode exitGraffitiKey = KeyCode.Escape;
     public GameObject graffitiCursorCanvas;
@@ -47,6 +49,39 @@ public class FPSController : MonoBehaviour
     public float jumpHeight = 1.35f;
     public float coyoteTime = 0.12f;
     public float jumpBufferTime = 0.12f;
+
+    [Header("Sigilo")]
+    public KeyCode crouchKey = KeyCode.LeftControl;
+    public KeyCode listenKey = KeyCode.X;
+    [SerializeField, Min(0.1f)] float crouchSpeed = 0.605f;
+    [SerializeField, Range(0.45f, 0.95f)] float crouchHeightRatio = 0.62f;
+    [SerializeField, Min(0f)] float crouchCameraDrop = 0.64f;
+
+    public bool IsCrouched { get; private set; }
+    public GraffitiBackpack Backpack { get; private set; }
+    public bool CanUseBackpack => isActiveAndEnabled && canMove && controller != null &&
+        (stableGrounded || controller.isGrounded) && !isParkouring && !isClimbing && !isAirRolling &&
+        !skating && !hasCombatLockPoint && !teleportTransitionActive && !pauseInputSuspended;
+    public bool CanShowBackpackTool => !graffitiMode && !skating && !isClimbing && !isParkouring &&
+        !teleportTransitionActive && !pauseInputSuspended;
+    public bool IsListening => IsCrouched && stableGrounded && canMove && listeningHeld &&
+        isActiveAndEnabled && !pauseInputSuspended && !teleportTransitionActive && !PauseMenuController.GameplayInputBlocked;
+    public float StealthNoiseRadius => !stableGrounded || currentPlanarSpeed < 0.12f ? 0f :
+        IsCrouched ? 1.25f : Mathf.Lerp(3f, 8f, Mathf.InverseLerp(walkSpeed, sprintSpeed, currentPlanarSpeed));
+    public Vector3 StealthEyePosition => controller != null
+        ? transform.TransformPoint(controller.center + Vector3.up * (controller.height * 0.37f))
+        : transform.position;
+    float CrouchWorldSpeed => crouchSpeed * Mathf.Abs(transform.lossyScale.z);
+
+    [Header("Skate")]
+    [SerializeField] KeyCode skateKey = KeyCode.K;
+    [SerializeField, Min(0.1f)] float skateSpeed = 6.5f;
+    [SerializeField, Min(0.1f)] float skateAcceleration = 6f;
+    [SerializeField, Min(0.1f)] float skateCoastDrag = 1.25f;
+    [SerializeField, Min(0.1f)] float skateBrake = 10f;
+    [SerializeField, Min(0.1f)] float skateOllieHeight = 0.65f;
+    [SerializeField] SkateLocomotion advancedSkating;
+    [SerializeField] SkatePresentation skatePresentation;
 
     [Header("Camara")]
     public Camera cameraOverride;
@@ -203,6 +238,7 @@ public class FPSController : MonoBehaviour
     CapsuleCollider legacyCapsuleCollider;
     PlayerGroundContactShadow groundContactShadow;
     BodyFlowController bodyFlow;
+    SkateBoardVisual skateBoard;
     Camera playerCamera;
     Transform cameraTransform;
     readonly HashSet<int> animatorParameters = new HashSet<int>();
@@ -213,6 +249,7 @@ public class FPSController : MonoBehaviour
     float pitch;
     float orbitYaw;
     float cameraYaw;
+    float lastSkateCameraInput;
     float cameraPitch;
     float cameraYawVelocity;
     float cameraPitchVelocity;
@@ -247,6 +284,14 @@ public class FPSController : MonoBehaviour
     bool resumeJumpInputGuard;
     int resumeInputBlockFrames;
     bool graffitiMode;
+    bool listeningHeld;
+    float standingHeight;
+    Vector3 standingCenter;
+    float standingLegacyHeight;
+    Vector3 standingLegacyCenter;
+    bool skating;
+    bool skatePushing;
+    bool skateOllie;
     int lastGraffitiModeEnterFrame = -1;
     bool isParkouring;
     bool isClimbing;
@@ -292,6 +337,11 @@ public class FPSController : MonoBehaviour
     static readonly int LandHash = Animator.StringToHash("Land");
     static readonly int RollHash = Animator.StringToHash("Roll");
     static readonly int PaintHash = Animator.StringToHash("Paint");
+    static readonly int SkatePushingHash = Animator.StringToHash("SkatePushing");
+    static readonly int CrouchedHash = Animator.StringToHash("Crouched");
+    static readonly int CrouchMoveHash = Animator.StringToHash("CrouchMove");
+    static readonly int SkateRideState = Animator.StringToHash("Base Layer.SkateRide");
+    static readonly int SkateOllieState = Animator.StringToHash("Base Layer.SkateOllie");
 
     void Awake()
     {
@@ -300,9 +350,21 @@ public class FPSController : MonoBehaviour
         graffitiMenu = GetComponentInChildren<GraffitiMenuDrawer>(true);
         quickGraffiti = GetComponent<GraffitiQuickPainter>();
         legacyCapsuleCollider = GetComponent<CapsuleCollider>();
+        standingHeight = controller.height;
+        standingCenter = controller.center;
+        if (legacyCapsuleCollider != null)
+        {
+            standingLegacyHeight = legacyCapsuleCollider.height;
+            standingLegacyCenter = legacyCapsuleCollider.center;
+        }
         ResolveReferences();
         CacheAnimatorParameters();
         ConfigureGroundContactShadow();
+        if (Application.isPlaying && !TryGetComponent<StealthListenFocus>(out _))
+            gameObject.AddComponent<StealthListenFocus>();
+        Backpack = GetComponent<GraffitiBackpack>();
+        if (Application.isPlaying && Backpack == null && (quickGraffiti != null || GetComponent<GraffitiPainter>() != null))
+            Backpack = gameObject.AddComponent<GraffitiBackpack>();
     }
 
     void Start()
@@ -314,7 +376,7 @@ public class FPSController : MonoBehaviour
         cameraYaw = orbitYaw;
         cameraPitch = pitch;
         previousCameraPlayerPosition = transform.position;
-        graffitiMode = startInGraffitiMode;
+        graffitiMode = startInGraffitiMode && GraffitiAvailable;
         jumpPressedTime = -999f;
         lastGroundedTime = -999f;
         stableGrounded = controller.isGrounded;
@@ -337,7 +399,7 @@ public class FPSController : MonoBehaviour
 
     void Update()
     {
-        if (teleportTransitionActive || pauseInputSuspended) return;
+        if (teleportTransitionActive || pauseInputSuspended || GraffitiBackpack.InputBlocked) return;
 
         if (resumeInputBlockFrames > 0)
         {
@@ -357,6 +419,10 @@ public class FPSController : MonoBehaviour
         }
 
         ResolveReferences();
+        if (Input.GetKeyDown(crouchKey))
+            TrySetCrouched(!IsCrouched);
+        listeningHeld = Input.GetKey(listenKey);
+        HandleSkateToggle();
         HandleModeInput();
         UpdateCursorState();
         HandleLook();
@@ -374,9 +440,32 @@ public class FPSController : MonoBehaviour
 
     void LateUpdate()
     {
-        if (teleportTransitionActive || pauseInputSuspended) return;
+        if (teleportTransitionActive || pauseInputSuspended || GraffitiBackpack.InputBlocked) return;
+        if (advancedSkating && advancedSkating.IsActive && skatePresentation)
+        {
+            bool deploying = skatePresentation.DeployingDeck;
+            skatePresentation.Step(advancedSkating.Frame, Time.deltaTime, advancedSkating.ViewOffset);
+            if (deploying && !skatePresentation.DeployingDeck && animator && animator.isInitialized)
+                animator.CrossFadeInFixedTime(SkateRideState, 0.15f, 0, 0f);
+        }
+        else if (advancedSkating && skatePresentation)
+            skatePresentation.PresentCarriedDeck(canMove && !graffitiMode && !isClimbing && !isParkouring &&
+                !hasCombatLockPoint && !isAirRolling, animator);
         UpdateCamera();
         UpdateInitialGroundAlignment();
+
+        if (skating && animator && skateBoard != null && (!advancedSkating || !advancedSkating.IsActive))
+        {
+            Vector3 normal = hasStableGroundHit ? stableGroundHit.normal : Vector3.up;
+            bool olliePose = skateOllie || animator.GetCurrentAnimatorStateInfo(0).fullPathHash == SkateOllieState;
+            skateBoard.Follow(transform, stableGrounded, olliePose, GetControllerBottomY(), normal);
+        }
+    }
+
+    void OnDisable()
+    {
+        listeningHeld = false;
+        SetSkating(false);
     }
 
     void ResolveReferences()
@@ -433,6 +522,8 @@ public class FPSController : MonoBehaviour
         SetAnimatorBool(ParkourHash, false);
         SetAnimatorBool(ClimbingHash, false);
         SetAnimatorBool(FallingHash, false);
+        SetAnimatorBool(CrouchedHash, IsCrouched && stableGrounded);
+        SetAnimatorFloat(CrouchMoveHash, 0f);
         climbAnimationInput = 0f;
         SetAnimatorFloat(ClimbInputHash, 0f);
         SetAnimatorFloat(SpeedHash, 0f);
@@ -602,6 +693,12 @@ public class FPSController : MonoBehaviour
 
     bool CanEnterGraffitiMode()
     {
+        if (!GraffitiAvailable)
+            return false;
+
+        if (skating && !stableGrounded)
+            return false;
+
         if (!requirePaintableToEnterGraffiti)
             return true;
 
@@ -616,7 +713,10 @@ public class FPSController : MonoBehaviour
 
         if (graffitiMode)
         {
-            if (lockCameraAimInGraffitiMode)
+            bool contactTool = Backpack != null && !Backpack.SprayEquipped;
+            if ((!contactTool && lockCameraAimInGraffitiMode) ||
+                (contactTool && ((graffitiMenu != null && graffitiMenu.IsMenuOpen) ||
+                    (quickGraffiti != null && quickGraffiti.BookOpen))))
                 return;
 
             pitch -= mouseY;
@@ -635,6 +735,21 @@ public class FPSController : MonoBehaviour
             return;
         }
 
+        if (skating && advancedSkating && advancedSkating.IsActive && advancedSkating.Profile.useBoardTuning &&
+            skatePresentation && !skatePresentation.UseFirstPerson)
+        {
+            if (Mathf.Abs(mouseX) + Mathf.Abs(mouseY) > 0.015f)
+                lastSkateCameraInput = Time.unscaledTime;
+            else if (Time.unscaledTime - lastSkateCameraInput > 0.65f)
+            {
+                Vector3 travel = Vector3.ProjectOnPlane(advancedSkating.Frame.Velocity, Vector3.up);
+                if (travel.sqrMagnitude > 2.25f)
+                {
+                    float heading = Mathf.Atan2(travel.x, travel.z) * Mathf.Rad2Deg;
+                    orbitYaw = Mathf.LerpAngle(orbitYaw, heading, 1f - Mathf.Exp(-2.1f * Time.deltaTime));
+                }
+            }
+        }
         orbitYaw += mouseX;
         pitch -= mouseY;
         pitch = Mathf.Clamp(pitch, thirdPersonMinY, thirdPersonMaxY);
@@ -663,7 +778,161 @@ public class FPSController : MonoBehaviour
     void HandleMovement()
     {
         Vector2 input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+        if (skating && advancedSkating && advancedSkating.IsActive)
+        {
+            StepAdvancedSkating(input);
+            return;
+        }
         StepMovement(input, Input.GetKey(sprintKey), Input.GetKeyDown(jumpKey), Time.deltaTime);
+    }
+
+    void StepAdvancedSkating(Vector2 input)
+    {
+        bool jump = Input.GetKeyDown(jumpKey);
+        bool slide = Input.GetKey(sprintKey);
+        if (jump && slide && input.y > 0.25f && TryTransferSkateToParkour()) return;
+        long previousTick = advancedSkating.Frame.Ticks;
+        advancedSkating.Drive(Time.deltaTime, input, orbitYaw, jump,
+            Input.GetKey(jumpKey), slide, skatePresentation && skatePresentation.DeployingDeck,
+            skatePresentation && skatePresentation.CanBufferDeckJump);
+        SkateTelemetryFrame frame = advancedSkating.Frame;
+        if (previousTick == frame.Ticks) return;
+
+        lastMovementCollisionFlags = advancedSkating.MoveFlags;
+        verticalVelocity = frame.VerticalSpeed;
+        currentPlanarVelocity = Vector3.ProjectOnPlane(frame.Velocity, Vector3.up);
+        currentPlanarSpeed = currentPlanarVelocity.magnitude;
+        actualBodyFlowVelocity = currentPlanarVelocity;
+        bodyFlowMovementFrame = Time.frameCount;
+        stableGrounded = frame.Supported;
+        hasStableGroundHit = false;
+        if (stableGrounded) lastGroundedTime = Time.time;
+        SetControllerStepOffset(stableGrounded && frame.State != SkateState.Grinding);
+        // The advanced rig owns the full push and jump poses on the authored ride stance.
+        skatePushing = !skatePresentation && frame.Propelling && frame.State == SkateState.Grounded;
+        skateOllie = frame.State == SkateState.Airborne;
+    }
+
+    void HandleSkateToggle()
+    {
+        if (skating && (!canMove || hasCombatLockPoint || (advancedSkating && !advancedSkating.IsActive)))
+            SetSkating(false);
+        else if (Input.GetKeyDown(skateKey) && (!skating || stableGrounded))
+        {
+            if (skating && advancedSkating && skatePresentation) skatePresentation.BeginDeckPickup();
+            SetSkating(!skating);
+        }
+    }
+
+    bool TryTransferSkateToParkour()
+    {
+        if (!skating || !advancedSkating || !stableGrounded ||
+            (skatePresentation && skatePresentation.DeployingDeck) || !TryStartParkour(transform.forward)) return false;
+        SetSkating(false);
+        return true;
+    }
+
+    bool SetSkating(bool enabled)
+    {
+        if (skating == enabled) return true;
+
+        if (!enabled)
+        {
+            if (advancedSkating) advancedSkating.End();
+            if (skatePresentation) skatePresentation.SetActive(false);
+            skating = skatePushing = skateOllie = false;
+            skateBoard?.Hide();
+            SetAnimatorBool(SkatePushingHash, false);
+            if (!isParkouring && !isClimbing && animator && animator.isActiveAndEnabled && animator.isInitialized)
+            {
+                int walking = Animator.StringToHash("Base Layer.Walk");
+                if (currentPlanarSpeed > 0.5f && animator.HasState(0, walking))
+                    animator.CrossFadeInFixedTime(walking, 0.10f, 0);
+                else animator.CrossFadeInFixedTime("Idle", 0.10f, 0);
+            }
+            return true;
+        }
+
+        if (!canMove || !stableGrounded || graffitiMode || IsCrouched || isClimbing || isParkouring ||
+            hasCombatLockPoint || !animator || !animator.isActiveAndEnabled || !animator.isInitialized ||
+            !animatorParameters.Contains(SkatePushingHash) || !animator.HasState(0, SkateRideState) ||
+            !animator.HasState(0, SkateOllieState))
+            return false;
+
+        if (advancedSkating)
+        {
+            if (!advancedSkating.Begin(currentPlanarVelocity)) return false;
+            lastSkateCameraInput = Time.unscaledTime;
+            if (skatePresentation)
+            {
+                skatePresentation.Configure(animator);
+                skatePresentation.SetActive(true);
+            }
+            groundAlignmentFramesRemaining = 0;
+        }
+        else
+        {
+            if (skateBoard == null)
+                skateBoard = SkateBoardVisual.TryCreate(animator, transform);
+            if (skateBoard == null)
+                return false;
+        }
+
+        skating = true;
+        jumpPressedTime = -999f;
+        ResetAnimatorTrigger(JumpHash);
+        ResetAnimatorTrigger(LandHash);
+        ResetAnimatorTrigger(RollHash);
+        SetAnimatorBool(FallingHash, false);
+        if (!skatePresentation || !skatePresentation.DeployingDeck)
+            animator.CrossFadeInFixedTime(SkateRideState, 0.12f, 0, 0f);
+        return true;
+    }
+
+    bool TrySetCrouched(bool crouched)
+    {
+        if (IsCrouched == crouched)
+            return true;
+        if (!controller.enabled || isClimbing || isParkouring || skating ||
+            (crouched && (!stableGrounded || !canMove || graffitiMode || hasCombatLockPoint || PauseMenuController.GameplayInputBlocked)))
+            return false;
+        if (!crouched && !HasStandingClearance())
+            return false;
+
+        float height = crouched ? Mathf.Max(controller.radius * 2f, standingHeight * crouchHeightRatio) : standingHeight;
+        float lostHeight = standingHeight - height;
+        controller.height = height;
+        controller.center = standingCenter - Vector3.up * (lostHeight * 0.5f);
+        if (legacyCapsuleCollider != null && legacyCapsuleCollider.direction == 1)
+        {
+            float legacyHeight = Mathf.Max(legacyCapsuleCollider.radius * 2f, standingLegacyHeight - lostHeight);
+            legacyCapsuleCollider.height = legacyHeight;
+            legacyCapsuleCollider.center = standingLegacyCenter - Vector3.up * ((standingLegacyHeight - legacyHeight) * 0.5f);
+        }
+
+        IsCrouched = crouched;
+        jumpPressedTime = -999f;
+        SetControllerStepOffset(stableGrounded);
+        return true;
+    }
+
+    bool HasStandingClearance()
+    {
+        float scaleY = Mathf.Abs(transform.lossyScale.y);
+        float worldRadius = GetControllerWorldRadius();
+        float tolerance = Mathf.Min(0.025f * scaleY, worldRadius * 0.1f);
+        Vector3 crouchTop = transform.TransformPoint(controller.center) +
+            Vector3.up * Mathf.Max(0f, controller.height * scaleY * 0.5f - worldRadius);
+        Vector3 standTop = transform.TransformPoint(standingCenter) +
+            Vector3.up * Mathf.Max(0f, standingHeight * scaleY * 0.5f - worldRadius);
+        int count = Physics.OverlapCapsuleNonAlloc(crouchTop, standTop, worldRadius - tolerance,
+            physicsOverlapBuffer, movementCollisionMask, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < count; i++)
+            if (!IsSelf(physicsOverlapBuffer[i]))
+                return false;
+
+        return count < physicsOverlapBuffer.Length;
     }
 
     void StepMovement(Vector2 input, bool sprintHeld, bool jumpPressed, float deltaTime)
@@ -688,15 +957,19 @@ public class FPSController : MonoBehaviour
 
         Vector2 rawInput = Vector2.ClampMagnitude(input, 1f);
 
+        if (jumpPressed && IsCrouched)
+            jumpPressed = TrySetCrouched(false);
+
         if (jumpPressed && canMove)
         {
-            bool startedAirRoll = TryStartAirRoll(grounded);
+            bool startedAirRoll = !skating && TryStartAirRoll(grounded);
 
             if (!startedAirRoll)
             {
                 Vector3 forward = GetPlanarCameraForward();
 
-                if (!graffitiMode && TryStartParkour(rawInput.sqrMagnitude > 0.01f ? GetThirdPersonMoveDirection(rawInput) : forward))
+                if (!skating && !graffitiMode &&
+                    TryStartParkour(rawInput.sqrMagnitude > 0.01f ? GetThirdPersonMoveDirection(rawInput) : forward))
                     return;
 
                 jumpPressedTime = Time.time;
@@ -711,24 +984,34 @@ public class FPSController : MonoBehaviour
 
         if (hasMovementInput)
         {
-            targetSpeed = (graffitiMode ? graffitiMoveSpeed : (sprintHeld ? sprintSpeed : walkSpeed)) * rawInput.magnitude;
+            float moveSpeed = graffitiMode ? graffitiMoveSpeed : IsCrouched ? CrouchWorldSpeed : sprintHeld ? sprintSpeed : walkSpeed;
+            targetSpeed = moveSpeed * rawInput.magnitude;
         }
 
         if (!graffitiMode && hasCombatLockPoint)
             RotateTowardCombatLockPoint();
 
-        AdvancePlanarMovement(moveDirection, targetSpeed, hasMovementInput, grounded, deltaTime);
+        if (skating)
+            AdvanceSkateMovement(moveDirection, hasMovementInput, sprintHeld, grounded, deltaTime);
+        else
+            AdvancePlanarMovement(moveDirection, targetSpeed, hasMovementInput, grounded, deltaTime);
 
-        if (Time.time - jumpPressedTime <= jumpBufferTime && Time.time - lastGroundedTime <= coyoteTime && canApplyInput && !graffitiMode)
+        if (Time.time - jumpPressedTime <= jumpBufferTime && Time.time - lastGroundedTime <= coyoteTime && canApplyInput && !graffitiMode && !IsCrouched)
         {
-            verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            verticalVelocity = Mathf.Sqrt((skating ? skateOllieHeight : jumpHeight) * -2f * gravity);
             jumpPressedTime = -999f;
             lastJumpStartedTime = Time.time;
             isAirRolling = false;
             stableGrounded = false;
             hasStableGroundHit = false;
             SetControllerStepOffset(false);
-            TriggerAnimator(JumpHash);
+            if (skating)
+            {
+                skateOllie = true;
+                animator.CrossFadeInFixedTime(SkateOllieState, 0.045f, 0, 0.30f);
+            }
+            else
+                TriggerAnimator(JumpHash);
         }
 
         verticalVelocity += gravity * deltaTime;
@@ -740,6 +1023,30 @@ public class FPSController : MonoBehaviour
         actualBodyFlowVelocity = actualDisplacement / deltaTime;
         bodyFlowMovementFrame = Time.frameCount;
         UpdateGroundContactAfterMove();
+        if (skating)
+        {
+            if (stableGrounded) skateOllie = false;
+            if ((lastMovementCollisionFlags & CollisionFlags.Sides) != 0)
+                currentPlanarVelocity = actualBodyFlowVelocity;
+        }
+    }
+
+    void AdvanceSkateMovement(Vector3 direction, bool hasInput, bool brake, bool grounded, float deltaTime)
+    {
+        skatePushing = grounded && hasInput && !brake;
+
+        // The deck keeps its direction in the air. Steering and pushing resume on contact.
+        if (!grounded) return;
+
+        if (skatePushing)
+            RotateToward(direction, deltaTime);
+
+        float speed = currentPlanarVelocity.magnitude;
+        float facing = skatePushing ? Mathf.Clamp01(Vector3.Dot(transform.forward, direction.normalized)) : 0f;
+        float goal = skateSpeed * facing;
+        float response = brake ? skateBrake : skatePushing ? skateAcceleration : skateCoastDrag;
+        Vector3 heading = skatePushing || speed < 0.001f ? transform.forward : currentPlanarVelocity / speed;
+        currentPlanarVelocity = heading * Mathf.MoveTowards(speed, goal, response * deltaTime);
     }
 
     void AdvancePlanarMovement(Vector3 moveDirection, float targetSpeed, bool hasMovementInput, bool grounded, float deltaTime)
@@ -1945,11 +2252,55 @@ public class FPSController : MonoBehaviour
         {
             UpdateGraffitiCamera(deltaTime);
         }
+        else if (skating && advancedSkating && advancedSkating.IsActive && skatePresentation && skatePresentation.IsActive)
+            UpdateSkatingCamera(deltaTime);
         else
             UpdateThirdPersonCamera(deltaTime);
 
         lastCameraWorldPosition = cameraTransform.position;
         lastCameraWorldRotation = cameraTransform.rotation;
+    }
+
+    void UpdateSkatingCamera(float deltaTime)
+    {
+        Vector3 foot = advancedSkating.Frame.FootPosition + advancedSkating.ViewOffset;
+        Quaternion yaw = Quaternion.Euler(0f, cameraYaw, 0f);
+        Vector3 forward = yaw * Vector3.forward;
+        if (skatePresentation.UseFirstPerson)
+        {
+            Vector3 eye = foot + Vector3.up * (1.80f + skatePresentation.HeightOffset) + forward * 0.22f;
+            cameraTransform.SetPositionAndRotation(eye, Quaternion.Euler(
+                Mathf.Clamp(cameraPitch + 11f + skatePresentation.PitchOffset, -55f, 78f), cameraYaw,
+                skatePresentation.Roll));
+            cameraDistance = -1f;
+        }
+        else
+        {
+            bool trackCarve = advancedSkating.Profile.useBoardTuning;
+            Vector3 lead = forward * 0.35f;
+            if (trackCarve)
+            {
+                Vector3 planarTravel = Vector3.ProjectOnPlane(advancedSkating.Frame.Velocity, Vector3.up);
+                lead += Vector3.ClampMagnitude(planarTravel * 0.045f, 0.6f);
+            }
+            Vector3 target = foot + Vector3.up * (0.94f + skatePresentation.HeightOffset) + lead;
+            Quaternion orbit = Quaternion.Euler(Mathf.Clamp(cameraPitch, -12f, 31f), cameraYaw, 0f);
+            Vector3 desired = target + orbit * new Vector3(1.06f, 0.98f, trackCarve ? -4.15f : -3.45f);
+            Vector3 resolved = ResolveCameraCollision(target, desired, deltaTime);
+            Quaternion view = Quaternion.LookRotation(target - resolved, Vector3.up);
+            view *= Quaternion.Euler(skatePresentation.PitchOffset * 0.4f, 0f, skatePresentation.Roll * 0.38f);
+            if (skatePresentation.DeckDeploymentProgress < 0.80f)
+            {
+                float blend = 1f - Mathf.Exp(-17f * deltaTime);
+                resolved = Vector3.Lerp(lastCameraWorldPosition, resolved, blend);
+                view = Quaternion.Slerp(lastCameraWorldRotation, view, blend);
+            }
+            cameraTransform.SetPositionAndRotation(resolved, view);
+        }
+        UpdateCameraFov(thirdPersonFov + skatePresentation.FovOffset, deltaTime);
+        smoothedCameraTarget = transform.position + cameraTargetOffset;
+        cameraLookAhead = Vector3.zero;
+        previousCameraPlayerPosition = transform.position;
     }
 
     void UpdateGraffitiCamera(float deltaTime)
@@ -2041,6 +2392,8 @@ public class FPSController : MonoBehaviour
         cameraLookAhead = Vector3.SmoothDamp(cameraLookAhead, desiredLookAhead, ref cameraLookAheadVelocity, thirdPersonLookAheadSmoothTime, Mathf.Infinity, deltaTime);
 
         Vector3 desiredTarget = transform.position + cameraTargetOffset + cameraLookAhead;
+        if (IsCrouched)
+            desiredTarget.y -= crouchCameraDrop * Mathf.Abs(transform.lossyScale.y);
 
         if (hasCombatLockPoint)
             desiredTarget = GetCombatCameraTarget(desiredTarget);
@@ -2207,7 +2560,10 @@ public class FPSController : MonoBehaviour
         SetAnimatorFloat(LocomotionRateHash, GetLocomotionPlaybackRate(currentPlanarSpeed), 0.12f);
         SetAnimatorFloat(VerticalSpeedHash, verticalVelocity);
         SetAnimatorBool(GroundedHash, stableGrounded);
+        SetAnimatorBool(CrouchedHash, IsCrouched && stableGrounded);
+        SetAnimatorFloat(CrouchMoveHash, IsCrouched ? currentPlanarSpeed / CrouchWorldSpeed : 0f, 0.08f);
         SetAnimatorBool(GraffitiModeHash, graffitiMode);
+        SetAnimatorBool(SkatePushingHash, skating && skatePushing);
         SetAnimatorBool(ParkourHash, isParkouring);
         SetAnimatorBool(ClimbingHash, isClimbing);
         SetAnimatorFloat(ClimbInputHash, climbAnimationInput);
@@ -2225,7 +2581,7 @@ public class FPSController : MonoBehaviour
     void UpdateAirborneAnimator()
     {
         bool grounded = stableGrounded;
-        bool canUseAirborneAnimations = !graffitiMode && !isParkouring && !isClimbing;
+        bool canUseAirborneAnimations = !skating && !graffitiMode && !isParkouring && !isClimbing;
 
         if (isAirRolling && (grounded || !canUseAirborneAnimations || Time.time >= airRollEndTime))
             isAirRolling = false;
@@ -2399,6 +2755,7 @@ public class FPSController : MonoBehaviour
     {
         teleportTransitionActive = active;
         if (!active) return;
+        SetSkating(false);
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 
@@ -2424,6 +2781,8 @@ public class FPSController : MonoBehaviour
     {
         pauseInputSuspended = suspended;
         jumpPressedTime = -999f;
+        if (advancedSkating) advancedSkating.FlushInput();
+        if (skatePresentation) skatePresentation.SetPaused(suspended);
 
         if (suspended)
         {
@@ -2462,6 +2821,7 @@ public class FPSController : MonoBehaviour
 
     public void TeleportTo(Vector3 position, Quaternion rotation)
     {
+        SetSkating(false);
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 
@@ -2549,6 +2909,10 @@ public class FPSController : MonoBehaviour
 
     public void EnterGraffitiMode()
     {
+        if (!GraffitiAvailable || (IsCrouched && !TrySetCrouched(false)))
+            return;
+
+        SetSkating(false);
         cameraModeTransitioning = false;
         bool enteringNewMode = !graffitiMode;
 
@@ -2593,7 +2957,7 @@ public class FPSController : MonoBehaviour
     public BodyFlowMotionIntent ReadBodyFlowIntent()
     {
         bool freshMovement = bodyFlowMovementFrame == Time.frameCount;
-        bool eligible = isActiveAndEnabled && canMove && controller != null && !graffitiMode &&
+        bool eligible = isActiveAndEnabled && canMove && controller != null && !IsCrouched && !skating && !graffitiMode &&
             !teleportTransitionActive && !pauseInputSuspended && groundAlignmentFramesRemaining <= 0 &&
             (freshMovement || isClimbing || isParkouring);
         bool grounded = freshMovement && stableGrounded && !isClimbing && !isParkouring;
@@ -2620,12 +2984,12 @@ public class FPSController : MonoBehaviour
 
     public bool IsInFirstPerson()
     {
-        return graffitiMode;
+        return graffitiMode || (skating && skatePresentation && skatePresentation.IsActive && skatePresentation.UseFirstPerson);
     }
 
     public bool IsThirdPersonMode()
     {
-        return !graffitiMode;
+        return !IsInFirstPerson();
     }
 
     public bool IsClimbing()

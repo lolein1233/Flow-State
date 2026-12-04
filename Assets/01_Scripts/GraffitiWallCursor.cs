@@ -20,6 +20,8 @@ public sealed class GraffitiWallCursor : MonoBehaviour
     float currentRadius = 0.05f;
     bool hasTarget;
     bool canPaint;
+    bool rectangular;
+    float aspect = 1f;
 
     public float CurrentRadius => currentRadius;
     public bool IsVisible => ring != null && ring.enabled;
@@ -32,6 +34,8 @@ public sealed class GraffitiWallCursor : MonoBehaviour
 
     public void SetTarget(RaycastHit hit, float footprintDiameter, bool ready)
     {
+        rectangular = false;
+        aspect = 1f;
         EnsureRenderer();
         if (hit.collider == null)
         {
@@ -47,6 +51,18 @@ public sealed class GraffitiWallCursor : MonoBehaviour
         hasTarget = true;
         canPaint = ready;
         ring.enabled = true;
+        RefreshGeometry(0f);
+    }
+
+    internal void SetContactTarget(RaycastHit hit, Vector3 axis, float width, float height, bool ready, bool flat)
+    {
+        bool newShape = rectangular != flat;
+        SetTarget(hit, width, ready);
+        rectangular = flat;
+        if (newShape) currentRadius = targetRadius;
+        aspect = height / Mathf.Max(0.001f, width);
+        if (axis.sqrMagnitude > 0.001f)
+            transform.rotation = Quaternion.LookRotation(hit.normal, Vector3.Cross(hit.normal, axis));
         RefreshGeometry(0f);
     }
 
@@ -105,7 +121,14 @@ public sealed class GraffitiWallCursor : MonoBehaviour
         for (int i = 0; i < SegmentCount; i++)
         {
             float angle = i * Mathf.PI * 2f / SegmentCount;
-            points[i] = new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
+            float x = Mathf.Cos(angle);
+            float y = Mathf.Sin(angle);
+            if (rectangular)
+            {
+                x = Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), 0.36f);
+                y = Mathf.Sign(y) * Mathf.Pow(Mathf.Abs(y), 0.36f);
+            }
+            points[i] = new Vector3(x * radius, y * radius * aspect, 0f);
         }
         ring.SetPositions(points);
 

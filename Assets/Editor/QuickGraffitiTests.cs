@@ -172,6 +172,69 @@ public sealed class QuickGraffitiTests
         Assert.IsTrue(visible.activeSelf); Assert.IsFalse(hidden.activeSelf);
     }
 
+    [Test] public void NotebookAndFreePaintCompositeInDepositOrder()
+    {
+        RaycastHit hit = Wall();
+        hit.collider.gameObject.layer = 31;
+        var spray = new Material(Shader.Find("FLOWSTATE/Graffiti/LayeredSprayStamp"));
+        objects.Add(spray);
+        var texture = new Texture2D(2, 2); objects.Add(texture);
+        texture.SetPixels(new[] { Color.green, Color.green, Color.green, Color.green });
+        texture.Apply();
+        var sprite = Sprite.Create(texture, new Rect(0, 0, 2, 2), Vector2.one * 0.5f);
+        objects.Add(sprite);
+        var piece = Create("Notebook artwork").AddComponent<QuickGraffitiPiece>();
+        piece.gameObject.layer = 31;
+        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f }, Material, hit);
+        var cam = Create("Layer test camera").AddComponent<Camera>();
+        cam.enabled = false;
+        cam.cullingMask = 1 << 31;
+        cam.transform.position = hit.point + hit.normal * 3f;
+        cam.transform.LookAt(hit.point, Vector3.up);
+        cam.orthographic = true;
+        cam.orthographicSize = 1.1f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Color.clear;
+        var target = new RenderTexture(64, 64, 16); objects.Add(target);
+        var pixels = new Texture2D(64, 64); objects.Add(pixels);
+        cam.targetTexture = target;
+
+        void Spray(Color color)
+        {
+            var layer = GraffitiSurfaceCanvas.GetOrCreate(hit.collider.transform, spray);
+            Assert.IsTrue(layer.AddStamp(hit.point + .012f * hit.normal, hit.normal, Vector3.right,
+                2.8f, 2.8f, color, new Vector4(.85f, .98f, .1f, 0f), new Vector4(0f, 38f, 1f, 0f)));
+            typeof(GraffitiSurfaceCanvas).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(layer, null);
+        }
+
+        void Capture()
+        {
+            cam.Render();
+            RenderTexture.active = target;
+            pixels.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+            pixels.Apply();
+        }
+
+        RenderTexture previous = RenderTexture.active;
+        try
+        {
+            Spray(Color.red);
+            piece.Advance(2f);
+            Capture();
+            Assert.That(pixels.GetPixel(32, 57).g, Is.GreaterThan(.9f));
+            Assert.That(pixels.GetPixel(32, 9).r, Is.GreaterThan(.9f));
+
+            Spray(Color.blue);
+            Capture();
+            Assert.That(pixels.GetPixel(32, 57).b, Is.GreaterThan(.9f));
+            piece.Advance(2f);
+            Capture();
+            Assert.That(pixels.GetPixel(32, 57).b, Is.GreaterThan(.9f));
+            Assert.That(pixels.GetPixel(32, 9).g, Is.GreaterThan(.9f));
+        }
+        finally { RenderTexture.active = previous; cam.targetTexture = null; }
+    }
+
     [Test] public void RevealPaintsPassesRatherThanFadingTheWholeImage()
     {
         var texture = new Texture2D(2,2); objects.Add(texture);

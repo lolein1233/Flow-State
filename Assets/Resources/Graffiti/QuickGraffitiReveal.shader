@@ -6,12 +6,13 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
         _UVRect ("Sprite UV rectangle", Vector) = (0,0,1,1)
         _RotateArtwork ("Rotate trimmed artwork", Float) = 0
         _Progress ("Spray progress", Range(0,1)) = 0
+        [HideInInspector] _PreviousProgress ("Progress at layer start", Float) = 0
         _Opacity ("Opacity", Range(0,1)) = 1
         _Tint ("Tint", Color) = (1,1,1,1)
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+20" }
+        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+10" }
         Pass
         {
             Tags { "LightMode"="SRPDefaultUnlit" }
@@ -29,13 +30,21 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
             float4 _UVRect;
             float4 _MainTex_TexelSize;
             half4 _Tint;
-            float _RotateArtwork, _Progress, _Opacity;
+            float _RotateArtwork, _Progress, _PreviousProgress, _Opacity;
             CBUFFER_END
             struct Attributes { float4 positionOS:POSITION; float2 uv:TEXCOORD0; };
             struct Varyings { float4 positionCS:SV_POSITION; float2 uv:TEXCOORD0; };
             Varyings Vert(Attributes i)
             {
                 Varyings o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.uv = i.uv; return o;
+            }
+            float RevealAt(float progress, float order, float noise)
+            {
+                if (progress <= 0.0) return 0.0;
+                if (progress >= 0.9999) return 1.0;
+                float deposit = smoothstep(order-0.015, order+0.025, progress + (noise-0.5)*0.018);
+                float pigment = lerp(0.3, 1.0, saturate((progress-order)*5.0));
+                return deposit * pigment;
             }
             half4 Frag(Varyings i):SV_Target
             {
@@ -48,10 +57,9 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
                 float scan = fmod(row,2.0) < 1.0 ? i.uv.x : 1.0-i.uv.x;
                 float noise = frac(sin(dot(floor(i.uv*float2(210,130)),float2(12.9898,78.233)))*43758.5453);
                 float order = (row + scan) / 8.0;
-                float deposit = smoothstep(order-0.015, order+0.025, _Progress + (noise-0.5)*0.018);
-                float pigment = lerp(0.3,1.0,saturate((_Progress-order)*5.0));
-                float reveal = _Progress >= 0.9999 ? 1.0 : deposit * pigment;
-                art.a *= (_Progress <= 0.0 ? 0.0 : reveal) * _Opacity;
+                float targetAlpha = art.a * _Opacity * RevealAt(_Progress, order, noise);
+                float baseAlpha = art.a * _Opacity * RevealAt(_PreviousProgress, order, noise);
+                art.a = saturate((targetAlpha - baseAlpha) / max(0.001, 1.0 - baseAlpha));
                 clip(art.a-0.002);
                 return art;
             }

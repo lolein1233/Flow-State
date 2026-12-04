@@ -155,8 +155,8 @@ public static class QuickGraffitiBookBuilder
     public static string[,] QuickControls => new string[,]
     {
         { "Q / PARED", "Entrar al modo graffiti" },
-        { "E", "Alternar graffiti libre / rápido" },
-        { "Q OTRA VEZ", "Colores (libre) / libreta (rápido)" },
+        { "I", "Abrir mochila, herramientas y libreta" },
+        { "Q OTRA VEZ", "Abrir colores en modo libre" },
         { "MANTÉN CLIC", "Pintar; suelta para pausar la pieza" },
         { "E / CLIC", "Elegir dibujo, color o boquilla" },
         { "← / →", "Pasar páginas de la libreta" },
@@ -200,7 +200,7 @@ public static class QuickGraffitiBookBuilder
         Undo.RegisterCreatedObjectUndo(canvas.gameObject, "Añadir ayuda editable de graffiti libre");
         var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/05_Tipografias/SpaceGrotesk-Bold SDF.asset");
         var text = Label("Texto - Cambiar modo con E", canvas.transform, font,
-            "GRAFFITI LIBRE   ·   [E] CAMBIAR A GRAFFITI RÁPIDO", new Vector2(0f,480f), new Vector2(1060f,42f), 22f);
+            "GRAFFITI LIBRE   ·   [I] MOCHILA", new Vector2(0f,480f), new Vector2(1060f,42f), 22f);
         text.color = Paper;
         var shadow = text.gameObject.AddComponent<UnityEngine.UI.Shadow>();
         shadow.effectColor = new Color(0f,0f,0f,0.85f);

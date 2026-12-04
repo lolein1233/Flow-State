@@ -4569,6 +4569,7 @@ MonoBehaviour:
   maximumEdgeCameraShare: 0.8
   edgeCameraDegreesPerMouseUnit: {x: 0.82, y: 0.68}
   maximumCameraDegreesPerFrame: {x: 0.48, y: 0.4}
+  freeCameraSensitivityMultiplier: 1.25
   useAdaptiveSprayDistance: 1
   gestureIntentSensitivity: {x: 0.045, y: 0.045}
   adaptivePrecisionCone: 0.03

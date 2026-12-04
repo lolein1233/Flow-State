@@ -30,6 +30,8 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     MeshRenderer meshRenderer;
     MaterialPropertyBlock properties;
     QuickGraffitiEntry entry;
+    float progressAtLayerStart;
+    internal int PaintOrder => meshRenderer != null ? meshRenderer.sortingOrder : 0;
     public float Progress { get; private set; }
     public bool IsComplete => Progress >= 1f;
     public QuickGraffitiEntry Entry => entry;
@@ -49,7 +51,7 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
         meshRenderer.sharedMaterial = material;
         meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
         meshRenderer.receiveShadows = false;
-        meshRenderer.sortingOrder = preview ? 11 : 10;
+        meshRenderer.sortingOrder = preview ? short.MaxValue : 0;
         mesh = new Mesh { name = "Quick graffiti surface quad" };
         UpdateSizeGeometry();
         mesh.uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up };
@@ -88,6 +90,24 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     public void Advance(float seconds)
     {
         if (seconds <= 0f || IsComplete) return;
+        Transform surface = Surface != null ? Surface.transform : null;
+        if (Progress == 0f)
+            meshRenderer.sortingOrder = GraffitiSurfaceCanvas.BeginArtworkLayer(surface);
+        else if (GraffitiSurfaceCanvas.HasNewerFreePaint(surface, PaintOrder))
+        {
+            // Keep earlier passes below any paint placed while this piece was paused.
+            var layer = new GameObject("Continuación de pintura") { layer = gameObject.layer };
+            layer.transform.SetParent(transform, false);
+            layer.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = layer.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = meshRenderer.sharedMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.sortingOrder = GraffitiSurfaceCanvas.BeginArtworkLayer(surface);
+            meshRenderer = renderer;
+            progressAtLayerStart = Progress;
+        }
+
         Progress = Mathf.Clamp01(Progress + seconds / Mathf.Max(0.2f, entry.paintSeconds));
         SetPresentation(Progress, 1f, Color.white);
     }
@@ -117,6 +137,7 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     void SetPresentation(float progress, float opacity, Color tint)
     {
         properties.SetFloat("_Progress", progress);
+        properties.SetFloat("_PreviousProgress", progressAtLayerStart);
         properties.SetFloat("_Opacity", opacity);
         properties.SetColor("_Tint", tint);
         meshRenderer.SetPropertyBlock(properties);

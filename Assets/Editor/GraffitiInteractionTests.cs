@@ -377,6 +377,38 @@ public sealed class GraffitiInteractionTests
         Assert.That(pitch, Is.EqualTo(fps.graffitiMinPitch).Within(0.01f));
     }
 
+    [TestCase(false, 0.60f, -0.50f)]
+    [TestCase(true, 0.48f, -0.40f)]
+    public void CameraSensitivityOnlyChangesFreeGraffitiLook(bool quickMode, float expectedYaw, float expectedPitch)
+    {
+        var player = Create("Graffiti aim player");
+        player.AddComponent<CharacterController>();
+        var fps = player.AddComponent<FPSController>();
+        Invoke(fps, "Awake");
+        fps.EnterGraffitiMode();
+        var painter = player.AddComponent<GraffitiPainter>();
+        painter.fps = fps;
+        var quickPainter = player.AddComponent<GraffitiQuickPainter>();
+        Set(painter, "quickPainter", quickPainter);
+        typeof(GraffitiQuickPainter).GetProperty(nameof(GraffitiQuickPainter.IsQuickMode)).SetValue(quickPainter, quickMode);
+        Set(painter, "freeCameraSensitivityMultiplier", 1.25f);
+
+        Invoke(painter, "ApplyPhysicalAim", Vector2.right * 20f);
+        var handPosition = (Vector2)typeof(GraffitiPainter).GetField("targetHandPosition", Private).GetValue(painter);
+        Assert.That(handPosition.x, Is.EqualTo(0.045f).Within(0.0001f));
+        Assert.That(Mathf.DeltaAngle(0f, player.transform.eulerAngles.y), Is.EqualTo(0f).Within(0.001f));
+
+        Set(painter, "targetHandPosition", Vector2.right);
+        Invoke(painter, "ApplyPhysicalAim", Vector2.right * 20f);
+        Assert.That(Mathf.DeltaAngle(0f, player.transform.eulerAngles.y),
+            Is.EqualTo(expectedYaw).Within(0.001f));
+
+        Set(painter, "targetHandPosition", Vector2.up);
+        Invoke(painter, "ApplyPhysicalAim", Vector2.up * 20f);
+        float pitch = (float)typeof(FPSController).GetField("pitch", Private).GetValue(fps);
+        Assert.That(pitch, Is.EqualTo(expectedPitch).Within(0.001f));
+    }
+
     [Test] public void FullMixtureMaintainsMaximumOpacityAcrossNozzleProfiles()
     {
         CreatePainter(out GraffitiPainter painter, out _);

@@ -27,6 +27,7 @@ namespace Flowstate.Skating
 
         SkateBodyRig rig;
         SkateLocomotion locomotion;
+        CharacterController rider;
         Renderer[] bodyRenderers;
         bool[] bodyWasHidden;
         bool firstPerson, bodyHidden, propWasActive;
@@ -38,22 +39,26 @@ namespace Flowstate.Skating
         Volume mountedVolume;
         VolumeProfile mountedProfile;
         MotionBlur mountedMotionBlur;
-        float phase, pushDuration, pushRelease, bodyLean, brakePose, grindPose, wallPose, landing, airLift, chargePose, airVisualTime, grindEmission;
+        float phase, pushDuration, pushRelease, bodyLean, brakePose, grindPose, wallPose, landing, airLift, chargePose, grindEmission;
+        float idleWeight, idleTime, recoveryLookWeight;
+        Vector3 recoveryLook;
         Vector3 plantedPushFoot, previousPushStrike, pushRecoveryStart, pushRecoveryTangent;
         bool pushCycle, pushFootPlanted, pushRecovering;
         float balancePitch, balanceYaw, balanceRoll, balanceContact, switchYaw, footBrake;
-        int jumpSequence, landingSequence, trickSequence;
-        bool grinding, jumpPose, reversedDeck, reversedBody, landedBoardTurn, landedBodyTurn;
-        SkateAirTrick previousAirTrick;
+        int jumpSequence, landingSequence;
+        bool grinding, jumpPose;
         const float DeckReleaseTime = 0.23f;
         const float DeckContactTime = 0.53f;
-        const float DeckSettleTime = 0.64f;
-        const float DeckPickupTime = 0.36f;
+        const float DeckSettleTime = 0.69f;
+        const float DeckPickupTime = 0.66f;
+        const float DeckCatch = 0.61f;
+        const float SideClearance = 0.028f;
         float deployTime;
         float pickupTime;
-        bool releasedDeck, pickingUp;
+        bool releasedDeck, pickingUp, pickupInHand, pickupFromSide, placeFromFloor;
         Pose releasePose, pickupPose;
-        Vector3 releaseFoot, pickupOrigin;
+        Bounds deckBounds;
+        Vector3 carryGrip;
 
         public bool IsActive { get; private set; }
         public bool UseFirstPerson => IsActive ? firstPerson : useFirstPerson;
@@ -72,6 +77,7 @@ namespace Flowstate.Skating
             HideBody(false);
             rig = animator ? new SkateBodyRig(animator) : null;
             locomotion = GetComponent<SkateLocomotion>();
+            rider = GetComponent<CharacterController>();
             bodyRenderers = animator ? animator.GetComponentsInChildren<Renderer>(true) : null;
             bodyWasHidden = bodyRenderers != null ? new bool[bodyRenderers.Length] : null;
             if (IsActive) HideBody(firstPerson);
@@ -96,6 +102,7 @@ namespace Flowstate.Skating
             IsActive = active;
             if (active)
             {
+                bool resumePlacement = pickingUp && deck && deck.gameObject.activeSelf;
                 firstPerson = useFirstPerson;
                 if (rig == null) Configure(GetComponentInChildren<Animator>(true));
                 HideBody(firstPerson);
@@ -107,14 +114,24 @@ namespace Flowstate.Skating
                 if (Application.isPlaying) EnableMotionClarity();
                 EnsureDeck();
                 if (deck) deck.gameObject.SetActive(true);
-                phase = bodyLean = landing = airLift = chargePose = airVisualTime = grindEmission = 0f;
+                phase = bodyLean = landing = airLift = chargePose = grindEmission = idleWeight = idleTime = 0f;
+                recoveryLookWeight = 0f;
+                recoveryLook = default;
                 brakePose = grindPose = wallPose = 0f;
                 balancePitch = balanceYaw = balanceRoll = balanceContact = footBrake = switchYaw = 0f;
-                jumpSequence = landingSequence = trickSequence = 0;
-                grinding = jumpPose = reversedDeck = reversedBody = landedBoardTurn = landedBodyTurn = false;
-                previousAirTrick = SkateAirTrick.None;
+                jumpSequence = landingSequence = 0;
+                grinding = jumpPose = false;
                 deployTime = 0f;
                 releasedDeck = pickingUp = pushCycle = pushFootPlanted = pushRecovering = false;
+                placeFromFloor = false;
+                if (resumePlacement)
+                {
+                    var pose = new Pose(deck.position, deck.rotation);
+                    releasePose = ToRiderSpace(pose);
+                    placeFromFloor = SideOffset(pose) > 0.002f;
+                    releasedDeck = true;
+                    deployTime = DeckReleaseTime;
+                }
                 return;
             }
             rig?.Restore();
@@ -135,81 +152,229 @@ namespace Flowstate.Skating
             deck = Instantiate(prefab, transform).transform;
             Vector3 scale = transform.lossyScale;
             deck.localScale = new Vector3(deckScale.x / scale.x, deckScale.y / scale.y, deckScale.z / scale.z);
+            if (carryAndThrowDeck) MeasureDeck();
             TintDeck();
         }
 
         public void PresentCarriedDeck(bool visible, Animator animator)
         {
             if (!carryAndThrowDeck || IsActive) return;
+            rig?.Restore();
             if (!visible)
             {
-                pickingUp = false;
-                if (deck) deck.gameObject.SetActive(false);
+                CancelDeckPickup();
                 return;
             }
             if (rig == null) Configure(animator);
             if (rig?.DeckHand == null) return;
             EnsureDeck();
             if (!deck) return;
-            float lift = pickingUp ? Mathf.Clamp01((pickupTime += Time.deltaTime) / DeckPickupTime) : 1f;
-            float recover = Mathf.SmoothStep(0f, 1f, lift);
-            if (bodyFeedback)
-                rig.ApplyEquipment(transform, pickingUp ? 0.55f * Mathf.Sin(lift * Mathf.PI) : 0f,
-                    pickingUp ? 1f - recover : 0f);
-            Pose carried = GetCarriedPose(0f);
-            if (pickingUp)
+            Pose pose;
+            float gripWeight = 1f;
+            if (!pickingUp)
             {
-                Vector3 from = pickupPose.position + (transform.position - pickupOrigin);
-                carried.position = Vector3.Lerp(from, carried.position, recover);
-                carried.rotation = Quaternion.Slerp(pickupPose.rotation, carried.rotation, recover);
-                pickingUp = lift < 1f;
+                if (bodyFeedback) rig.ApplyEquipment(transform, 0f, 0f);
+                pose = GetCarriedPose(0f);
             }
-            deck.SetPositionAndRotation(carried.position, carried.rotation);
+            else
+            {
+                pickupTime += Time.deltaTime;
+                float progress = Mathf.Clamp01(pickupTime / (pickupInHand ? 0.24f : DeckPickupTime));
+                if (pickupInHand)
+                {
+                    if (bodyFeedback) rig.ApplyEquipment(transform, 1f - Ease(0f, 1f, progress), 0f);
+                    if (bodyFeedback) rig.BlendFromDismount(Ease(0f, 0.65f, progress));
+                    pose = KeepBesideRider(BlendPoses(FromRiderSpace(pickupPose), GetCarriedPose(0f), Ease(0f, 1f, progress)));
+                }
+                else
+                {
+                    float lift = Ease(DeckCatch, 1f, progress);
+                    float bend = Ease(0.10f, 0.49f, progress) * (1f - lift);
+                    float reach = 0.36f * Ease(0.29f, DeckCatch, progress) * (1f - lift);
+                    if (bodyFeedback)
+                    {
+                        rig.ApplyEquipment(transform, reach, 0f, bend);
+                        rig.BlendFromDismount(Ease(0.018f, 0.30f, progress));
+                    }
+                    Pose from = FromRiderSpace(pickupPose);
+                    Pose catchPose = GetCatchPose();
+                    if (progress >= DeckCatch)
+                        pose = KeepBesideRider(BlendPoses(catchPose, GetCarriedPose(0f), lift));
+                    else if (pickupFromSide)
+                        pose = KeepBesideRider(BlendPoses(from, catchPose, Ease(0f, DeckCatch, progress)));
+                    else
+                        pose = TransferDeck(catchPose, from, FootPoint, transform.up, 1f - Ease(0.07f, DeckCatch, progress));
+                    gripWeight = Ease(0.48f, DeckCatch, progress);
+                }
+                pickingUp = progress < 1f;
+            }
+            if (bodyFeedback)
+            {
+                rig.ConstrainEquipmentHand(transform, GripPoint(pose), pose.rotation, gripWeight);
+                if (gripWeight > 0.75f)
+                {
+                    pose.position += (rig.DeckPalm - GripPoint(pose)) * Ease(0.75f, 1f, gripWeight);
+                    pose = KeepAboveGround(KeepBesideRider(pose), FootPoint, transform.up);
+                }
+            }
+            deck.SetPositionAndRotation(pose.position, pose.rotation);
             deck.gameObject.SetActive(true);
         }
 
         public void BeginDeckPickup()
         {
-            if (!carryAndThrowDeck || !deck || DeployingDeck) return;
-            pickupPose = new Pose(deck.position, deck.rotation);
-            pickupOrigin = transform.position;
+            if (!IsActive || !carryAndThrowDeck || !deck || !deck.gameObject.activeSelf) return;
+            var pose = new Pose(deck.position, deck.rotation);
+            pickupPose = ToRiderSpace(pose);
+            pickupInHand = !releasedDeck && deployTime < DeckReleaseTime;
+            pickupFromSide = DeployingDeck && SideOffset(pose) <= 0.002f;
             pickupTime = 0f;
             pickingUp = true;
         }
 
-        Pose GetCarriedPose(float reach)
+        internal void CancelDeckPickup()
         {
-            Quaternion orientation = SkateBodyRig.CarryOrientation(transform, reach);
-            Vector3 palm = rig?.DeckHand ? rig.DeckPalm : transform.position + transform.right * 0.38f;
-            // Solve the board pose from its rail at the palm, then offset its centre from that grip.
-            Vector3 gripOnDeck = new Vector3(-0.15f * deckScale.x, 0.035f, -0.19f * deckScale.z);
-            return new Pose(palm - orientation * gripOnDeck, orientation);
+            pickingUp = false;
+            if (!IsActive && deck) deck.gameObject.SetActive(false);
         }
 
-        float DeployDeck(Vector3 deckPoint, Quaternion stance, Vector3 foot, Vector3 forward, float deltaTime, bool airborne)
+        Pose GetCarriedPose(float reach)
+        {
+            Quaternion orientation = CarryRotation(reach);
+            Vector3 palm = rig?.DeckHand ? rig.DeckPalm : FootPoint + transform.up + transform.right * 0.5f;
+            Pose pose = KeepBesideRider(new Pose(palm - orientation * carryGrip, orientation));
+            return KeepAboveGround(pose, FootPoint, transform.up);
+        }
+
+        Quaternion CarryRotation(float reach)
+        {
+            Vector3 nose = -transform.up + transform.forward * Mathf.Lerp(-0.47f, 0.69f, reach);
+            // The wheels face outward. The rail next to the rider is held from the face of the deck.
+            return Quaternion.LookRotation(nose, -transform.right);
+        }
+
+        Pose GetCatchPose()
+        {
+            Vector3 beside = FootPoint + transform.up * 0.98f + transform.right * 0.55f - transform.forward * 0.12f;
+            Quaternion orientation = Quaternion.LookRotation(-transform.up - 1.28f * transform.forward, -transform.right);
+            Pose pose = KeepBesideRider(new Pose(beside, orientation));
+            return KeepAboveGround(pose, FootPoint, transform.up);
+        }
+
+        float DeployDeck(Vector3 deckPoint, Quaternion stance, Vector3 foot, Vector3 up, float deltaTime, bool airborne)
         {
             deployTime = airborne ? DeckSettleTime : Mathf.Min(DeckSettleTime, deployTime + deltaTime);
-            float reach = Mathf.SmoothStep(0f, 1f, deployTime / DeckReleaseTime);
+            float reach = Ease(0f, DeckReleaseTime, deployTime);
             float flight = Mathf.InverseLerp(DeckReleaseTime, DeckContactTime, deployTime);
-            float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.39f, DeckSettleTime, deployTime));
+            float settle = Ease(0.36f, DeckSettleTime, deployTime);
             if (bodyFeedback && settle < 1f)
-                rig?.ApplyEquipment(transform, reach * (1f - flight), flight * (1f - settle));
+            {
+                if (!releasedDeck) rig?.ApplyEquipment(transform, reach, 0f);
+                else rig?.ApplyEquipment(transform, reach * (1f - flight), flight * (1f - settle), 0.22f * flight * (1f - settle));
+            }
             if (!deck) return settle;
             if (!releasedDeck)
             {
-                releasePose = GetCarriedPose(reach);
-                releaseFoot = foot;
+                Pose carried = GetCarriedPose(reach);
+                releasePose = ToRiderSpace(carried);
                 if (deployTime >= DeckReleaseTime) releasedDeck = true;
+                if (bodyFeedback) rig?.ConstrainEquipmentHand(transform, GripPoint(carried), carried.rotation,
+                    1f - Ease(0f, 0.15f, flight));
             }
-            Vector3 from = releasePose.position + Vector3.ProjectOnPlane(foot - releaseFoot, Vector3.up);
-            float approach = Mathf.SmoothStep(0f, 1f, flight);
-            float drop = flight * flight;
-            Vector3 position = Vector3.Lerp(from, deckPoint, approach);
-            position.y = Mathf.Lerp(from.y, deckPoint.y, drop);
-            position += (Vector3.up * 0.13f + forward * 0.29f) * Mathf.Sin(flight * Mathf.PI);
-            Quaternion rotation = Quaternion.Slerp(releasePose.rotation, stance, Mathf.SmoothStep(0f, 1f, flight * 1.23f));
-            deck.SetPositionAndRotation(position, rotation);
+            Pose from = FromRiderSpace(releasePose);
+            Pose floor = new Pose(deckPoint, stance);
+            Pose pose = placeFromFloor ? BlendPoses(from, floor, Ease(0f, 1f, flight)) : TransferDeck(from, floor, foot, up, flight);
+            deck.SetPositionAndRotation(pose.position, pose.rotation);
             return settle;
+        }
+
+        Pose TransferDeck(Pose held, Pose floor, Vector3 foot, Vector3 up, float time)
+        {
+            if (time <= 0f) return held;
+            if (time >= 1f) return floor;
+
+            // Lower and turn the board outside the rider's silhouette. Once flat, the board can roll under the feet.
+            const float flatAt = 0.59f;
+            Pose flatBeside = KeepBesideRider(floor);
+            if (time >= flatAt) return BlendPoses(flatBeside, floor, Ease(flatAt, 1f, time));
+            float lower = Ease(0f, flatAt, time);
+            Vector3 nose = Vector3.Slerp(held.rotation * Vector3.forward, floor.rotation * Vector3.forward, lower);
+            Vector3 face = Vector3.Slerp(held.rotation * Vector3.up, floor.rotation * Vector3.up, lower);
+            Quaternion orientation = Vector3.Cross(nose, face).sqrMagnitude > 0.001f
+                ? Quaternion.LookRotation(nose, face) : Quaternion.Slerp(held.rotation, floor.rotation, lower);
+            Pose pose = new Pose(Vector3.Lerp(held.position, flatBeside.position, lower), orientation);
+            return KeepAboveGround(KeepBesideRider(pose), foot, up);
+        }
+
+        Vector3 FootPoint => rider ? transform.TransformPoint(rider.center - Vector3.up * (0.5f * rider.height)) :
+            transform.position - transform.up;
+
+        Vector3 GripPoint(Pose pose) => pose.position + pose.rotation * carryGrip;
+
+        Pose ToRiderSpace(Pose pose)
+        {
+            Quaternion inverse = Quaternion.Inverse(transform.rotation);
+            return new Pose(inverse * (pose.position - transform.position), inverse * pose.rotation);
+        }
+
+        Pose FromRiderSpace(Pose pose) => new Pose(transform.position + transform.rotation * pose.position,
+            transform.rotation * pose.rotation);
+
+        static float Ease(float start, float end, float time) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, time));
+
+        static Pose BlendPoses(Pose start, Pose end, float weight) => new Pose(Vector3.Lerp(start.position, end.position, weight),
+            Quaternion.Slerp(start.rotation, end.rotation, weight));
+
+        Pose KeepBesideRider(Pose pose)
+        {
+            pose.position += transform.right * Mathf.Max(0f, SideOffset(pose));
+            return pose;
+        }
+
+        float SideOffset(Pose pose)
+        {
+            Vector3 center = rider ? transform.TransformPoint(rider.center) : transform.position;
+            Vector3 scale = transform.lossyScale;
+            float radius = rider ? rider.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z)) : 0.36f;
+            return radius + SideClearance - Vector3.Dot(pose.position - center, transform.right) -
+                DeckMinimum(pose.rotation, transform.right);
+        }
+
+        Pose KeepAboveGround(Pose pose, Vector3 foot, Vector3 up)
+        {
+            float clearance = Vector3.Dot(pose.position - foot, up) + DeckMinimum(pose.rotation, up);
+            pose.position += up * Mathf.Max(0f, -clearance);
+            return pose;
+        }
+
+        float DeckMinimum(Quaternion rotation, Vector3 normal)
+        {
+            Vector3 axis = Quaternion.Inverse(rotation) * normal;
+            Vector3 extents = deckBounds.extents;
+            return Vector3.Dot(axis, deckBounds.center) -
+                (Mathf.Abs(axis.x) * extents.x + Mathf.Abs(axis.y) * extents.y + Mathf.Abs(axis.z) * extents.z);
+        }
+
+        void MeasureDeck()
+        {
+            bool found = false;
+            foreach (MeshFilter filter in deck.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!filter.sharedMesh) continue;
+                Matrix4x4 toDeck = deck.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                Bounds mesh = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = new Vector3((i & 1) == 0 ? mesh.min.x : mesh.max.x,
+                        (i & 2) == 0 ? mesh.min.y : mesh.max.y, (i & 4) == 0 ? mesh.min.z : mesh.max.z);
+                    Vector3 point = Vector3.Scale(toDeck.MultiplyPoint3x4(corner), deckScale);
+                    if (found) deckBounds.Encapsulate(point);
+                    else deckBounds = new Bounds(point, Vector3.zero);
+                    found = true;
+                }
+            }
+            if (!found) deckBounds = new Bounds(new Vector3(0f, -0.05f, 0f), new Vector3(0.43f, 0.24f, 1.57f));
+            carryGrip = new Vector3(deckBounds.max.x - 0.015f, 0.017f, Mathf.Lerp(deckBounds.min.z, deckBounds.max.z, 0.32f));
         }
 
         void TintDeck()
@@ -237,7 +402,12 @@ namespace Flowstate.Skating
             firstPerson = !firstPerson;
             HideBody(firstPerson);
         }
-        void OnDisable() => SetActive(false);
+        void OnDisable()
+        {
+            SetActive(false);
+            rig?.Restore();
+            CancelDeckPickup();
+        }
         void OnDestroy()
         {
             if (wheelClip) Destroy(wheelClip);
@@ -276,12 +446,10 @@ namespace Flowstate.Skating
             float blend = 1f - Mathf.Exp(-cameraResponse * deltaTime);
             bool airborne = frame.State == SkateState.Airborne;
             bool newLanding = frame.LandingSequence != landingSequence;
-            bool newTrick = frame.TrickSequence != trickSequence;
             if (frame.JumpSequence != jumpSequence) jumpPose = true;
             if (!airborne) jumpPose = false;
             jumpSequence = frame.JumpSequence;
             landingSequence = frame.LandingSequence;
-            trickSequence = frame.TrickSequence;
             landing = newLanding ? Mathf.Clamp01(frame.LandingImpactSpeed / 6f) :
                 Mathf.MoveTowards(landing, 0f, deltaTime * 3.3f);
             float speed = Mathf.Abs(frame.SourceSpeed);
@@ -299,47 +467,26 @@ namespace Flowstate.Skating
                 Mathf.Sign(Vector3.Dot(-frame.SurfaceNormal, transform.right)) : 0f, blend);
             AdvancePush(frame, pace, deltaTime);
             chargePose = Mathf.Lerp(chargePose, frame.JumpCharge, blend);
+            float idleTarget = frame.HasTimedPush && frame.State == SkateState.Grounded && frame.Supported &&
+                !frame.Propelling && !DeployingDeck && frame.BalanceTrick == SkateBalanceTrick.None
+                ? (1f - Mathf.InverseLerp(0.12f, 1.7f, speed * frame.UnityUnitsPerSourceUnit * frame.TickRate)) *
+                    (1f - Mathf.Abs(frame.Steering)) * (1f - frame.JumpCharge) : 0f;
+            idleWeight = Mathf.Lerp(idleWeight, idleTarget, 1f - Mathf.Exp(-8f * deltaTime));
+            idleTime += deltaTime;
 
             float tuck = airborne ? Mathf.SmoothStep(0.12f, 1f, Mathf.InverseLerp(0.035f, 0.20f, frame.AirTime)) *
                 (1f - 0.90f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.8f, -5.2f, frame.VerticalSpeed))) : 0f;
-            if (frame.AirTrick != previousAirTrick)
-            {
-                if (landedBoardTurn) reversedDeck = !reversedDeck;
-                if (landedBodyTurn) reversedBody = !reversedBody;
-                landedBoardTurn = landedBodyTurn = false;
-                previousAirTrick = frame.AirTrick;
-            }
             var trick = SkateTricks.Get(frame.AirTrick);
-            float flip = 0f, spin = 0f, endOverEnd = 0f, separation = 0f, scoop = 0f, reach = 0f, bodySpin = 0f;
-            float nosePop = 0f;
+            SkateAirMotion motion = default;
             if (airborne && frame.AirTrick != SkateAirTrick.None)
             {
-                airVisualTime = newTrick ? frame.AirTrickTime :
-                    Mathf.Clamp(airVisualTime + deltaTime, frame.AirTrickTime,
-                        frame.AirTrickTime + 1f / Mathf.Max(1, frame.TickRate));
+                float fraction = locomotion && locomotion.IsActive ? locomotion.RenderStepFraction : 1f;
+                float sampleTime = Mathf.Max(0f, frame.AirTrickTime - (1f - fraction) / Mathf.Max(1, frame.TickRate));
                 float duration = frame.AirTrickDuration > 0f ? frame.AirTrickDuration : 0.55f;
-                float progress = Mathf.Clamp01(airVisualTime / duration);
-                float rotation = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.07f, 0.83f, progress));
-                float arc = Mathf.Sin(progress * Mathf.PI);
-                flip = trick.Flip * rotation;
-                spin = trick.Spin * rotation;
-                bodySpin = trick.BodyYaw * rotation;
-                endOverEnd = trick.Pitch * rotation;
-                bool released = trick.Flip != 0f || trick.Pitch != 0f || trick.Spin != trick.BodyYaw;
-                separation = released ? arc : 0f;
-                scoop = trick.Pitch != 0f ? -separation :
-                    trick.Spin != 0f ? -Mathf.Sign(trick.Spin) * separation : 0f;
-                if (trick.Grab != SkateGrab.None)
-                    reach = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.35f, progress)) *
-                        (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.68f, 0.93f, progress)));
-                if (frame.AirTrick == SkateAirTrick.Nollie) nosePop = 30f * arc;
-                if (frame.AirTrick == SkateAirTrick.BunnyHop) tuck += 0.25f * arc;
-                if (progress >= 0.83f)
-                {
-                    landedBoardTurn = Mathf.Abs(Mathf.DeltaAngle(0f, trick.Spin)) > 90f;
-                    landedBodyTurn = Mathf.Abs(Mathf.DeltaAngle(0f, trick.BodyYaw)) > 90f;
-                }
+                motion = SkateTricks.SampleAir(frame.AirTrick, trick, Mathf.Clamp01(sampleTime / duration));
             }
+            tuck += motion.Tuck;
+            float separation = motion.Separation, reach = motion.Reach;
 
             Vector3 up = frame.Supported && frame.GroundNormal.sqrMagnitude > 0.5f ? frame.GroundNormal : Vector3.up;
             if (onWall) up = Vector3.Slerp(Vector3.up, frame.SurfaceNormal, 0.47f * Mathf.Abs(wallPose));
@@ -356,24 +503,26 @@ namespace Flowstate.Skating
             balanceContact = Mathf.Lerp(balanceContact, balance.Contact, blend);
             footBrake = Mathf.Lerp(footBrake, frame.FootBraking && frame.Supported ? 1f : 0f, blend);
             switchYaw = Mathf.MoveTowards(switchYaw, frame.SwitchStance ? 180f : 0f, 580f * deltaTime);
-            float bodyYaw = bodySpin + switchYaw + (reversedBody ? 180f : 0f);
+            float bodyYaw = motion.BodyYaw + switchYaw + (frame.BodyReversed ? 180f : 0f);
+            UpdateRecoveryLook(frame, up, forward, bodyYaw, deltaTime);
             Quaternion stance = travel * Quaternion.Euler(0f, balanceYaw - 21f * brakePose, 0f) *
-                Quaternion.Euler(pop + nosePop + landingPitch + balancePitch, 0f, -8f * bodyLean + balanceRoll);
+                Quaternion.Euler(pop + motion.Nose + landingPitch + balancePitch, 0f, -8f * bodyLean + balanceRoll);
+            float deckHeight = carryAndThrowDeck && deck ? Mathf.Max(0.17f, -deckBounds.min.y) : 0.17f;
             Vector3 deckPoint = frame.FootPosition + interpolation +
-                up * (0.17f - 0.04f * tuck - 0.12f * separation + 0.37f * reach) +
-                (forward * 0.16f + travel * Vector3.right * 0.10f) * separation;
+                up * (deckHeight - 0.04f * tuck - 0.12f * separation + 0.37f * reach) +
+                (forward * 0.16f + travel * Vector3.right * (0.10f * motion.FlickDirection)) * separation;
             Vector3 truck = Vector3.forward * (balanceContact * deckScale.z * 0.36f);
             if (frame.State == SkateState.Grinding && frame.HasSurfaceContact)
                 deckPoint = frame.SurfacePoint + interpolation + up * (0.11f * deckScale.y) - stance * truck;
             else deckPoint += travel * truck - stance * truck;
             Vector3 turnPivot = deckPoint + up * 0.65f;
+            Quaternion boardRotation = stance * Quaternion.AngleAxis(motion.Spin + (frame.BoardReversed ? 180f : 0f), Vector3.up) *
+                Quaternion.AngleAxis(motion.Pitch, Vector3.right) * Quaternion.AngleAxis(motion.Flip, Vector3.forward);
             float rideWeight = 1f;
             if (carryAndThrowDeck && deployTime < DeckSettleTime)
-                rideWeight = DeployDeck(deckPoint, stance, frame.FootPosition + interpolation, forward, deltaTime, airborne);
+                rideWeight = DeployDeck(deckPoint, stance, frame.FootPosition + interpolation, up, deltaTime, airborne);
             else if (deck)
-                deck.SetPositionAndRotation(deckPoint, stance * Quaternion.AngleAxis(spin + (reversedDeck ? 180f : 0f), Vector3.up) *
-                    Quaternion.AngleAxis(endOverEnd, Vector3.right) *
-                    Quaternion.AngleAxis(flip, Vector3.forward));
+                deck.SetPositionAndRotation(deckPoint, boardRotation);
 
             if (bodyFeedback && rideWeight > 0f)
             {
@@ -388,13 +537,17 @@ namespace Flowstate.Skating
                     push.foot = deckPoint + bodyStance * new Vector3(0.36f, -0.14f, -halfStance);
                     push.weight = footBrake;
                 }
-                Vector3 grip = deckPoint + bodyStance * GrabAnchor(trick.Grab);
+                Vector3 grip = deckPoint + boardRotation * GrabAnchor(trick.Grab);
                 rig?.Apply(deckPoint, bodyStance, interpolation, bodyLean, pace, push, brakePose, grindPose, wallPose,
-                    landing, tuck + 0.34f * chargePose, separation, scoop, halfStance,
+                    landing, tuck + 0.34f * chargePose, separation, motion.Scoop, halfStance,
                     ridingCrouch + 0.075f * chargePose, turnPivot, torsoTurn,
-                    balanceContact, trick.Grab, reach, grip);
-                if (rideWeight < 1f) rig?.BlendFromEquipment(rideWeight);
+                    balanceContact, trick.Grab, reach, grip, idleWeight * (1f - footBrake), idleTime, motion.FlickDirection,
+                    recoveryLook, recoveryLookWeight);
+                if (rideWeight < 1f)
+                    rig?.BlendFromEquipment(rideWeight, Ease(0.36f, 0.51f, deployTime), Ease(0.40f, 0.56f, deployTime));
             }
+
+            if (bodyFeedback && carryAndThrowDeck) rig?.CaptureDismountPose();
 
             float slope = frame.Supported ? -Vector3.Dot(up, heading) : 0f;
             HeightOffset = Mathf.Lerp(HeightOffset, cameraFeedback ? -landingCompression * landing : 0f, blend);
@@ -403,6 +556,22 @@ namespace Flowstate.Skating
             Roll = Mathf.Lerp(Roll, cameraFeedback ? maxCameraRoll * Mathf.Clamp(-bodyLean + wallPose * 0.6f, -1f, 1f) : 0f, blend);
             FovOffset = Mathf.Lerp(FovOffset, cameraFeedback ? pace * maxFovOffset : 0f, blend);
             UpdateContactFeedback(frame, pace, newLanding, deltaTime);
+        }
+
+        void UpdateRecoveryLook(SkateTelemetryFrame frame, Vector3 up, Vector3 forward, float bodyYaw, float deltaTime)
+        {
+            bool rolling = frame.Supported && (frame.State == SkateState.Grounded || frame.State == SkateState.Braking);
+            float targetWeight = 0f;
+            if (rolling && !DeployingDeck)
+            {
+                Vector3 planarVelocity = Vector3.ProjectOnPlane(frame.Velocity, up);
+                recoveryLook = planarVelocity.sqrMagnitude > 0.09f ? planarVelocity.normalized :
+                    frame.Fakie ? -forward : forward;
+                Vector3 stanceForward = Quaternion.AngleAxis(bodyYaw, up) * forward;
+                targetWeight = Mathf.InverseLerp(-0.15f, -0.85f, Vector3.Dot(stanceForward, recoveryLook));
+            }
+            float rate = targetWeight > recoveryLookWeight ? 4f : 8f;
+            recoveryLookWeight = Mathf.MoveTowards(recoveryLookWeight, targetWeight, rate * deltaTime);
         }
 
         Vector3 GrabAnchor(SkateGrab grab)
@@ -498,7 +667,7 @@ namespace Flowstate.Skating
 
         SkateBodyRig.PushPose SampleTimedPush(SkateTelemetryFrame frame, Vector3 deckPoint, Quaternion travel, float halfStance)
         {
-            var pose = new SkateBodyRig.PushPose { timed = true };
+            var pose = new SkateBodyRig.PushPose { timed = true, phase = pushCycle ? phase : 0f };
             if (!pushCycle) return pose;
 
             const float contact = SkateMotor.ShopifyStrokeContact / SkateMotor.ShopifyStrokeDuration;

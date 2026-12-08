@@ -30,3 +30,10 @@
 - **VERIFIED · Cierre de fase 2.** Se verificaron por código el apoyo, la depenetración, la cresta, la trayectoria aérea y la recepción. La traza de juego confirma el salto cargado en llano, la gravedad aérea, el rodaje libre y el freno. Se conservaron la selección de REA y los datos por paso. [Física](03_PHYSICS.md#fase-2-de-física) · [Protocolo, resultados y límites](07_VALIDATION.md#fase-2-ejecutada)
 - **Para retomar.** La comparación corporal y de tabla sigue pendiente en [animación](04_ANIMATION.md). También quedan pendientes mediciones de giro, salto corto y superficies no planas.
 
+
+## Revisión de patinaje de MAIKOL · 4 de diciembre de 2026
+
+- **Implementado en SkatingLab.** Curvas originales de cuerpo para el empuje y reposo montado. El movimiento del perfil Shopify aplica un giro progresivo y disipa el exceso de velocidad. La tabla usa su geometría para el recorrido lateral y coordina mano y pies al montar y recoger. Los flips y giros separan la pose de salida, rotación y recepción.
+- **Validación en Unity.** 36 EditMode y 21 PlayMode, todos aprobados. La toma de 176 fotogramas incluye tabla en mano, colocación, reposo montado, empuje, giro, kickflip, aterrizaje, frenada y recogida. En la toma final la palma quedó a unos 2 cm del canto a los 0,42 s desde el inicio de la recogida. La escena usa Shopify a 50 Hz.
+- **Alcance.** La revisión visual se hizo en el laboratorio. Gameplay, Ciudad Nueva y Obra conservan su conexión previa al sistema de skate. [Toma local en Unity](<C:/Users/alons/Documents/FLOWSTATE-Skate-QA-20261204/MAIKOL-Ciclo-de-Skate.mp4>)
+

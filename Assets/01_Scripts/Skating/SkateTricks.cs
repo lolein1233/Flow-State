@@ -34,8 +34,61 @@ namespace Flowstate.Skating
         }
     }
 
+    internal readonly struct SkateAirMotion
+    {
+        public readonly float Flip, Spin, Pitch, BodyYaw, Separation, Scoop, Reach, Nose, Tuck, FlickDirection;
+
+        public SkateAirMotion(float flip, float spin, float pitch, float bodyYaw, float separation,
+            float scoop, float reach, float nose, float tuck, float flickDirection)
+        {
+            Flip = flip;
+            Spin = spin;
+            Pitch = pitch;
+            BodyYaw = bodyYaw;
+            Separation = separation;
+            Scoop = scoop;
+            Reach = reach;
+            Nose = nose;
+            Tuck = tuck;
+            FlickDirection = flickDirection;
+        }
+    }
+
     public static class SkateTricks
     {
+        internal const float AirCatchPhase = 0.83f;
+
+        internal static float ShopifyDuration(SkateAirTrick trick, float fallback) => trick switch
+        {
+            SkateAirTrick.Kickflip or SkateAirTrick.VarialKickflip => 0.60f,
+            SkateAirTrick.ThreeSixtyFlip => 0.72f,
+            SkateAirTrick.ThreeSixtyShoveIt => 0.62f,
+            _ => fallback
+        };
+
+        internal static SkateAirMotion SampleAir(SkateAirTrick trick, SkateAirPose pose, float phase)
+        {
+            bool release = pose.Flip != 0f || pose.Pitch != 0f || pose.Spin != pose.BodyYaw;
+            float separation = release ? Ease(0.06f, 0.29f, phase) * (1f - Ease(0.43f, AirCatchPhase, phase)) : 0f;
+            float scoop = pose.Pitch != 0f ? -separation :
+                pose.Spin != 0f && release ? -Mathf.Sign(pose.Spin) * separation : 0f;
+            float reach = pose.Grab != SkateGrab.None
+                ? Ease(0.08f, 0.41f, phase) * (1f - Ease(0.61f, 0.94f, phase)) : 0f;
+            float lift = Ease(0f, 0.27f, phase) * (1f - Ease(0.42f, 0.92f, phase));
+            float tuck = trick == SkateAirTrick.BunnyHop ? 0.28f * lift :
+                release ? 0.18f * separation : 0.12f * reach;
+            return new SkateAirMotion(
+                pose.Flip * Ease(0.13f, AirCatchPhase, phase),
+                pose.Spin * Ease(0.04f, AirCatchPhase, phase),
+                pose.Pitch * Ease(0.10f, AirCatchPhase, phase),
+                pose.BodyYaw * Ease(0.02f, AirCatchPhase, phase),
+                separation, scoop, reach, trick == SkateAirTrick.Nollie ? 30f * lift : 0f,
+                tuck, pose.Flip < 0f ? -1f : 1f);
+        }
+
+        static float Ease(float start, float end, float phase) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, phase));
+
         public static SkateAirPose Get(SkateAirTrick trick) => trick switch
         {
             SkateAirTrick.Kickflip => new SkateAirPose(360, 0, 0, 0, SkateGrab.None, 0.55f),

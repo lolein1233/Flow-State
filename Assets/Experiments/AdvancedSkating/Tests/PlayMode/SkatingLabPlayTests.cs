@@ -129,13 +129,17 @@ namespace Flowstate.Skating.Tests
             Transform hand = fps.GetComponentsInChildren<Transform>()
                 .First(bone => bone.name.EndsWith(":RightHand", StringComparison.Ordinal));
             Assert.That(Vector3.Distance(deck.position, hand.position), Is.LessThan(0.6f));
+            AssertDeckClearsRider(deck);
             var mode = fps.GetType().GetMethod("SetSkating", BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.That(mode.Invoke(fps, new object[] { true }), Is.EqualTo(true));
             var deploying = presentation.GetType().GetProperty("DeployingDeck");
             Assert.That(deploying.GetValue(presentation), Is.EqualTo(true));
             float deadline = Time.realtimeSinceStartup + 3f;
             while ((bool)deploying.GetValue(presentation) && Time.realtimeSinceStartup < deadline)
+            {
+                if (Vector3.Dot(deck.up, capsule.transform.up) < 0.95f) AssertDeckClearsRider(deck);
                 yield return null;
+            }
             Assert.That(deploying.GetValue(presentation), Is.EqualTo(false));
             Assert.That(Field<int>("TickRate"), Is.EqualTo(60));
             Assert.That(deck.position.y - Field<Vector3>("FootPosition").y, Is.EqualTo(0.17f).Within(0.035f));
@@ -146,6 +150,29 @@ namespace Flowstate.Skating.Tests
             Assert.That(deck.gameObject.activeSelf, Is.True);
             yield return new WaitForSeconds(0.42f);
             Assert.That(Vector3.Distance(deck.position, hand.position), Is.LessThan(0.6f));
+            yield return new WaitForSeconds(0.30f);
+            AssertDeckClearsRider(deck);
+        }
+
+        void AssertDeckClearsRider(Transform deck)
+        {
+            var root = capsule.transform;
+            var center = root.TransformPoint(capsule.center);
+            var scale = root.lossyScale;
+            float radius = capsule.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+            float nearest = float.PositiveInfinity;
+            foreach (var filter in deck.GetComponentsInChildren<MeshFilter>())
+            {
+                if (!filter.sharedMesh) continue;
+                Bounds bounds = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? bounds.min.x : bounds.max.x,
+                        (i & 2) == 0 ? bounds.min.y : bounds.max.y, (i & 4) == 0 ? bounds.min.z : bounds.max.z);
+                    nearest = Mathf.Min(nearest, Vector3.Dot(filter.transform.TransformPoint(corner) - center, root.right));
+                }
+            }
+            Assert.That(nearest, Is.InRange(radius + 0.015f, radius + 0.6f), "tilted deck clears the rider along the carry side");
         }
 
         [UnityTest]
@@ -387,12 +414,23 @@ namespace Flowstate.Skating.Tests
             {
                 Place(-34f, 0.03f, 2f);
                 Start(Vector3.zero);
-                SampleAirTrick(presentation, deck, name);
+                SampleAirTrick(presentation, deck, name, charge: false);
+                yield return null;
+            }
+            var shopify = UnityEditor.AssetDatabase.LoadAssetAtPath<ScriptableObject>(
+                "Assets/Experiments/AdvancedSkating/Shopify Profile.asset");
+            motor.GetType().GetMethod("Configure").Invoke(motor, new object[] { shopify });
+            foreach (string name in new[] { "Kickflip", "ThreeSixtyFlip" })
+            {
+                Place(-34f, 0.03f, 2f);
+                Start(Vector3.zero);
+                for (int tick = 0; tick < 17; tick++) Step(0f, jump: tick == 0, held: true);
+                SampleAirTrick(presentation, deck, name, charge: true);
                 yield return null;
             }
         }
 
-        void SampleAirTrick(Component presentation, Transform deck, string name)
+        void SampleAirTrick(Component presentation, Transform deck, string name, bool charge)
         {
             Type type = motor.GetType();
             MethodInfo advance = type.GetMethod("AdvanceWithTrick");
@@ -402,22 +440,133 @@ namespace Flowstate.Skating.Tests
             object none = Enum.Parse(trickType, "None");
             object frame = null;
             float minUp = 1f, minForward = 1f;
+            bool caughtInAir = false;
             for (int i = 0; i < 42; i++)
             {
-                object command = makeCommand.Invoke(null, new object[] { Vector2.zero, 0f, i == 0, true, false, false });
+                object command = makeCommand.Invoke(null, new object[] { Vector2.zero, 0f, !charge && i == 0, !charge, false, false });
                 advance.Invoke(motor, new[] { (object)(1f / 30f), command, false,
                     i == 0 ? Enum.Parse(trickType, name) : none });
                 frame = type.GetProperty("Frame").GetValue(motor);
                 draw.Invoke(presentation, new[] { frame, (object)(1f / 30f), Vector3.zero });
                 minUp = Mathf.Min(minUp, Vector3.Dot(deck.up, Vector3.up));
                 minForward = Mathf.Min(minForward, Vector3.Dot(deck.forward, capsule.transform.forward));
+                float duration = Field<float>("AirTrickDuration");
+                if (State() == "Airborne" && duration > 0f &&
+                    Field<float>("AirTrickTime") >= 0.90f * duration && Vector3.Dot(deck.up, Vector3.up) > 0.88f)
+                    caughtInAir = true;
             }
+            Assert.That(caughtInAir, Is.True, "the deck must level out while MAIKOL is still airborne");
             Assert.That(Field<int>("TrickSequence"), Is.EqualTo(1), name);
             Assert.That(Field<int>("LandingSequence"), Is.EqualTo(1), name);
             Assert.That(minUp, Is.LessThan(-0.55f), name);
             if (name == "Kickflip") Assert.That(minForward, Is.GreaterThan(0.75f), name);
             else Assert.That(minForward, Is.LessThan(-0.55f), name);
             Assert.That(Vector3.Dot(deck.up, Vector3.up), Is.GreaterThan(0.95f), name);
+        }
+
+
+        [UnityTest]
+        public IEnumerator CompletedHalfTurnsPersistWhenThePresentationMissesTheAirborneFrames()
+        {
+            UseSceneBoardProfile();
+            Place(-34f, 0.03f, 2f);
+            Start(Vector3.zero);
+            presentation.GetType().GetMethod("SetActive").Invoke(presentation, new object[] { true });
+            var deck = capsule.transform.Find("FlowstateSkateBoard(Clone)");
+            Assert.That(deck, Is.Not.Null);
+            Type type = motor.GetType();
+            MethodInfo advance = type.GetMethod("AdvanceWithTrick");
+            MethodInfo makeCommand = type.GetMethod("CreateCommand");
+            MethodInfo draw = presentation.GetType().GetMethod("Step");
+            var frame = type.GetProperty("Frame");
+            var trickType = advance.GetParameters()[3].ParameterType;
+            object none = Enum.Parse(trickType, "None");
+            object halfTurn = Enum.Parse(trickType, "Frontside180");
+
+            for (int cycle = 0; cycle < 2; cycle++)
+            {
+                for (int tick = 0; tick < 42; tick++)
+                {
+                    object command = makeCommand.Invoke(null, new object[] { Vector2.zero, 0f, tick == 0, true, false, false });
+                    advance.Invoke(motor, new[] { (object)(1f / 30f), command, false, tick == 0 ? halfTurn : none });
+                }
+
+                Assert.That(Field<int>("LandingSequence"), Is.EqualTo(cycle + 1));
+                Assert.That(Field<bool>("BoardReversed"), Is.EqualTo(cycle == 0));
+                Assert.That(Field<bool>("BodyReversed"), Is.EqualTo(cycle == 0));
+                draw.Invoke(presentation, new[] { frame.GetValue(motor), (object)(1f / 30f), Vector3.zero });
+                float alignment = Vector3.Dot(deck.forward, capsule.transform.forward);
+                Assert.That(cycle == 0 ? -alignment : alignment, Is.GreaterThan(0.95f));
+            }
+            yield return null;
+        }
+
+
+        [UnityTest]
+        public IEnumerator ShopifyBacksideLandingGraduallySpotsTravelWithoutTurningTheBoardBack()
+        {
+            var shopify = UnityEditor.AssetDatabase.LoadAssetAtPath<ScriptableObject>(
+                "Assets/Experiments/AdvancedSkating/Shopify Profile.asset");
+            Assert.That(shopify, Is.Not.Null);
+            motor.GetType().GetMethod("Configure").Invoke(motor, new object[] { shopify });
+            Place(-34f, 0.03f, 2f);
+            Start(Vector3.forward * 4f);
+
+            var animator = fps.GetComponentInChildren<Animator>();
+            animator.Play("Base Layer.SkateRide", 0, 0f);
+            animator.Update(0f);
+            presentation.GetType().GetMethod("Configure").Invoke(presentation, new object[] { animator });
+            presentation.GetType().GetMethod("SetActive").Invoke(presentation, new object[] { true });
+            Transform deck = capsule.transform.Find("FlowstateSkateBoard(Clone)");
+            Assert.That(deck, Is.Not.Null);
+            Transform[] bones = animator.GetComponentsInChildren<Transform>();
+            Transform Bone(string name) => bones.First(t => t.name.EndsWith(":" + name, StringComparison.Ordinal));
+            Transform head = Bone("Head"), frontToe = Bone("LeftToeBase"), rearToe = Bone("RightToeBase");
+            Type type = motor.GetType();
+            MethodInfo advance = type.GetMethod("AdvanceWithTrick"), make = type.GetMethod("CreateCommand");
+            MethodInfo draw = presentation.GetType().GetMethod("Step");
+            var frame = type.GetProperty("Frame");
+            var offset = type.GetProperty("ViewOffset");
+            Type trickType = advance.GetParameters()[3].ParameterType;
+            object none = Enum.Parse(trickType, "None"), backside = Enum.Parse(trickType, "Backside180");
+            const float dt = 0.02f;
+            void Simulate(bool pressed, bool held, object trick)
+            {
+                object command = make.Invoke(null, new object[] { Vector2.zero, 0f, pressed, held, false, false });
+                advance.Invoke(motor, new[] { (object)dt, command, false, trick });
+                draw.Invoke(presentation, new[] { frame.GetValue(motor), (object)dt, offset.GetValue(motor) });
+            }
+            Vector3 Facing() => Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+
+            for (int tick = 0; tick < 25; tick++) Simulate(tick == 0, true, none);
+            bool visibleTurn = false;
+            for (int tick = 0; tick < 60 && Field<int>("LandingSequence") == 0; tick++)
+            {
+                Simulate(false, false, tick == 0 ? backside : none);
+                if (State() == "Airborne" && Vector3.Dot(Facing(), Vector3.forward) < -0.4f) visibleTurn = true;
+            }
+
+            Assert.That(visibleTurn, Is.True, "the rider completes the backside pose in the air");
+            Assert.That(Field<bool>("BodyReversed"), Is.True);
+            Assert.That(Vector3.Dot(Facing(), Vector3.forward), Is.LessThan(0f), "no instant head snap at touchdown");
+            Vector3 frontSupport = deck.InverseTransformPoint(frontToe.position);
+            Vector3 rearSupport = deck.InverseTransformPoint(rearToe.position);
+            Vector3 previous = Facing();
+            for (int tick = 0; tick < 15; tick++)
+            {
+                Simulate(false, false, none);
+                Vector3 forward = Facing();
+                Assert.That(Vector3.Angle(previous, forward), Is.LessThan(15f), "smooth recovery between samples");
+                previous = forward;
+                Assert.That(Vector3.Distance(deck.InverseTransformPoint(frontToe.position), frontSupport), Is.LessThan(0.06f));
+                Assert.That(Vector3.Distance(deck.InverseTransformPoint(rearToe.position), rearSupport), Is.LessThan(0.06f));
+            }
+
+            Vector3 travel = Vector3.ProjectOnPlane(Field<Vector3>("Velocity"), Vector3.up);
+            Assert.That(travel.z, Is.GreaterThan(2f));
+            Assert.That(Vector3.Dot(deck.forward, travel.normalized), Is.LessThan(-0.95f), "keep the finished board turn");
+            Assert.That(Vector3.Dot(Facing(), travel.normalized), Is.GreaterThan(0.70f), "look into the direction of travel");
+            yield return null;
         }
 
         [UnityTest]

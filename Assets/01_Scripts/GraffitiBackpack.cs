@@ -14,8 +14,9 @@ public enum BackpackItem
 public sealed class GraffitiBackpack : MonoBehaviour
 {
     const string PresentationPath = "Graffiti/Mochila";
-    const float OpenSeconds = 0.27f;
-    const float CloseSeconds = 0.19f;
+    const float OpenSeconds = 0.38f;
+    const float CloseSeconds = 0.22f;
+    const float SelectableProgress = 0.60f;
 
     [SerializeField] KeyCode openKey = KeyCode.I;
     [SerializeField] KeyCode previousKey = KeyCode.A;
@@ -82,14 +83,15 @@ public sealed class GraffitiBackpack : MonoBehaviour
             BeginClose(null);
 
         float target = closing ? 0f : 1f;
-        progress = Mathf.MoveTowards(progress, target, Time.unscaledDeltaTime / (closing ? CloseSeconds : OpenSeconds));
-        view.Present(progress);
+        float deltaTime = Time.unscaledDeltaTime;
+        progress = Mathf.MoveTowards(progress, target, deltaTime / (closing ? CloseSeconds : OpenSeconds));
+        view.Present(progress, deltaTime);
         if (closing)
         {
             if (progress == 0f) FinishClose(true);
             return;
         }
-        if (progress < 0.72f) return;
+        if (progress < SelectableProgress) return;
 
         float scroll = Input.mouseScrollDelta.y;
         if (Input.GetKeyDown(previousKey) || Input.GetKeyDown(KeyCode.LeftArrow) || scroll > 0f)
@@ -183,7 +185,7 @@ public sealed class GraffitiBackpack : MonoBehaviour
     {
         selection = item;
         closing = true;
-        view.SetFocus(null);
+        view.SetFocus(item);
         view.PlayClose();
     }
 

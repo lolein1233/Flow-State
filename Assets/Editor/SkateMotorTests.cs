@@ -41,6 +41,57 @@ public sealed class SkateMotorTests
         finally { UnityEngine.Object.DestroyImmediate(profile); }
     }
 
+    [TestCase(1f, 8f)]
+    [TestCase(-1f, 8f)]
+    [TestCase(1f, -8f)]
+    public void ShopifyGroundSteeringBuildsAProgressiveCarveAndLetsTheBoardCoast(float direction, float speed)
+    {
+        var profile = ScriptableObject.CreateInstance<SkateProfile>();
+        try
+        {
+            profile.useBoardTuning = true;
+            profile.boardBehaviour = BoardBehaviour.Shopify;
+            var motor = new SkateMotor();
+            motor.Configure(profile);
+            motor.Reset(0, speed / profile.ToWorldSpeed(1f), true);
+            var turn = new SkateCommand { Axes = Vector2.right * direction, FreeRide = true };
+
+            motor.Step(turn, true, 0, rollingResistance: 0f);
+            float first = SkateMotor.SignedAngle(0, motor.Heading) * SkateMotor.DegreesPerAngleUnit;
+            Assert.That(first * direction, Is.InRange(0.32f, 0.36f));
+            for (int i = 1; i < 50; i++) motor.Step(turn, true, 0, rollingResistance: 0f);
+            int heading = motor.Heading;
+            motor.Step(turn, true, 0, rollingResistance: 0f);
+            float sustained = SkateMotor.SignedAngle(heading, motor.Heading) * SkateMotor.DegreesPerAngleUnit;
+            Assert.That(sustained * direction, Is.InRange(2.76f, 2.82f));
+            heading = motor.Heading;
+            motor.Step(new SkateCommand { FreeRide = true }, true, 0, rollingResistance: 0f);
+            Assert.That(motor.Heading, Is.EqualTo(heading));
+            Assert.That(profile.ToWorldSpeed(motor.Speed), Is.EqualTo(speed).Within(0.001f));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(profile); }
+    }
+
+    [Test]
+    public void ShopifyLosesExcessSpeedOverSeveralSteps()
+    {
+        var profile = ScriptableObject.CreateInstance<SkateProfile>();
+        try
+        {
+            profile.useBoardTuning = true;
+            profile.boardBehaviour = BoardBehaviour.Shopify;
+            var motor = new SkateMotor();
+            motor.Configure(profile);
+            motor.Reset(0, 25f / profile.ToWorldSpeed(1f), true);
+
+            motor.Step(default, true, 0);
+            Assert.That(profile.ToWorldSpeed(motor.Speed), Is.EqualTo(24.4616f).Within(0.001f));
+            for (int i = 0; i < 5; i++) motor.Step(default, true, 0);
+            Assert.That(profile.ToWorldSpeed(motor.Speed), Is.InRange(21.8f, 22.1f));
+        }
+        finally { UnityEngine.Object.DestroyImmediate(profile); }
+    }
+
     [Test]
     public void ShopifyQueuesASecondTapDuringTheFirstPushAndMatchesTheFlatSpeedTrace()
     {

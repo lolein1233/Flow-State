@@ -466,6 +466,7 @@ public class FPSController : MonoBehaviour
     {
         listeningHeld = false;
         SetSkating(false);
+        if (skatePresentation) skatePresentation.CancelDeckPickup();
     }
 
     void ResolveReferences()
@@ -829,6 +830,7 @@ public class FPSController : MonoBehaviour
         if (!skating || !advancedSkating || !stableGrounded ||
             (skatePresentation && skatePresentation.DeployingDeck) || !TryStartParkour(transform.forward)) return false;
         SetSkating(false);
+        if (skatePresentation) skatePresentation.CancelDeckPickup();
         return true;
     }
 
@@ -2756,6 +2758,7 @@ public class FPSController : MonoBehaviour
         teleportTransitionActive = active;
         if (!active) return;
         SetSkating(false);
+        if (skatePresentation) skatePresentation.CancelDeckPickup();
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 
@@ -2822,6 +2825,7 @@ public class FPSController : MonoBehaviour
     public void TeleportTo(Vector3 position, Quaternion rotation)
     {
         SetSkating(false);
+        if (skatePresentation) skatePresentation.CancelDeckPickup();
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 
@@ -2913,6 +2917,7 @@ public class FPSController : MonoBehaviour
             return;
 
         SetSkating(false);
+        if (skatePresentation) skatePresentation.CancelDeckPickup();
         cameraModeTransitioning = false;
         bool enteringNewMode = !graffitiMode;
 

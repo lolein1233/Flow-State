@@ -42,7 +42,7 @@ namespace Flowstate.Skating
         BoardBehaviour behaviour;
         bool switchHeld, pushHeld, pushQueued, chargingJump;
         float strokeAge, strokeGain, strokeLimit, chargeTime;
-        float airSpinRate, landingGripTime;
+        float airSpinRate, landingGripTime, shopifySteerHold, lastShopifySteer;
         int airTravelHeading, landingTravelHeading;
         bool launchedOffRail;
         public bool SwitchStance { get; private set; }
@@ -94,7 +94,7 @@ namespace Flowstate.Skating
             switchHeld = pushHeld = pushQueued = SwitchStance = FootBraking = false;
             strokeAge = 10f;
             strokeGain = 0f;
-            carve = carveRemainder = 0f;
+            carve = carveRemainder = shopifySteerHold = lastShopifySteer = 0f;
             LandingSequence = TrickSequence = Chain = AirSteps = 0;
             Ticks = 0;
             trickDistance = 0f;
@@ -314,11 +314,14 @@ namespace Flowstate.Skating
             {
                 State = SkateState.Grounded;
                 TargetSpeed = Speed;
-                if (input.FreeRide) ApplyCarve(input.Axes.x, 90f, step);
+                if (input.FreeRide && shopify) SteerShopify(input.Axes.x, speed, step, 0.75f);
+                else if (input.FreeRide) ApplyCarve(input.Axes.x, 90f, step);
                 else if (input.Magnitude > 0.02f) TurnBoard(error, 3f * step);
                 return;
             }
-            if (input.FreeRide)
+            if (input.FreeRide && shopify)
+                SteerShopify(input.Axes.x, speed, step, Mathf.Lerp(1f, 1.25f, JumpCharge));
+            else if (input.FreeRide)
             {
                 float pace = Mathf.Abs(speed) / Mathf.Max(0.01f, board.rideSpeed);
                 ApplyCarve(input.Axes.x * (speed < -0.05f ? -1f : 1f), Mathf.Lerp(172f, 116f, pace), step);
@@ -375,7 +378,8 @@ namespace Flowstate.Skating
             bool push = input.Axes.y > 0.1f;
             FootBraking = input.Axes.y < -0.1f;
             float magnitude = Mathf.Abs(speed);
-            float loss = (0.42f + 0.3f * Mathf.Clamp01(4f - magnitude)) * resistance;
+            float excessDrag = 0.5f * Mathf.Max(0f, magnitude - 12f) * Mathf.Lerp(1f, 0.65f, JumpCharge);
+            float loss = (0.42f + 0.3f * Mathf.Clamp01(4f - magnitude) + excessDrag) * resistance;
             if (FootBraking) loss += 12f;
             speed = Mathf.MoveTowards(speed, 0f, loss * step);
             speed -= 13.734f * slopeSine * step;
@@ -407,7 +411,22 @@ namespace Flowstate.Skating
             speed += impulse * (speed < -0.05f ? -1f : 1f);
             Propelling = strokeGain > 0f && strokeAge < stroke;
             TargetSpeed = (Propelling ? strokeLimit : 0f) / worldSpeedPerStep;
-            Speed = Mathf.Clamp(speed, -22f, 22f) / worldSpeedPerStep;
+            if (Mathf.Abs(speed) > 22f) speed = Mathf.MoveTowards(speed, Mathf.Sign(speed) * 22f, 20f * step);
+            Speed = speed / worldSpeedPerStep;
+        }
+
+        void SteerShopify(float input, float speed, float step, float weight)
+        {
+            float axis = Mathf.Clamp(input, -1f, 1f);
+            float request = Mathf.Sign(axis) * Mathf.Pow(Mathf.Abs(axis), 1.5f);
+            carve = Mathf.Lerp(carve, request, 1f - Mathf.Exp(-10f * step));
+            shopifySteerHold = Mathf.Abs(request) > 0.2f && request * lastShopifySteer > 0f
+                ? Mathf.Min(1f, shopifySteerHold + step) : 0f;
+            lastShopifySteer = Mathf.Abs(request) > 0.2f ? request : 0f;
+            float rollingSpeed = Mathf.Max(Mathf.Abs(speed), 3f);
+            float rate = rollingSpeed * Mathf.Min(1f / 1.4f, 13f / (rollingSpeed * rollingSpeed));
+            float tightening = Mathf.SmoothStep(1f, 1.5f, shopifySteerHold);
+            RotateHeading(carve * Mathf.Abs(request) * rate * tightening * weight * Mathf.Rad2Deg * step);
         }
 
         void ApplyCarve(float axis, float degreesPerSecond, float step)
@@ -450,6 +469,7 @@ namespace Flowstate.Skating
                 airTravelHeading = landingGripTime > 0f ? landingTravelHeading : Heading;
                 landingGripTime = 0f;
                 airSpinRate = 0f;
+                if (behaviour == BoardBehaviour.Shopify) carve = shopifySteerHold = lastShopifySteer = 0f;
                 State = SkateState.Airborne;
                 airAge = AirSteps = 0;
                 rising = normalJump = false;

@@ -27,6 +27,7 @@ namespace Flowstate.Skating
         public float BalanceError, PushPhase, JumpCharge;
         public bool HasTimedPush;
         public bool SwitchStance, Fakie, FootBraking;
+        public bool BoardReversed, BodyReversed;
         public int ComboPoints, ComboMultiplier, TotalScore;
         public Vector3 Velocity, GroundNormal, FootPosition, SurfaceNormal, SurfacePoint, Forward;
         public float SourceSpeed, TargetSourceSpeed, Acceleration, YawRate, VerticalSpeed;
@@ -57,7 +58,7 @@ namespace Flowstate.Skating
         Vector2 jumpAxes, mountJumpAxes;
         SkateTrickFamily jumpFamily, mountJumpFamily;
         readonly SkateCombo combo = new SkateCombo();
-        bool trickCaught, balanceLocked;
+        bool trickCaught, balanceLocked, boardReversed, bodyReversed;
         bool ollieInFlight;
         long trickRequestTick, trickStartTick, balanceStartTick;
         bool contactDuringMove;
@@ -92,7 +93,7 @@ namespace Flowstate.Skating
             bankSampleAge = 0;
             combo.Drop();
             balanceError = balanceDistance = 0f;
-            balanceLocked = false;
+            balanceLocked = trickCaught = boardReversed = bodyReversed = false;
             jumpSequence = 0;
             nextOllieTrick = 0;
             ollieInFlight = false;
@@ -411,15 +412,25 @@ namespace Flowstate.Skating
                 }
                 else bankSampleAge++;
             }
-            if (profile.IsFlowstateBoard && airTrick != SkateAirTrick.None && !trickCaught)
+            if (airTrick != SkateAirTrick.None)
             {
+                var pose = SkateTricks.Get(airTrick);
                 float progress = (motor.Ticks - trickStartTick) / (profile.TickRate * airTrickDuration);
-                if (progress >= 0.83f)
+                if (!trickCaught && progress >= SkateTricks.AirCatchPhase)
                 {
-                    combo.Add(100 + Mathf.RoundToInt(Mathf.Abs(SkateTricks.Get(airTrick).Spin) / 12f), (int)airTrick);
                     trickCaught = true;
+                    if (profile.IsFlowstateBoard)
+                        combo.Add(100 + Mathf.RoundToInt(Mathf.Abs(pose.Spin) / 12f), (int)airTrick);
                 }
-                else if (motor.State != SkateState.Airborne) combo.Drop();
+                if (motor.State != SkateState.Airborne)
+                {
+                    if (trickCaught)
+                    {
+                        boardReversed ^= Mathf.Abs(Mathf.DeltaAngle(0f, pose.Spin)) > 90f;
+                        bodyReversed ^= Mathf.Abs(Mathf.DeltaAngle(0f, pose.BodyYaw)) > 90f;
+                    }
+                    else if (profile.IsFlowstateBoard) combo.Drop();
+                }
             }
             if (motor.State != SkateState.Airborne)
             {
@@ -461,6 +472,7 @@ namespace Flowstate.Skating
                 Steering = command.Axes.x, BalanceError = balanceError,
                 TotalScore = combo.Total, ComboPoints = combo.Points, ComboMultiplier = combo.Multiplier,
                 SwitchStance = motor.SwitchStance, Fakie = motor.Speed < 0f, FootBraking = motor.FootBraking,
+                BoardReversed = boardReversed, BodyReversed = bodyReversed,
                 LandingImpactSpeed = profile.ToWorldSpeed(motor.LandingSpeed), Distance = totalDistance,
                 VerticalSpeed = profile.ToWorldSpeed(motor.VerticalSpeed), AirTime = (float)motor.AirSteps / tickRate,
                 Supported = finalSupported || motor.State == SkateState.Grinding,
@@ -579,6 +591,8 @@ namespace Flowstate.Skating
                 (trick == SkateAirTrick.ThreeSixtyFlip ? 0.46f : 0.37f);
             if (board)
             {
+                if (profile.boardBehaviour == BoardBehaviour.Shopify)
+                    duration = SkateTricks.ShopifyDuration(trick, duration);
                 float vertical = profile.ToWorldSpeed(motor.VerticalSpeed);
                 float gravity = Mathf.Max(0.01f, profile.boardTuning.gravity);
                 float height = Mathf.Max(0f, foot.y - airborneStartY);

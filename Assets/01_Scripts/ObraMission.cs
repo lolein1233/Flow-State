@@ -24,6 +24,8 @@ public sealed class ObraMission : MonoBehaviour
     [SerializeField] TMP_Text heading;
     [SerializeField] TMP_Text objective;
     [SerializeField] CiudadNuevaWorldCue wayfinder;
+    [SerializeField] Sprite maikolCan;
+    [SerializeField] Texture2D notebookAtlas;
 
     const int PrimerCells = 5;
     const int SignCells = 7;
@@ -39,8 +41,12 @@ public sealed class ObraMission : MonoBehaviour
     bool heardSteps;
     bool usingLadder;
     bool atGroundAfterSign;
-    string lastTitle;
-    string lastObjective;
+    GraffitiRaycastUI aim;
+    MissionSticker sticker;
+    string enterHint, rollerHint, signHint, colorHint;
+    string[][] primerLabels;
+    readonly string[] signLabels = new string[SignCells + 1];
+    internal bool PracticeNearby { get; set; }
 
     public Step CurrentStep { get; private set; }
     internal FPSController Player => player;
@@ -50,16 +56,46 @@ public sealed class ObraMission : MonoBehaviour
     {
         body = player.GetComponent<CharacterController>();
         quick = player.GetComponent<GraffitiQuickPainter>();
+        aim = player.GetComponent<GraffitiRaycastUI>();
+        sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view);
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
+        primerLabels = new string[primerWalls.Length][];
         for (int i = 0; i < primerCoverage.Length; i++)
+        {
             primerCoverage[i] = new HashSet<Vector3Int>();
+            primerLabels[i] = new string[PrimerCells+1];
+            for (int j = 0; j <= PrimerCells; j++)
+                primerLabels[i][j] = $"Muro {i+1} de {primerWalls.Length}   /   {j*100/PrimerCells}%";
+        }
+        for (int i = 0; i <= SignCells; i++)
+            signLabels[i] = $"Firma el cartel   /   {i*100/SignCells}%";
         recovery = start;
         fallPeak = player.transform.position.y;
     }
 
     void OnEnable() => GraffitiSurfaceCanvas.StampApplied += OnStamp;
 
-    void OnDisable() => GraffitiSurfaceCanvas.StampApplied -= OnStamp;
+    void Start()
+    {
+        var open = player.Backpack.OpenKey.ToString().ToUpperInvariant();
+        string key = player.graffitiModeKey.ToString().ToUpperInvariant();
+        enterHint = $"[{key}]   Modo graffiti";
+        colorHint = $"[{key}]   Cambia el color";
+        rollerHint = $"[{open}]   Elige el rodillo";
+        signHint = $"[{open}]   Lata o plumón";
+    }
+
+    void OnDisable()
+    {
+        GraffitiSurfaceCanvas.StampApplied -= OnStamp;
+        if (aim && aim.ConstructionAim)
+        {
+            aim.ConstructionAim = false;
+            aim.ShowSurfacePrompt = true;
+        }
+        if (hud) hud.alpha = 0;
+        if (wayfinder) wayfinder.Hide(true);
+    }
 
     internal void BeginApproach(Transform exit)
     {
@@ -75,7 +111,7 @@ public sealed class ObraMission : MonoBehaviour
         switch (CurrentStep)
         {
             case Step.Approach:
-                if (Follow(approach, 5f))
+                if (Follow(approach, 7f))
                 {
                     recovery = approach[approach.Length - 1];
                     ChangeStep(Step.Stealth);
@@ -111,15 +147,16 @@ public sealed class ObraMission : MonoBehaviour
 
     void LateUpdate()
     {
-        bool blocked = CurrentStep == Step.Tutorial || PauseMenuController.GameplayInputBlocked ||
+        bool blocked = (CurrentStep == Step.Tutorial && !PracticeNearby) || PauseMenuController.GameplayInputBlocked ||
             GraffitiBackpack.InputBlocked || quick.BookOpen;
         hud.alpha = blocked ? 0f : 1f;
-        if (blocked || player.IsGraffitiMode() || player.IsListening)
+        Transform marker = blocked || player.IsGraffitiMode() || player.IsListening || CurrentStep == Step.Tutorial
+            ? null : CurrentMarker();
+        if (marker == null || sticker.PointOffscreen(view, marker.position))
             wayfinder.Hide(true);
-        else if (CurrentMarker() is Transform marker)
-            wayfinder.ShowWaypoint(view, marker);
         else
-            wayfinder.Hide();
+            wayfinder.ShowWaypoint(view, marker);
+        if (marker == null) sticker.HidePointer();
         if (!blocked) ShowObjective();
     }
 
@@ -212,6 +249,11 @@ public sealed class ObraMission : MonoBehaviour
 
     bool Follow(Transform[] route, float radius)
     {
+        // Guide points in the street aren't mandatory gates. A player cutting
+        // the corner at the entrance should never be sent back up the block.
+        if (CurrentStep == Step.Approach)
+            for (int i = route.Length - 1; i > routeIndex; i--)
+                if (Near(route[i], radius)) { routeIndex = i; break; }
         if (!Near(route[routeIndex], radius)) return false;
         if (routeIndex == route.Length - 1) return true;
         routeIndex++;
@@ -228,6 +270,8 @@ public sealed class ObraMission : MonoBehaviour
     {
         CurrentStep = next;
         routeIndex = 0;
+        aim.ConstructionAim = next == Step.Prime || next == Step.Sign;
+        aim.ShowSurfacePrompt = !aim.ConstructionAim;
     }
 
     Transform CurrentMarker()
@@ -238,7 +282,7 @@ public sealed class ObraMission : MonoBehaviour
             case Step.Stealth: return infiltration[routeIndex];
             case Step.Prime:
                 int wall = UnprimedWall();
-                return wall >= 0 ? primerMarkers[wall] : ladder;
+                return wall >= 0 ? primerMarkers[wall] : null;
             case Step.Climb: return usingLadder ? landing : ladder;
             case Step.Sign: return billboardMarker;
             case Step.Leave: return atGroundAfterSign ? returnRoute[routeIndex] : landing;
@@ -248,38 +292,65 @@ public sealed class ObraMission : MonoBehaviour
 
     void ShowObjective()
     {
-        string title = "01  /  PRIMERA MARCA";
-        string paintMode = player.graffitiModeKey.ToString().ToUpperInvariant();
-        string message;
+        const string title = "01 / PRIMERA MARCA";
+        bool painting = player.IsGraffitiMode();
         switch (CurrentStep)
         {
-            case Step.Approach: message = "Sigue a pie hasta la entrada de la obra"; break;
+            case Step.Tutorial:
+                if (player.Backpack.Equipped == BackpackItem.Rodillo)
+                    sticker.Show("TU PRIMER TAG", "Elige una herramienta", signHint);
+                else if (painting)
+                    sticker.Show("TU PRIMER TAG", aim.CanPaint() ? "Mantén clic para pintar" :
+                        aim.CanDetectGraffitiSurface() ? "Acércate al muro" : "Apunta al muro de práctica", colorHint);
+                else
+                    sticker.Show("TU PRIMER TAG", "Apunta al muro de práctica", enterHint);
+                break;
+            case Step.Approach:
+                sticker.Show(title, "Entra a la obra", "Sigue las flechas");
+                break;
             case Step.Stealth:
-                message = !heardSteps ? "Acércate por la cobertura · [CTRL] Agáchate\nMantén [X] hasta oír las pisadas"
-                    : WorkerIsAlerted() ? "Te han notado. Quédate tras la cobertura."
-                    : "Cruza agachado hasta el otro lado de la maquinaria";
+                if (!player.IsCrouched)
+                    sticker.Show(title, "Pasa sin que te vean", "[CTRL]   Agáchate");
+                else if (!heardSteps)
+                    sticker.Show(title, "Escucha a los obreros", "Mantén [X] cerca");
+                else if (WorkerIsAlerted())
+                    sticker.Show(title, "Te están buscando", "Busca cobertura");
+                else
+                    sticker.Show(title, "Rodea la maquinaria", "Avanza agachado");
                 break;
             case Step.Prime:
                 int wall = UnprimedWall();
-                message = wall < 0 ? "[ESC] Sal del modo graffiti para seguir"
-                    : $"Cubre una franja del muro {wall + 1}/{primerWalls.Length}\n" +
-                      $"[I] Rodillo · [{paintMode}] Graffiti · Arrastra con clic";
+                if (wall < 0)
+                {
+                    sticker.Show(title, "Muros listos", "[ESC]   Guarda el rodillo");
+                    break;
+                }
+                int hit = System.Array.IndexOf(primerWalls, aim.GetHit().collider);
+                if (hit >= 0 && primerCoverage[hit].Count < PrimerCells) wall = hit;
+                bool roller = player.Backpack.Equipped == BackpackItem.Rodillo;
+                string hint = !roller ? rollerHint :
+                    painting && hit != wall ? "[ESC]   Busca la flecha" :
+                    hit != wall ? "Apunta a la franja" :
+                    !painting ? enterHint :
+                    !aim.CanPaint() ? "Acércate al muro" : "Clic + arrastra arriba";
+                sticker.Show("PASA EL RODILLO", primerLabels[wall][primerCoverage[wall].Count], hint);
                 break;
-            case Step.Climb: message = "Sube por el andamio · [ESPACIO] Agárrate · [W] Trepa"; break;
-            case Step.Sign: message = $"Firma el cartel · [I] Elige lata o plumón · [{paintMode}] Graffiti"; break;
+            case Step.Climb:
+                sticker.Show(title, "Sube por el andamio", usingLadder ? "[W]   Trepa" : "[ESPACIO]   Agárrate");
+                break;
+            case Step.Sign:
+                sticker.Show("EN LO ALTO", signLabels[signCoverage.Count],
+                    player.Backpack.Equipped == BackpackItem.Rodillo ? signHint :
+                    aim.GetHit().collider != billboard ? "Apunta al cartel" :
+                    !painting ? enterHint : !aim.CanPaint() ? "Acércate al cartel" : "Mantén clic y pinta");
+                break;
             case Step.Leave:
-                title = "PRIMERA MARCA  /  COMPLETADA";
-                if (player.IsGraffitiMode()) message = "[ESC] Guarda la herramienta";
-                else if (atGroundAfterSign) message = "Sal por la entrada y sigue a la zona de práctica";
-                else message = "[E] Baja por el andamio desde el descansillo";
+                sticker.Show("MARCA LISTA", atGroundAfterSign ? "Vuelve al pasaje" : "Baja por el andamio",
+                    painting ? "[ESC]   Guarda la lata" : atGroundAfterSign ? "Sigue las flechas" : "[E]   En el descansillo");
                 break;
             default:
-                title = "ZONA DE PRÁCTICA";
-                message = "Prueba el movimiento y pinta a tu ritmo";
+                sticker.Show("PRÁCTICA LIBRE", "Pinta a tu ritmo", enterHint);
                 break;
         }
-        if (lastTitle != title) heading.text = lastTitle = title;
-        if (lastObjective != message) objective.text = lastObjective = message;
     }
-
 }

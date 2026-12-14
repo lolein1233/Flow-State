@@ -12,6 +12,7 @@ public class GraffitiRaycastUI : MonoBehaviour
     public LayerMask wallLayer;
     public bool isPainting = false;
     public bool ShowSurfacePrompt { get; set; } = true;
+    internal bool ConstructionAim { get; set; }
     public GameObject promptUI;
     public Camera cam;
     public FPSController fps;
@@ -58,6 +59,25 @@ public class GraffitiRaycastUI : MonoBehaviour
         }
 
         bool graffitiModeActive = fps != null && fps.IsGraffitiMode();
+        if (ConstructionAim && painter != null && painter.ContactPainter != null && fps != null)
+        {
+            // The orbit camera can miss a narrow column even when the player is
+            // already facing it. Test the actual entry pose before switching modes.
+            bool contact = painter.ContactToolEquipped;
+            var aim = graffitiModeActive && !contact ? painter.GetSprayRay() :
+                new Ray(cam.transform.position, cam.transform.forward);
+            canDetectGraffitiSurface = painter.ContactPainter.TryAim(aim,
+                Mathf.Max(distance, graffitiDetectionDistance), out currentHit);
+            if (!graffitiModeActive && !canDetectGraffitiSurface)
+            {
+                var forward = Quaternion.Euler(cam.transform.eulerAngles.x, fps.transform.eulerAngles.y, 0f) * Vector3.forward;
+                var entry = new Ray(fps.transform.TransformPoint(fps.firstPersonOffset), forward);
+                canDetectGraffitiSurface = painter.ContactPainter.TryAim(entry, distance, out currentHit);
+            }
+            canPaint = canDetectGraffitiSurface && (contact ? painter.ContactPainter.CanReach(currentHit) :
+                currentHit.distance <= painter.MaximumPaintDistance);
+            return;
+        }
         if (painter != null && painter.ContactToolEquipped && painter.ContactPainter != null)
         {
             var aim = new Ray(cam.transform.position, cam.transform.forward);

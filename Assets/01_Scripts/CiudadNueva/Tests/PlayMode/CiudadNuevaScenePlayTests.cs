@@ -184,7 +184,12 @@ public sealed class CiudadNuevaScenePlayTests
         while (Get("MUÉVETE") != null && Time.realtimeSinceStartup < deadline) yield return null;
         Assert.That(Get("MUÉVETE"), Is.Null);
 
-        var route = Get("Ruta peatonal hasta el aerosol").transform;
+        var route = Get("Ruta peatonal hasta la mochila").transform;
+        var bag = Get("Mochila_Oscura");
+        foreach (string item in new[] { "Modelo Rodillo", "Modelo Plumón", "Modelo Libreta", "Spray Test update (2)" })
+            Assert.That(bag.transform.Find(item).gameObject.activeInHierarchy, Is.True, item);
+        var inventory = (Behaviour)player.GetComponent(Gameplay("GraffitiBackpack"));
+        Assert.That(inventory.enabled, Is.False);
         yield return WalkTo(body, route.GetChild(0).position);
         yield return null;
         Assert.That(Get("TOMA IMPULSO"), Is.Not.Null);
@@ -192,20 +197,69 @@ public sealed class CiudadNuevaScenePlayTests
         for (int i = 1; i < route.childCount; i++)
             yield return WalkTo(body, route.GetChild(i).position);
 
+        var zone = Get("03 · Tomar mochila").GetComponent<BoxCollider>();
+        Assert.That(zone.isTrigger, Is.True);
+        var interact = introType.GetMethod("TryGetInteraction");
+        var args = new object[] { null, null };
+        Assert.That(interact.Invoke(tutorial, args), Is.True);
+        Assert.That(args[1], Is.EqualTo("Tomar mochila"));
+        var center = zone.center;
+        zone.center += Vector3.up * 8f;
+        Physics.SyncTransforms();
+        Assert.That(interact.Invoke(tutorial, args), Is.False);
+        Assert.That(pickUp.Invoke(tutorial, null), Is.False);
+        zone.center = center;
+        Physics.SyncTransforms();
+        var parts = bag.GetComponentsInChildren<MeshRenderer>();
+        var materials = Array.ConvertAll(parts, part => part.sharedMaterials);
+        var tools = new[] { "Modelo Rodillo", "Modelo Plumón", "Modelo Libreta", "Spray Test update (2)" };
+        var resting = Array.ConvertAll(tools, name => bag.transform.Find(name).localPosition);
+        float pickupStart = Time.time;
         Assert.That(pickUp.Invoke(tutorial, null), Is.True);
+        Assert.That(pickUp.Invoke(tutorial, null), Is.False);
         Assert.That(introType.GetField("revealing", Private).GetValue(tutorial), Is.True);
         var pickup = presentation.GetType().GetField("pickup", Private).GetValue(presentation) as CanvasGroup;
+        Assert.That(pickup.gameObject.activeInHierarchy, Is.False);
+        Assert.That(bag.activeInHierarchy, Is.True);
+        deadline = Time.realtimeSinceStartup + 10f;
+        while (Time.time - pickupStart < 1.35f && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(bag.activeInHierarchy, Is.True);
+        foreach (var part in parts)
+            foreach (var mat in part.sharedMaterials)
+                Assert.That(mat.shader.name, Is.EqualTo("FLOWSTATE/Graffiti/BackpackImpact"), part.name);
+        for (int i = 0; i < tools.Length; i++)
+            Assert.That(bag.transform.Find(tools[i]).localPosition, Is.Not.EqualTo(resting[i]), tools[i]);
+        var rays = bag.transform.Find("Trazos de pintura");
+        Assert.That(rays, Is.Not.Null);
+        Assert.That(rays.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported, Is.True);
+        Assert.That(bag.GetComponentInChildren<Canvas>(), Is.Null);
+        Assert.That(pickup.gameObject.activeInHierarchy, Is.False);
+        Assert.That(inventory.enabled, Is.False);
+        while (bag.activeInHierarchy && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(Time.time - pickupStart, Is.InRange(2.4f, 3.3f));
+        yield return null;
+        Assert.That(rays == null, Is.True);
+        for (int i = 0; i < parts.Length; i++)
+            CollectionAssert.AreEqual(materials[i], parts[i].sharedMaterials, parts[i].name);
+        for (int i = 0; i < tools.Length; i++)
+            Assert.That(bag.transform.Find(tools[i]).localPosition, Is.EqualTo(resting[i]), tools[i]);
+        Assert.That(bag.activeInHierarchy, Is.False);
+        Assert.That(inventory.enabled, Is.True);
         Assert.That(pickup.gameObject.activeInHierarchy, Is.True);
         Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
 
-        var wall = Get("Ladrillos (procedurales).046").GetComponent<Collider>();
-        Assert.That(wall.Raycast(new Ray(new Vector3(224f, 37.8f, -1191f), Vector3.left), out var hit, 5f), Is.True);
+        var wall = Get("Pandereta_concreto_010").GetComponent<MeshCollider>();
+        Assert.That(wall.gameObject.layer, Is.EqualTo(LayerMask.NameToLayer("Wall")));
+        yield return WalkTo(body, new Vector3(223f, 37f, -1190.35f));
+        Assert.That(Physics.Raycast(body.bounds.center, Vector3.left, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore), Is.True);
+        Assert.That(hit.collider, Is.EqualTo(wall));
         fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
         var paint = player.GetComponent(Gameplay("Pintando"));
         paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[] { hit, 0.08f });
         fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
 
-        yield return WalkTo(body, Get("05 · Camino al taller").transform.position);
+        Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
+        yield return WalkTo(body, Get("05 · Ir a la obra").transform.position);
         Vector3 positionBeforeContinuing = player.transform.position;
         Assert.That(continueToSite.Invoke(tutorial, null), Is.True);
         Assert.That(player.transform.position, Is.EqualTo(positionBeforeContinuing));
@@ -216,6 +270,53 @@ public sealed class CiudadNuevaScenePlayTests
             yield return WalkTo(body, waypoint.position);
         yield return null;
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Stealth"));
+        var primers = (Collider[])mission.GetType().GetField("primerWalls", Private).GetValue(mission);
+        foreach (var primer in primers)
+        {
+            Assert.That(primer.enabled, Is.True);
+            Assert.That(primer.gameObject.layer, Is.EqualTo(wall.gameObject.layer));
+        }
+        Assert.That(Physics.Raycast(new Vector3(241f, 68f, -990f), Vector3.forward, out var sign, 3f), Is.True);
+        Assert.That(sign.collider, Is.EqualTo(mission.GetType().GetField("billboard", Private).GetValue(mission)));
+
+        // Exercise the real reach, corner probes and coverage event. The previous
+        // west collider ended below the standing player's first-person eye.
+        var backpack = player.GetComponent(Gameplay("GraffitiBackpack"));
+        var equipped = backpack.GetType().GetProperty("Equipped");
+        equipped.SetValue(backpack, Enum.Parse(equipped.PropertyType, "Rodillo"));
+        var contact = player.GetComponent(Gameplay("GraffitiContactPainter"));
+        var tryAim = contact.GetType().GetMethod("TryAim", Private);
+        var apply = contact.GetType().GetMethod("ApplyStroke", Private);
+        mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission,
+            new object[] { Enum.Parse(phase.PropertyType, "Prime") });
+        var markers = (Transform[])mission.GetType().GetField("primerMarkers", Private).GetValue(mission);
+        var offset = (Vector3)fps.GetType().GetField("firstPersonOffset").GetValue(fps);
+        var lens = ((Camera)mission.GetType().GetField("view", Private).GetValue(mission)).transform;
+        for (int i = 0; i < primers.Length; i++)
+        {
+            Vector3 forward = i == 0 ? Vector3.right : Vector3.forward;
+            Vector3 origin = markers[i].position - .92f * forward;
+            origin.y = body.bounds.center.y + player.transform.lossyScale.y * offset.y;
+            // Interpolated deposits are checked from the camera, just like the
+            // pointer. Keep both at the same eye instead of back at the gate.
+            lens.SetPositionAndRotation(origin, Quaternion.LookRotation(forward));
+            for (int j = 0; j <= 16; j++)
+            {
+                // Start at eye height and sweep the roller up and down. Cover
+                // more than four cell widths regardless of the grid origin.
+                float slope = j == 0 ? 0 : .35f - .087f * j;
+                var ray = new Ray(origin, forward + Vector3.up * slope);
+                var probe = new object[] { ray, 3f, null };
+                Assert.That(tryAim.Invoke(contact, probe), Is.True, $"Muro {i}, muestra {j}");
+                var target = (RaycastHit)probe[2];
+                Assert.That(target.collider, Is.EqualTo(primers[i]));
+                Assert.That(apply.Invoke(contact, new object[] { target }), Is.True, $"Rodillo {i}, muestra {j}, distancia {target.distance}");
+            }
+        }
+        deadline = Time.realtimeSinceStartup + 1f;
+        while (phase.GetValue(mission).ToString() == "Prime" && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Climb"));
     }
 
     [UnityTest]

@@ -61,6 +61,16 @@ Shader "FLOWSTATE/FSSRS/Stylized Lit"
             ZWrite [_ZWrite]
             Cull [_Cull]
 
+            // Reserve user bit 0 for visible characters. In the FSSRS materials
+            // Print Refinement is 1 on the player and patrols, 0 on scenery.
+            Stencil
+            {
+                Ref [_PrintRefinement]
+                WriteMask 1
+                Comp Always
+                Pass Replace
+            }
+
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex FSSRSVertex

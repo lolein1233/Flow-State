@@ -10,6 +10,41 @@ public sealed class CiudadNuevaWorldCue : MonoBehaviour
     [SerializeField] TMP_Text caption;
     [SerializeField, TextArea] string message;
 
+    [Header("Burbuja de interacción · Misión 01")]
+    [Tooltip("Selecciona el objeto 03 y usa Edit Collider para ajustar dónde se puede tomar la mochila.")]
+    [SerializeField] BoxCollider pickupZone;
+    [Tooltip("Selecciona el objeto 05 para ajustar la salida del pasaje después de pintar.")]
+    [SerializeField] BoxCollider exitZone;
+
+    internal bool InPickupZone(Vector3 point) => Contains(pickupZone, point);
+    internal bool InExitZone(Vector3 point) => Contains(exitZone, point);
+
+    static bool Contains(BoxCollider zone, Vector3 point) =>
+        zone != null && zone.enabled && zone.gameObject.activeInHierarchy &&
+        (zone.ClosestPoint(point) - point).sqrMagnitude < 0.000001f;
+
+#if UNITY_EDITOR
+    void OnDrawGizmos()
+    {
+        DrawZone(pickupZone, WaypointMint, "E · Tomar mochila");
+        DrawZone(exitZone, WaypointLilac, "E · Ir a la obra");
+    }
+
+    static void DrawZone(BoxCollider zone, Color color, string label)
+    {
+        if (zone == null || (Application.isPlaying && !zone.gameObject.activeInHierarchy)) return;
+        var matrix = Gizmos.matrix;
+        var previous = Gizmos.color;
+        Gizmos.matrix = zone.transform.localToWorldMatrix;
+        Gizmos.color = color;
+        Gizmos.DrawWireCube(zone.center, zone.size);
+        Gizmos.DrawLine(zone.center, Vector3.zero);
+        Gizmos.matrix = matrix;
+        Gizmos.color = previous;
+        UnityEditor.Handles.Label(zone.transform.TransformPoint(zone.center + Vector3.up * zone.size.y * 0.5f), label);
+    }
+#endif
+
     Vector3 panelScale;
     Vector3 panelOrigin;
     float alpha;

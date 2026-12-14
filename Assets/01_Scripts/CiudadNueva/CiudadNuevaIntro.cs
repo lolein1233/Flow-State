@@ -14,6 +14,9 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     [SerializeField] CiudadNuevaWorldCue interactionCue;
     [SerializeField] Transform entrance;
     [SerializeField] Transform sprayCan;
+    [Tooltip("Mochila del pasaje. La lata y los otros útiles son hijos de este objeto.")]
+    [SerializeField] BoxCollider backpack;
+    [SerializeField] AudioClip pickupSpray;
     [SerializeField] ParticleSystem pickupBurst;
     [SerializeField] GameObject signage;
     [SerializeField] GameObject pickupSign;
@@ -31,12 +34,16 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     Vector3 canPosition, canScale;
     Quaternion canRotation;
     bool revealing;
+    BackpackInkImpact inkImpact;
     int routeIndex;
     float startupTime;
     bool movementShown, sprintShown;
 
     bool CanInteract => Player.canMove && !Player.IsGraffitiMode() && !Player.IsClimbing() &&
-        !Player.IsParkouring() && !PauseMenuController.GameplayInputBlocked;
+        !Player.IsParkouring() && !PauseMenuController.GameplayInputBlocked && !GraffitiBackpack.InputBlocked;
+
+    bool AtPickup => obra != null ? interactionCue.InPickupZone(body.bounds.center) : IsNear(sprayCan, 2.7f);
+    bool AtExit => obra != null ? interactionCue.InExitZone(body.bounds.center) : IsNear(exitSign.transform, 3.2f);
 
     CiudadNuevaMission Mission => world != null ? world.mission : null;
     FPSController Player => obra != null ? obra.Player : world.player;
@@ -64,6 +71,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
 
     void OnDestroy()
     {
+        inkImpact?.Release();
         GraffitiSurfaceCanvas.StampApplied -= ObservePractice;
         if (Mission != null)
         {
@@ -71,6 +79,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             Mission.ChapterReset -= ResetTutorial;
         }
         if ((world != null || obra != null) && Player != null) Player.GraffitiAvailable = true;
+        if (backpack != null && obra != null && Player != null && Player.Backpack != null)
+            Player.Backpack.enabled = true;
         if (surfacePrompt != null) surfacePrompt.ShowSurfacePrompt = true;
     }
 
@@ -112,14 +122,14 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         action = null;
         if (!IsActive || !CanInteract) return false;
 
-        if (!HasObjective(CanCollected) && IsNear(sprayCan, 2.7f))
+        if (!HasObjective(CanCollected) && AtPickup)
         {
             marker = pickupSign.transform.position;
-            action = "Recoger aerosol";
+            action = obra != null ? "Tomar mochila" : "Recoger aerosol";
             return true;
         }
 
-        if (HasObjective(WallPainted) && IsNear(exitSign.transform, 3.2f))
+        if (HasObjective(WallPainted) && AtExit)
         {
             marker = exitSign.transform.position;
             action = obra != null ? "Ir a la obra" : "Ir al taller";
@@ -131,6 +141,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
 
     void LateUpdate()
     {
+        if (obra != null) obra.PracticeNearby = false;
         if (!IsActive || PauseMenuController.GameplayInputBlocked)
         {
             paintCue.Hide(true);
@@ -142,7 +153,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         Camera view = View;
         Vector3 position = Player.transform.position;
         bool hasCan = HasObjective(CanCollected);
-        bool cinematic = presentation != null && presentation.IsPresenting;
+        bool cinematic = (backpack != null && revealing) || (presentation != null && presentation.IsPresenting);
         if (interactionCue != null)
         {
             if (!cinematic && TryGetInteraction(out Vector3 marker, out string action))
@@ -150,21 +161,30 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             else
                 interactionCue.Hide(cinematic);
         }
-        if (hasCan && !Player.IsGraffitiMode() && !cinematic)
+        bool needsPractice = hasCan && (obra == null || !HasObjective(WallPainted));
+        if (obra != null)
+            obra.PracticeNearby = needsPractice && !cinematic && (position - practiceSign.transform.position).sqrMagnitude <= 144f;
+        else if (needsPractice && !Player.IsGraffitiMode() && !cinematic)
             paintCue.ShowNearby(view, position, 12f);
         else
             paintCue.Hide(cinematic);
 
+        if (obra != null && needsPractice && !Player.IsGraffitiMode() && !cinematic)
+        {
+            routeCue.ShowWaypoint(view, practiceSign.transform);
+            return;
+        }
+
         if (obra != null && HasObjective(WallPainted) && !Player.IsGraffitiMode() && !cinematic)
         {
-            if (IsNear(exitSign.transform, 3.2f))
+            if (AtExit)
                 routeCue.Hide();
             else
                 routeCue.ShowWaypoint(view, exitSign.transform);
             return;
         }
 
-        if (hasCan || aerosolRoute.Length == 0 || IsNear(sprayCan, 5f))
+        if (hasCan || aerosolRoute.Length == 0 || (obra != null ? AtPickup : IsNear(sprayCan, 5f)))
         {
             routeCue.Hide();
             return;
@@ -186,7 +206,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
 
     public bool TryCollect()
     {
-        if (!IsActive || HasObjective(CanCollected) || !IsNear(sprayCan, 2.7f))
+        if (!IsActive || !CanInteract || HasObjective(CanCollected) || !AtPickup)
             return false;
 
         revealing = true;
@@ -197,14 +217,22 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         }
 
         Player.GetComponent<GraffitiPainter>().SetFreePaintColor(new Color32(66, 225, 178, 255));
-        if (presentation != null) presentation.ShowPickup();
-        StartCoroutine(RevealCan());
+        if (backpack != null)
+        {
+            if (presentation != null) presentation.Close();
+            StartCoroutine(CollectBackpack());
+        }
+        else
+        {
+            if (presentation != null) presentation.ShowPickup();
+            StartCoroutine(RevealCan());
+        }
         return true;
     }
 
     public bool TryContinue()
     {
-        if (!IsActive || !HasObjective(WallPainted) || !IsNear(exitSign.transform, 3.2f) ||
+        if (!IsActive || !CanInteract || !HasObjective(WallPainted) || !AtExit ||
             !SignalObjective(Completed))
             return false;
 
@@ -243,13 +271,140 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         bool active = IsActive;
         if (!active && presentation != null) presentation.Close();
         bool hasCan = HasObjective(CanCollected);
-        Player.GraffitiAvailable = !active || hasCan;
+        bool equipped = hasCan && (backpack == null || !revealing);
+        Player.GraffitiAvailable = !active || equipped;
         surfacePrompt.ShowSurfacePrompt = !active;
         signage.SetActive(active);
         pickupSign.SetActive(active && !hasCan);
-        practiceSign.SetActive(active && hasCan);
+        practiceSign.SetActive(active && equipped && (obra == null || !HasObjective(WallPainted)));
         exitSign.SetActive(active && HasObjective(WallPainted));
-        sprayCan.gameObject.SetActive(active && (!hasCan || revealing));
+        GameObject prop = backpack != null ? backpack.gameObject : sprayCan.gameObject;
+        prop.SetActive(active && (!hasCan || revealing));
+        if (backpack != null)
+        {
+            backpack.enabled = !hasCan;
+            if (Player.Backpack != null) Player.Backpack.enabled = !active || equipped;
+        }
+    }
+
+    // Animate the assembled tools at their pivots, keeping their individual
+    // mesh parts together. All offsets use the placed bag's size and facing.
+    readonly struct ToolKick
+    {
+        readonly Transform tool;
+        readonly Vector3 rest, offset, axis;
+        readonly Quaternion rotation;
+        readonly float angle, delay;
+
+        public ToolKick(Transform bag, string name, Vector3 travel, Vector3 spin, float angle, float delay)
+        {
+            tool = bag.Find(name);
+            rest = tool ? tool.localPosition : Vector3.zero;
+            rotation = tool ? tool.localRotation : Quaternion.identity;
+            offset = bag.InverseTransformVector(travel);
+            axis = bag.InverseTransformDirection(spin);
+            this.angle = angle;
+            this.delay = delay;
+        }
+
+        public void Pose(float beat, float strength)
+        {
+            if (!tool) return;
+            float t = beat - delay;
+            if (t >= 1.25f)
+            {
+                tool.SetLocalPositionAndRotation(rest, rotation);
+                return;
+            }
+            float fan = Mathf.SmoothStep(0, 1, (t - .11f) / .22f) - Mathf.SmoothStep(0, 1, (t - .58f) / .45f);
+            float bounce = Mathf.Sin(Mathf.PI * Mathf.Clamp01((t - 1.03f) / .22f));
+            float kick = strength * (fan - .09f * bounce);
+            tool.SetLocalPositionAndRotation(rest + offset * kick, Quaternion.AngleAxis(angle * kick, axis) * rotation);
+        }
+    }
+
+    IEnumerator CollectBackpack()
+    {
+        const float contact = 0.78f;
+        const float duration = 2.85f;
+        Transform bag = backpack.transform;
+        Vector3 origin = bag.position;
+        Vector3 scale = bag.localScale;
+        Quaternion rest = bag.rotation;
+        Vector3 localCan = sprayCan.localPosition;
+        Quaternion localRotation = sprayCan.localRotation;
+        bool reduced = PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < 0.8f;
+        float motion = reduced ? .52f : 1f;
+        float spread = reduced ? .78f : 1f;
+        float height = backpack.size.z * bag.lossyScale.z;
+        Vector3 towardPlayer = Vector3.ProjectOnPlane(body.bounds.center - origin, Vector3.up).normalized;
+        if (towardPlayer.sqrMagnitude < .01f) towardPlayer = -bag.up;
+        Vector3 tiltAxis = Vector3.Cross(Vector3.up, towardPlayer);
+        Vector3 right = -tiltAxis;
+        // Lift clear of the player's silhouette on the same side as the pickup.
+        float side = Mathf.Sign(Vector3.Dot(origin - View.transform.position, View.transform.right));
+        var roller = new ToolKick(bag, "Modelo Rodillo", (Vector3.up * .26f - right * .28f + towardPlayer * .26f) * height, towardPlayer, 29f, 0f);
+        var marker = new ToolKick(bag, "Modelo Plumón", (Vector3.up * .39f + right * .32f) * height, towardPlayer, -42f, .05f);
+        var book = new ToolKick(bag, "Modelo Libreta", (Vector3.up * .12f - right * .41f + towardPlayer * .24f) * height, towardPlayer, 19f, .10f);
+        // The can pivots at the nozzle. Lift it clear of the floor before tipping it into the pocket.
+        Vector3 outward = Vector3.ProjectOnPlane(canPosition - origin, Vector3.up).normalized;
+        Vector3 pocket = bag.InverseTransformPoint(canPosition + (Vector3.up * .57f - outward * .11f) * height);
+        Vector3 arc = bag.InverseTransformVector((Vector3.up * .87f + outward * .56f) * (height * motion));
+        Vector3 spinAxis = bag.InverseTransformDirection(View.transform.forward);
+        Vector3 kick = bag.InverseTransformVector((right * .29f + towardPlayer * .21f + Vector3.up * .05f) * height);
+        for (float time = 0f; time < duration;)
+        {
+            bool paused = PauseMenuController.GameplayInputBlocked;
+            if (paused)
+            {
+                inkImpact?.Present(time - contact, true);
+                yield return null;
+                continue;
+            }
+            float windup = Mathf.Sin(Mathf.PI * Mathf.Clamp01(time / .16f));
+            float toss = Mathf.Clamp01((time - .12f) / (contact - .12f));
+            float swing = Mathf.Sin(toss * Mathf.PI);
+            float beat = time - contact;
+            float fan = Mathf.SmoothStep(0, 1, (beat - .12f) / .22f) - Mathf.SmoothStep(0, 1, (beat - .82f) / .39f);
+            sprayCan.localPosition = Vector3.Lerp(localCan, pocket, toss) + arc * swing + kick * (fan * spread);
+            float spin = 14f * windup - 58f * swing + 24f * Mathf.Sin(toss * Mathf.PI * 2) + fan * 32f;
+            sprayCan.localRotation = Quaternion.AngleAxis(spin * motion, spinAxis) * localRotation;
+            roller.Pose(beat, spread);
+            marker.Pose(beat, spread);
+            book.Pose(beat, spread);
+
+            // Hang on contact, then open the silhouette and catch the tools.
+            float lift = Mathf.SmoothStep(0, 1, (beat + .28f) / .28f);
+            float pop = Mathf.SmoothStep(0, 1, (beat - .12f) / .25f);
+            float settle = Mathf.SmoothStep(0, 1, (beat - .43f) / .72f);
+            float recoil = pop - settle;
+            float stow = Mathf.Clamp01((beat - 1.48f) / (duration - contact - 1.48f));
+            stow *= stow;
+            Vector3 raised = origin + (Vector3.up * (.64f + .17f * recoil * motion) +
+                towardPlayer * .42f + right * (.59f * side)) * height;
+            Vector3 shoulder = body.bounds.center + View.transform.right * 0.48f - Vector3.up * 0.38f;
+            Vector3 position = Vector3.Lerp(Vector3.Lerp(origin, raised, lift), shoulder, stow);
+            float tilt = (-5f * windup + 13f * recoil + 5f * lift - 34f * stow) * motion;
+            float twist = (-10f * lift + 22f * pop - 15f * settle) * motion;
+            bag.SetPositionAndRotation(position, Quaternion.AngleAxis(twist, Vector3.up) * Quaternion.AngleAxis(tilt, tiltAxis) * rest);
+            bag.localScale = scale * ((1f + .15f * lift + .12f * recoil * motion) * Mathf.Lerp(1f, .28f, stow));
+            if (beat >= 0f && inkImpact == null)
+            {
+                inkImpact = new BackpackInkImpact(bag, height * 1.15f, towardPlayer, pickupSpray, reduced);
+            }
+            inkImpact?.Present(beat, false);
+            yield return null;
+            if (!PauseMenuController.GameplayInputBlocked) time += Time.deltaTime;
+        }
+
+        inkImpact?.Release();
+        inkImpact = null;
+        revealing = false;
+        Refresh();
+        bag.SetPositionAndRotation(origin, rest);
+        bag.localScale = scale;
+        sprayCan.SetLocalPositionAndRotation(localCan, localRotation);
+        if (presentation != null) presentation.ShowPickup();
     }
 
     IEnumerator RevealCan()

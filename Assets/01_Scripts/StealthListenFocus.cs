@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(FPSController))]
@@ -10,6 +11,7 @@ public sealed class StealthListenFocus : MonoBehaviour
     const float EnvironmentLevel = 0.28f;
     const float FadeInSeconds = 0.2f;
     const float FadeOutSeconds = 0.26f;
+    static readonly int Intensity = Shader.PropertyToID("_Intensity");
 
     static StealthListenFocus audioOwner;
     internal static float UnduckedVolume => audioOwner != null ? audioOwner.savedListenerVolume : AudioListener.volume;
@@ -17,6 +19,8 @@ public sealed class StealthListenFocus : MonoBehaviour
     FPSController player;
     Volume focusVolume;
     VolumeProfile focusProfile;
+    Canvas vignette;
+    Material halftone;
     float savedListenerVolume;
     float weight;
 
@@ -32,8 +36,33 @@ public sealed class StealthListenFocus : MonoBehaviour
 
         focusProfile = ScriptableObject.CreateInstance<VolumeProfile>();
         var color = focusProfile.Add<ColorAdjustments>(false);
-        color.saturation.Override(-100f);
+        color.saturation.Override(-60f);
         focusVolume.sharedProfile = focusProfile;
+
+        // FPSController adds this component at runtime. Keep the shared material unchanged.
+        var template = Resources.Load<Material>("StealthHalftone");
+        if (!template)
+        {
+            Debug.LogError("Missing StealthHalftone material.", this);
+            return;
+        }
+
+        halftone = new Material(template);
+        halftone.SetFloat(Intensity, 0f);
+        var overlay = new GameObject("Semitono de escucha", typeof(Canvas));
+        vignette = overlay.GetComponent<Canvas>();
+        vignette.renderMode = RenderMode.ScreenSpaceOverlay;
+        vignette.sortingOrder = -100;
+        vignette.enabled = false;
+
+        var image = new GameObject("Viñeta", typeof(RawImage)).GetComponent<RawImage>();
+        image.raycastTarget = false;
+        image.material = halftone;
+        var rect = image.rectTransform;
+        rect.SetParent(overlay.transform, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
     }
 
     void LateUpdate()
@@ -47,8 +76,11 @@ public sealed class StealthListenFocus : MonoBehaviour
 
         float target = listening ? 1f : 0f;
         float duration = listening ? FadeInSeconds : FadeOutSeconds;
-        weight = Mathf.MoveTowards(weight, target, Time.unscaledDeltaTime / duration);
-        focusVolume.weight = weight;
+        if (weight != target)
+        {
+            weight = Mathf.MoveTowards(weight, target, Time.unscaledDeltaTime / duration);
+            SetVisuals(Mathf.SmoothStep(0f, 1f, weight));
+        }
 
         if (audioOwner == this)
         {
@@ -56,6 +88,14 @@ public sealed class StealthListenFocus : MonoBehaviour
             if (weight <= 0f && !listening)
                 audioOwner = null;
         }
+    }
+
+    void SetVisuals(float value)
+    {
+        if (focusVolume) focusVolume.weight = value;
+        if (!vignette) return;
+        halftone.SetFloat(Intensity, value);
+        vignette.enabled = value > 0f;
     }
 
     void OnDisable()
@@ -66,12 +106,13 @@ public sealed class StealthListenFocus : MonoBehaviour
             audioOwner = null;
         }
         weight = 0f;
-        if (focusVolume != null)
-            focusVolume.weight = 0f;
+        SetVisuals(0f);
     }
 
     void OnDestroy()
     {
+        if (vignette) Destroy(vignette.gameObject);
+        if (halftone) Destroy(halftone);
         if (focusProfile != null) Destroy(focusProfile);
         if (focusVolume != null) Destroy(focusVolume.gameObject);
     }

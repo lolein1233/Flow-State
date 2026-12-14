@@ -20,14 +20,28 @@ public sealed class StealthPatrol : MonoBehaviour
     const float HearingRange = 16f;
     const float StepDistance = 0.76f;
     const float EchoDuration = 0.7f;
+    const float PaintLifetime = 1.12f;
     static readonly int Speed = Animator.StringToHash("Speed");
     static readonly int LocomotionRate = Animator.StringToHash("LocomotionRate");
     static readonly int Grounded = Animator.StringToHash("Grounded");
     static readonly int Signal = Shader.PropertyToID("_Signal");
+    static readonly int Stamp = Shader.PropertyToID("_Stamp");
+
+    struct Footprint
+    {
+        public Matrix4x4 pose;
+        public float time;
+        public float side;
+    }
 
     readonly RaycastHit[] obstructions = new RaycastHit[16];
-    MaterialPropertyBlock auraProperties;
-    SkinnedMeshRenderer aura;
+    readonly Footprint[] prints = new Footprint[3];
+    int nextPrint;
+    Mesh splashMesh;
+    Transform leftToe;
+    Transform rightToe;
+    bool pendingSplash;
+    MaterialPropertyBlock paint;
     AudioSource voiceSource;
     AudioLowPassFilter voiceFilter;
     Vector3 routeStart;
@@ -45,7 +59,7 @@ public sealed class StealthPatrol : MonoBehaviour
     float footstepLevel;
 
     public bool IsAlerted => isActiveAndEnabled && Time.time < noticeUntil;
-    public bool HasListeningEcho => aura != null && aura.enabled;
+    public bool HasListeningEcho { get; private set; }
 
     void Awake()
     {
@@ -56,8 +70,16 @@ public sealed class StealthPatrol : MonoBehaviour
             animator.SetFloat(LocomotionRate, 0.95f);
         }
 
-        if (body != null && listeningMaterial != null)
-            CreateAura();
+        if (listeningMaterial != null)
+        {
+            splashMesh = CreateSplashMesh();
+            paint = new MaterialPropertyBlock();
+            if (animator)
+            {
+                leftToe = animator.transform.Find("mixamorig:Hips/mixamorig:LeftUpLeg/mixamorig:LeftLeg/mixamorig:LeftFoot/mixamorig:LeftToeBase");
+                rightToe = animator.transform.Find("mixamorig:Hips/mixamorig:RightUpLeg/mixamorig:RightLeg/mixamorig:RightFoot/mixamorig:RightToeBase");
+            }
+        }
 
         if (footstepSource != null)
         {
@@ -100,20 +122,33 @@ public sealed class StealthPatrol : MonoBehaviour
 
     void LateUpdate()
     {
+        // Sample this frame's animated feet after the Animator has applied the pose.
+        if (pendingSplash)
+        {
+            pendingSplash = false;
+            if (player) StampFootstep(lastStepTime, alternateStep ? 1f : -1f);
+        }
         float level = StealthListenFocus.UnduckedVolume;
         bool focused = player != null && player.IsListening;
         if (footstepSource != null) footstepSource.volume = footstepLevel * level * (focused ? 1f : 0.68f);
         if (voiceSource != null) voiceSource.volume = level * (focused ? 0.8f : 0.48f);
-        UpdateAura(Time.time);
+        UpdateListening(focused, Time.time);
     }
 
     void OnDisable()
     {
-        if (aura != null) aura.enabled = false;
+        HasListeningEcho = false;
+        pendingSplash = false;
+        System.Array.Clear(prints, 0, prints.Length);
         if (footstepSource != null) footstepSource.Stop();
         if (voiceSource != null) voiceSource.Stop();
         lastStepTime = float.NegativeInfinity;
         voiceEndsAt = float.NegativeInfinity;
+    }
+
+    void OnDestroy()
+    {
+        if (splashMesh) Destroy(splashMesh);
     }
 
     void CheckAwareness(float now)
@@ -190,9 +225,11 @@ public sealed class StealthPatrol : MonoBehaviour
     void EmitFootstep(float now)
     {
         lastStepTime = now;
+        alternateStep = !alternateStep;
+        pendingSplash = splashMesh && player &&
+            (player.transform.position - transform.position).sqrMagnitude <= HearingRange * HearingRange;
         if (footstepSource == null || footstep == null) return;
 
-        alternateStep = !alternateStep;
         footstepSource.pitch = alternateStep ? 0.94f : 1.06f;
         footstepSource.PlayOneShot(footstep);
     }
@@ -226,44 +263,101 @@ public sealed class StealthPatrol : MonoBehaviour
         nextVoiceTime = now + 13f + firstVoiceDelay;
     }
 
-    void CreateAura()
+    // One floor patch and a small spray in a single draw. Local Z encodes the
+    // droplet index. The shader animates these vertices inside the fixed bounds.
+    static Mesh CreateSplashMesh()
     {
-        var overlay = new GameObject("Silueta de escucha") { layer = body.gameObject.layer };
-        overlay.transform.SetParent(body.transform, false);
-        aura = overlay.AddComponent<SkinnedMeshRenderer>();
-        aura.sharedMesh = body.sharedMesh;
-        aura.bones = body.bones;
-        aura.rootBone = body.rootBone;
-        aura.localBounds = body.localBounds;
-        aura.shadowCastingMode = ShadowCastingMode.Off;
-        aura.receiveShadows = false;
-        var materials = new Material[body.sharedMesh.subMeshCount];
-        for (int i = 0; i < materials.Length; i++)
-            materials[i] = listeningMaterial;
-        aura.sharedMaterials = materials;
-        aura.enabled = false;
-        auraProperties = new MaterialPropertyBlock();
+        const int quads = 1 + 16;
+        var vertices = new Vector3[quads * 4];
+        var triangles = new int[quads * 6];
+        for (int i = 0; i < quads; i++)
+        {
+            int v = i * 4, t = i * 6;
+            vertices[v] = new Vector3(-0.5f, -0.5f, i);
+            vertices[v + 1] = new Vector3(-0.5f, 0.5f, i);
+            vertices[v + 2] = new Vector3(0.5f, 0.5f, i);
+            vertices[v + 3] = new Vector3(0.5f, -0.5f, i);
+            triangles[t] = triangles[t + 3] = v;
+            triangles[t + 1] = v + 1;
+            triangles[t + 2] = triangles[t + 4] = v + 2;
+            triangles[t + 5] = v + 3;
+        }
+        var mesh = new Mesh { name = "Patrol ink splash", vertices = vertices, triangles = triangles };
+        mesh.bounds = new Bounds(Vector3.zero, new Vector3(1.1f, 1.1f, 0.4f));
+        mesh.UploadMeshData(true);
+        return mesh;
     }
 
-    void UpdateAura(float now)
+    void StampFootstep(float now, float side)
     {
-        if (aura == null) return;
+        // Anchor to the lower shoe, retaining the alternating fallback for other rigs.
+        float scale = transform.lossyScale.y;
+        Vector3 contact = transform.position + transform.right * (side * 0.105f * scale);
+        if (leftToe && rightToe && animator && animator.isActiveAndEnabled)
+        {
+            Vector3 left = Vector3.Lerp(leftToe.parent.position, leftToe.position, 0.62f);
+            Vector3 right = Vector3.Lerp(rightToe.parent.position, rightToe.position, 0.62f);
+            float difference = right.y - left.y;
+            if (Mathf.Abs(difference) > 0.015f * scale)
+                side = difference < 0f ? 1f : -1f;
+            contact = side > 0f ? right : left;
+        }
+        Vector3 origin = contact;
+        origin.y = transform.position.y + 0.48f;
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, obstructions, 1.12f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float closest = float.PositiveInfinity;
+        RaycastHit floor = default;
+        for (int i = 0; i < count; i++)
+        {
+            var hit = obstructions[i];
+            if (hit.distance >= closest || hit.normal.y < 0.6f ||
+                hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(player.transform)) continue;
+            closest = hit.distance;
+            floor = hit;
+        }
+        if (float.IsPositiveInfinity(closest)) return;
 
+        var rotation = Quaternion.LookRotation(-floor.normal, Vector3.ProjectOnPlane(transform.forward, floor.normal));
+        prints[nextPrint] = new Footprint
+        {
+            pose = Matrix4x4.TRS(floor.point + floor.normal * 0.006f, rotation, Vector3.one * (1.08f * scale)),
+            time = now,
+            side = side
+        };
+        nextPrint = (nextPrint + 1) % prints.Length;
+    }
+
+    void UpdateListening(bool focused, float now)
+    {
+        HasListeningEcho = false;
+        if (!focused || Time.deltaTime <= 0f) return;
+        float distance = Vector3.Distance(player.transform.position, transform.position);
+        float range = muffled ? HearingRange * 0.8f : HearingRange;
+        float level = 1f - Mathf.InverseLerp(range * 0.45f, range, distance);
+        if (level <= 0.015f) return;
+
+        // The mission listens for voices as well as steps. Only movement deposits paint.
         float lastSound = Mathf.Max(lastStepTime, voiceEndsAt);
         float pulse = 1f - Mathf.Clamp01((now - lastSound) / EchoDuration);
-        float strength = 0f;
-        if (Time.deltaTime > 0f && player != null && player.IsListening && pulse > 0f)
+        HasListeningEcho = level * pulse > 0.015f;
+        if (!splashMesh || !listeningMaterial) return;
+        var draw = new RenderParams(listeningMaterial)
         {
-            float distance = Vector3.Distance(player.transform.position, transform.position);
-            float range = muffled ? HearingRange * 0.8f : HearingRange;
-            strength = pulse * (1f - Mathf.InverseLerp(range * 0.45f, range, distance));
-        }
-
-        aura.enabled = strength > 0.015f;
-        if (aura.enabled)
+            layer = body ? body.gameObject.layer : gameObject.layer,
+            matProps = paint,
+            shadowCastingMode = ShadowCastingMode.Off,
+            receiveShadows = false
+        };
+        // Improve visual contrast near the audible limit without changing hearing or mission logic.
+        paint.SetFloat(Signal, Mathf.Sqrt(level));
+        foreach (var print in prints)
         {
-            auraProperties.SetFloat(Signal, strength);
-            aura.SetPropertyBlock(auraProperties);
+            float elapsed = now - print.time;
+            if (print.side == 0f || elapsed >= PaintLifetime) continue;
+            float newest = print.time == lastStepTime ? 1f : 0f;
+            paint.SetVector(Stamp, new Vector4(elapsed / PaintLifetime, print.side, print.time, newest));
+            Graphics.RenderMesh(draw, splashMesh, 0, print.pose);
         }
     }
 }

@@ -14,8 +14,8 @@ public enum BackpackItem
 public sealed class GraffitiBackpack : MonoBehaviour
 {
     const string PresentationPath = "Graffiti/Mochila";
-    const float OpenSeconds = 0.38f;
-    const float CloseSeconds = 0.22f;
+    const float OpenSeconds = 0.46f;
+    const float CloseSeconds = 0.26f;
     const float SelectableProgress = 0.60f;
 
     [SerializeField] KeyCode openKey = KeyCode.I;
@@ -83,7 +83,8 @@ public sealed class GraffitiBackpack : MonoBehaviour
             BeginClose(null);
 
         float target = closing ? 0f : 1f;
-        float deltaTime = Time.unscaledDeltaTime;
+        // A slow first render of the pocket camera must not skip the opening animation.
+        float deltaTime = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
         progress = Mathf.MoveTowards(progress, target, deltaTime / (closing ? CloseSeconds : OpenSeconds));
         view.Present(progress, deltaTime);
         if (closing)
@@ -109,7 +110,6 @@ public sealed class GraffitiBackpack : MonoBehaviour
 
         bool overObject = view.TryPick(Input.mousePosition, out var hovered) && IsAvailable(hovered);
         if (!keyboardFocus && overObject) Focus(hovered);
-        view.SetFocus(keyboardFocus || overObject ? focus : (BackpackItem?)null);
         previousMousePosition = Input.mousePosition;
 
         if (Input.GetMouseButtonDown(0))
@@ -161,7 +161,7 @@ public sealed class GraffitiBackpack : MonoBehaviour
         Cursor.lockState = CursorLockMode.Confined;
         Cursor.visible = true;
         previousMousePosition = Input.mousePosition;
-        view.Show(Equipped, openKey, cancelKey);
+        view.Show(initial);
         return true;
     }
 
@@ -178,6 +178,7 @@ public sealed class GraffitiBackpack : MonoBehaviour
     {
         if (focus == item) return;
         focus = item;
+        view.SetFocus(item);
         view.PlayFocus();
     }
 

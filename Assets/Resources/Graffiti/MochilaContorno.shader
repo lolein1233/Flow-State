@@ -65,6 +65,11 @@ Shader "FLOWSTATE/Graffiti/Mochila Contorno"
                     color.rgb = lerp(input.color.rgb, half3(1.0, 0.96, 0.78), shine);
                     color.a = artwork.a * input.color.a;
                 }
+                else
+                {
+                    half paper = dot(artwork.rgb, half3(0.21, 0.72, 0.07));
+                    color.rgb = saturate(lerp(paper.xxx, artwork.rgb, 1.23) * 1.22);
+                }
                 color.rgb *= color.a;
                 return color;
             }

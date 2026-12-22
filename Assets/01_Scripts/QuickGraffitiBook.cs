@@ -19,6 +19,7 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     public bool PreparesArtwork { get; private set; }
     public event System.Action<int> PageChanged;
     int page;
+    PunkMenuMotion motion;
     bool previousCanMove;
     bool exploring;
     CursorLockMode previousLock;
@@ -36,6 +37,7 @@ public sealed class QuickGraffitiBook : MonoBehaviour
 
     void Awake()
     {
+        motion = canvasRoot.GetComponent<PunkMenuMotion>();
         canvasRoot.SetActive(false);
         for (int i = 0; i < artworkButtons.Length; i++)
         {
@@ -81,6 +83,7 @@ public sealed class QuickGraffitiBook : MonoBehaviour
         canvasRoot.SetActive(true);
         page = Mathf.Clamp(initialPage, 0, pages.Length - 1);
         Refresh();
+        if (motion) motion.OpenBook(page);
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
@@ -90,7 +93,8 @@ public sealed class QuickGraffitiBook : MonoBehaviour
         if (!IsOpen) return;
         IsOpen = false;
         PreparesArtwork = false;
-        canvasRoot.SetActive(false);
+        if (motion && motion.Bound && isActiveAndEnabled) motion.PlayClose();
+        else canvasRoot.SetActive(false);
         owner.painter.menuOpen = false;
         owner.player.canMove = previousCanMove;
         owner.NotifyBookClosed();
@@ -108,8 +112,10 @@ public sealed class QuickGraffitiBook : MonoBehaviour
 
     public void ChangePage(int direction)
     {
-        page = (page + direction + pages.Length) % pages.Length;
+        int from = page;
+        page = (page + direction % pages.Length + pages.Length) % pages.Length;
         Refresh();
+        if (IsOpen && motion) motion.Turn(from, page, System.Math.Sign(direction));
     }
 
     public int AppendPage(GameObject spread)

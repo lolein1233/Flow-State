@@ -254,10 +254,10 @@ TextureImporter:
       name: "Agregar un t\xEDtulo (1)_7"
       rect:
         serializedVersion: 2
-        x: 941
-        y: 512
-        width: 228
-        height: 559
+        x: 898
+        y: 502
+        width: 280
+        height: 578
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}

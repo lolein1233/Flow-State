@@ -204,6 +204,7 @@ public sealed class PauseMenuController : MonoBehaviour
         SelectMenuButton(resumeButton);
     }
 
+
     private void BeginPause()
     {
 
@@ -251,7 +252,7 @@ public sealed class PauseMenuController : MonoBehaviour
         SelectMenuButton(null);
         var motion = (IsControlsOpen ? controlsRoot : menuRoot).GetComponent<PunkMenuMotion>();
         if (motion != null) motion.PlayClose();
-        yield return new WaitForSecondsRealtime(0.18f);
+        yield return new WaitForSecondsRealtime(motion && motion.Bound ? BlackbookBinder.CloseSeconds : 0.18f);
         RestoreGameplayState();
         menuRoot.SetActive(false);
         controlsRoot.SetActive(false);

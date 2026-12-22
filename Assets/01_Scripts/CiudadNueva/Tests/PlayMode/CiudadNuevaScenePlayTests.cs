@@ -164,6 +164,11 @@ public sealed class CiudadNuevaScenePlayTests
         var fps = player.GetComponent(Gameplay("FPSController"));
         var tutorial = Get("Misión 1 · Pasaje de práctica").GetComponent(Gameplay("CiudadNuevaIntro"));
         var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        mission.GetType().GetField("recordProgress", Private).SetValue(mission, false);
+        var notice = (Transform)mission.GetType().GetField("notice", Private).GetValue(mission);
+        var poster = notice.GetComponentInChildren<Canvas>();
+        Assert.IsNotNull(poster, "El afiche municipal debe estar en el Ocre desde el tutorial.");
+        Assert.AreEqual(RenderMode.WorldSpace, poster.renderMode);
         var presentation = Get("Tutorial · Presentación cinematográfica")
             .GetComponent(Gameplay("CiudadNuevaTutorialPresentation"));
         var phase = mission.GetType().GetProperty("CurrentStep");
@@ -262,6 +267,8 @@ public sealed class CiudadNuevaScenePlayTests
         yield return WalkTo(body, Get("05 · Ir a la obra").transform.position);
         Vector3 positionBeforeContinuing = player.transform.position;
         Assert.That(continueToSite.Invoke(tutorial, null), Is.True);
+        Assert.IsNull(Get("Primera marca · Recortes"), "La salida no debe abrir un editor de firmas.");
+        Assert.That(Time.timeScale, Is.GreaterThan(0f));
         Assert.That(player.transform.position, Is.EqualTo(positionBeforeContinuing));
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Approach"));
 
@@ -276,8 +283,10 @@ public sealed class CiudadNuevaScenePlayTests
             Assert.That(primer.enabled, Is.True);
             Assert.That(primer.gameObject.layer, Is.EqualTo(wall.gameObject.layer));
         }
-        Assert.That(Physics.Raycast(new Vector3(241f, 68f, -990f), Vector3.forward, out var sign, 3f), Is.True);
-        Assert.That(sign.collider, Is.EqualTo(mission.GetType().GetField("billboard", Private).GetValue(mission)));
+        var roofSign = Get("Cartel_019 (1)");
+        int wallLayer = LayerMask.NameToLayer("Wall");
+        Assert.AreEqual(wallLayer, roofSign.layer);
+        Assert.IsFalse(Physics.Raycast(new Vector3(241,69,-990), Vector3.forward, 9, 1 << wallLayer));
 
         // Exercise the real reach, corner probes and coverage event. The previous
         // west collider ended below the standing player's first-person eye.
@@ -317,6 +326,181 @@ public sealed class CiudadNuevaScenePlayTests
         while (phase.GetValue(mission).ToString() == "Prime" && Time.realtimeSinceStartup < deadline)
             yield return null;
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Climb"));
+
+        // The exterior ladder can no longer bypass the floors. Start at the second
+        // primer, then use the real player capsule for each turn and height change.
+        Assert.IsNull(Get("Escalera amarilla · Superficie escalable"));
+        var teleport = fps.GetType().GetMethod("TeleportTo");
+        teleport.Invoke(fps, new object[]{new Vector3(250, 37.05f, -963), Quaternion.identity});
+        yield return WalkTo(body, new Vector3(216.5f, 35.5f, -963));
+        var interior = (Array)mission.GetType().GetField("interior", Private).GetValue(mission);
+        int scaffoldGrips = 0;
+        bool reachedRoof = false;
+        foreach (object stop in interior)
+        {
+            var target = (Transform)stop.GetType().GetField("target").GetValue(stop);
+            var grip = (BoxCollider)stop.GetType().GetField("grip").GetValue(stop);
+            if (grip || target.position.y > 80)
+            {
+                if (grip)
+                {
+                    scaffoldGrips++;
+                    yield return WalkTo(body, grip.bounds.center - target.forward * 1.19f);
+                }
+                Assert.AreEqual("Climb", phase.GetValue(mission).ToString());
+                var startClimb = fps.GetType().GetMethod("TryStartParkour", Private);
+                var moveClimb = fps.GetType().GetMethod("StepClimbing", Private);
+                Assert.IsTrue((bool)startClimb.Invoke(fps, new object[]{target.forward}), "Agarre del borde");
+                var climbing = fps.GetType().GetMethod("IsClimbing");
+                // The short step between planks goes straight into the mantle animation.
+                if (!grip) Assert.IsTrue((bool)climbing.Invoke(fps, null));
+                for (int frame = 0; frame < 300 && (bool)climbing.Invoke(fps, null); frame++)
+                    moveClimb.Invoke(fps, new object[]{Vector2.up, false, .016f});
+                Assert.IsTrue((bool)fps.GetType().GetMethod("IsParkouring").Invoke(fps, null), "Salida al borde");
+                deadline = Time.realtimeSinceStartup + 3f;
+                while (!body.enabled && Time.realtimeSinceStartup < deadline) yield return null;
+            }
+            else yield return WalkTo(body, target.position);
+            // Wait for the capsule to settle after landing.
+            deadline = Time.realtimeSinceStartup + 2f;
+            do { yield return new WaitForFixedUpdate(); }
+            while (!body.isGrounded && Time.realtimeSinceStartup < deadline);
+            yield return null;
+            Assert.That(body.bounds.min.y, Is.EqualTo(target.position.y).Within(.65f), target.name);
+            if (target.position.y > 75) reachedRoof = true;
+            if (!reachedRoof) Assert.AreEqual("Climb", phase.GetValue(mission).ToString());
+        }
+        Assert.AreEqual(6, scaffoldGrips, "Dos andamios con dos tablones y una salida cada uno");
+        Assert.IsTrue(reachedRoof);
+        Assert.AreEqual("Sign", phase.GetValue(mission).ToString());
+        equipped.SetValue(backpack, Enum.Parse(equipped.PropertyType, "Aerosol"));
+        var board = (Collider)mission.GetType().GetField("billboard", Private).GetValue(mission);
+        Assert.IsTrue(board.transform.IsChildOf(roofSign.transform));
+        Assert.AreEqual(wallLayer, board.gameObject.layer);
+        fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+        for (int i = 0; i < 16; i++)
+        {
+            var origin = body.bounds.center + Vector3.up * 1.1f;
+            var direction = -board.transform.forward + board.transform.right * ((i - 7) * .10f);
+            Assert.IsTrue(Physics.Raycast(origin, direction, out var mark, 3, ~0, QueryTriggerInteraction.Ignore));
+            Assert.AreSame(board, mark.collider);
+            paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[]{mark, .08f});
+        }
+        yield return null;
+        Assert.IsTrue((bool)mission.GetType().GetField("billboardComplete", Private).GetValue(mission));
+        var palette = mission.GetType().GetField("palette", Private).GetValue(mission);
+        Assert.IsNotNull(palette);
+        string Emotion() => palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString();
+        Assert.AreEqual("CreativeFlow", Emotion(), "Flow máximo en el cartel de la azotea");
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+        yield return null;
+        yield return null;
+        Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        var sequence = mission.GetType().GetField("sequence", Private).GetValue(mission);
+        var clock = sequence.GetType().GetField("time", Private);
+        clock.SetValue(sequence, 5.3f);
+        yield return null;
+        yield return null;
+        Assert.IsNotNull(Get("La Calle · Pliegos"));
+        var front = (RenderTexture)sequence.GetType().GetField("front", Private).GetValue(sequence);
+        Assert.IsTrue(front && front.IsCreated(), "La portada debe estar impresa antes de desplegarse.");
+        clock.SetValue(sequence, 16f);
+        yield return null;
+        yield return null;
+        Assert.IsNull(Get("La Calle · Pliegos"));
+        Assert.AreEqual("Leave", phase.GetValue(mission).ToString());
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        var landing = (Transform)mission.GetType().GetField("landing", Private).GetValue(mission);
+        yield return WalkTo(body, landing.position);
+        Assert.That(body.bounds.min.y, Is.EqualTo(landing.position.y).Within(.35f));
+        var descent = (Transform)mission.GetType().GetField("ladder", Private).GetValue(mission);
+        mission.GetType().GetField("recovery", Private).SetValue(mission, descent);
+        mission.GetType().GetMethod("ResetToCheckpoint", Private).Invoke(mission, null);
+        yield return null;
+        var exit = (Transform[])mission.GetType().GetField("returnRoute", Private).GetValue(mission);
+        foreach (var point in exit) yield return WalkTo(body, point.position);
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Explore", phase.GetValue(mission).ToString());
+        var district = (Transform[])mission.GetType().GetField("district", Private).GetValue(mission);
+        foreach (var point in district) yield return WalkTo(body, point.position);
+        yield return null;
+        Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        var mural = (Material)sequence.GetType().GetField("mural", Private).GetValue(sequence);
+        Assert.AreSame(poster, notice.GetComponentInChildren<Canvas>());
+        Assert.AreEqual(0f, mural.GetFloat("_Reveal"), "El anuncio empieza con el emblema.");
+        clock.SetValue(sequence, 3f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(1f, mural.GetFloat("_Reveal"), "La alarma debe mostrar el mural de la obra.");
+        var image = sequence.GetType().GetField("billboardImage", Private).GetValue(sequence);
+        var evidence = sequence.GetType().GetField("negative", Private).GetValue(sequence);
+        Assert.IsNotNull(evidence);
+        Assert.AreSame(evidence, image.GetType().GetProperty("texture").GetValue(image));
+        Assert.AreEqual(0f, mural.GetFloat("_Cross"));
+        clock.SetValue(sequence, 4.4f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(1f, mural.GetFloat("_Cross"), "La orden debe verse sobre la pieza.");
+        Assert.IsTrue(mural.GetTexture("_Order") is RenderTexture stamp && stamp.IsCreated());
+        clock.SetValue(sequence, 5.6f);
+        yield return null;
+        yield return null;
+        Assert.That(mural.GetFloat("_Return"), Is.InRange(.01f,.99f));
+        clock.SetValue(sequence, 7f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(0f, mural.GetFloat("_Reveal"), "El Ocre vuelve a la campaña antes del corte.");
+        clock.SetValue(sequence, 14f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Escape", phase.GetValue(mission).ToString());
+        Assert.AreEqual("Anger", Emotion(), "Ira durante la persecución");
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        Assert.AreSame(poster, notice.GetComponentInChildren<Canvas>());
+        Assert.AreEqual(0f, mural.GetFloat("_Cross"));
+        Assert.AreEqual(0f, mural.GetFloat("_Reveal"));
+
+        var chase = mission.GetType().GetField("chase", Private).GetValue(mission);
+        var escape = (Transform[])chase.GetType().GetField("route").GetValue(chase);
+        mission.GetType().GetField("routeIndex", Private).SetValue(mission, escape.Length - 1);
+        mission.GetType().GetMethod("NextBlock", Private).Invoke(mission, null);
+        Assert.AreEqual("Lookout", phase.GetValue(mission).ToString());
+        var barrio = mission.GetType().GetField("barrio", Private).GetValue(mission);
+        var paper = (Behaviour)barrio.GetType().GetField("diario").GetValue(barrio);
+        Assert.IsFalse(paper && paper.isActiveAndEnabled);
+        var useBlock = mission.GetType().GetMethod("UseBlock", Private);
+        var placeOnGround = fps.GetType().GetMethod("TryTeleportToGround", new[] { typeof(Transform) });
+        foreach (string place in new[] { "stairs", "court" })
+        {
+            var marker = mission.GetType().GetField(place, Private).GetValue(mission);
+            Assert.IsTrue((bool)placeOnGround.Invoke(fps, new[] { marker }));
+            useBlock.Invoke(mission, null);
+            Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+            if (place == "court")
+            {
+                clock.SetValue(sequence, 6f);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(paper && paper.isActiveAndEnabled);
+                Assert.IsNotNull(Get("La Calle · Pliegos"));
+                var second = (RenderTexture)sequence.GetType().GetField("front", Private).GetValue(sequence);
+                Assert.IsTrue(second && second.IsCreated() && second != front);
+            }
+            clock.SetValue(sequence, 16f);
+            yield return null;
+            yield return null;
+            if (place == "stairs")
+            {
+                Assert.AreEqual("Court", phase.GetValue(mission).ToString());
+                Assert.AreEqual(280, sequence.GetType().GetField("painted", Private).GetValue(sequence));
+                useBlock.Invoke(mission, null);
+            }
+        }
+        Assert.AreEqual("FreePractice", phase.GetValue(mission).ToString());
+        Assert.AreEqual("Neutral", Emotion(), "La alerta termina antes de volver a la calle");
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
     }
 
     [UnityTest]

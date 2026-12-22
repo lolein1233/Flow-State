@@ -17,7 +17,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         public Vector3 gripOffset;
         public float gripScale = 0.5f;
         [NonSerialized] public BackpackOutline cutoutOutline;
-        [NonSerialized] public TMP_Text hoverLabel;
+        [NonSerialized] public Vector3 restScale;
         [NonSerialized] public Vector3 restPosition;
         [NonSerialized] public Quaternion restRotation;
         [NonSerialized] public Color restOutlineColor;
@@ -31,38 +31,42 @@ public sealed class BackpackPresentation : MonoBehaviour
     [SerializeField] SkinnedMeshRenderer fabric;
     [SerializeField] Slot[] slots;
     [SerializeField] TMP_FontAsset headlineFont;
-    [SerializeField] TMP_FontAsset bodyFont;
-    [SerializeField] Sprite tornPaper;
+    [SerializeField] Texture2D notebookAtlas;
+    [SerializeField] Texture2D graffitiAtlas;
     [SerializeField] AudioClip clasp;
 
-    static readonly Color Ink = new Color32(27, 20, 25, 255);
-    static readonly Color Pale = new Color32(245, 221, 174, 255);
-    static readonly Color Quiet = new Color32(211, 190, 164, 255);
-    static readonly Color FocusOutline = new Color32(236, 160, 54, 255);
+    static readonly Color Paper = new Color32(255, 247, 223, 255);
+    static readonly Color[] Paint =
+    {
+        new Color32(202, 255, 41, 255), new Color32(255, 127, 50, 255),
+        new Color32(255, 83, 169, 255), new Color32(51, 253, 209, 255)
+    };
+    static readonly string[] Uses =
+    {
+        "Traza, rellena y sombrea a pulso.", "Cubre el muro con pintura blanca.",
+        "Firma y perfila con tinta.", "Elige un graffiti de tu colección."
+    };
     static readonly Vector2 LayoutSize = new Vector2(1920f, 1080f);
     static readonly int OutlineSeconds = Shader.PropertyToID("_BackpackOutlineSeconds");
 
     CanvasGroup screen;
     RawImage composition;
     RectTransform layout;
-    TMP_Text equippedLabel;
-    TMP_Text controls;
+    TMP_Text toolName, toolShadow, description;
+    RectTransform heading, selection;
+    Material backdrop, denim, flickInk;
+    RectTransform flicks;
+    Vector2 lean;
+    float motion, changeAge;
     RenderTexture renderTarget;
     AudioSource sound;
     Vector3 bagRest;
     Quaternion bagRestRotation;
-    float openingProgress = -1f;
     float outlineElapsed;
     float fabricCycle;
     int foldedLip = -1;
     int foldedHandle = -1;
     BackpackItem? shownFocus;
-    static readonly Vector2[] LabelPositions =
-    {
-        new Vector2(-139f, 253f), new Vector2(370f, 223f),
-        new Vector2(392f, -236f), new Vector2(-116f, -246f)
-    };
-    static readonly float[] LabelTilts = { 41f, -14f, -8f, 22f };
 
     void Awake()
     {
@@ -73,13 +77,24 @@ public sealed class BackpackPresentation : MonoBehaviour
         {
             foldedLip = fabric.sharedMesh.GetBlendShapeIndex("Boca recogida");
             foldedHandle = fabric.sharedMesh.GetBlendShapeIndex("Asa plegada");
+            DressBag();
         }
+        stageCamera.orthographicSize = 1.87f;
         foreach (var slot in slots)
         {
             slot.model.SetActive(false);
             if (slot.cutout == null) continue;
             slot.restPosition = slot.cutout.rectTransform.anchoredPosition3D;
             slot.restRotation = slot.cutout.rectTransform.localRotation;
+            slot.restScale = slot.cutout.rectTransform.localScale;
+            if (slot.item == BackpackItem.Rodillo) slot.restScale *= 0.90f;
+            if (slot.item == BackpackItem.Libreta)
+            {
+                // Keep the cropped base behind the curved front pocket, even on the rebound.
+                slot.restPosition += new Vector3(.099f, -.08f, 0f);
+                slot.restRotation *= Quaternion.Euler(-9.75f, 0f, 0f);
+                slot.restScale.y *= 1.185f;
+            }
             slot.cutoutOutline = slot.cutout.GetComponent<BackpackOutline>();
             if (slot.cutoutOutline == null) continue;
             slot.restOutlineColor = slot.cutoutOutline.effectColor;
@@ -93,11 +108,24 @@ public sealed class BackpackPresentation : MonoBehaviour
         Hide();
     }
 
-    public void Show(BackpackItem equipped, KeyCode open, KeyCode cancel)
+    void DressBag()
+    {
+        var shader = Resources.Load<Shader>("Graffiti/MochilaLona");
+        if (!shader || !fabric.sharedMaterial) return;
+        denim = new Material(shader) { mainTexture = fabric.sharedMaterial.mainTexture };
+        // Project the print once in the bag's rest pose so it moves with the cloth.
+        denim.SetMatrix("_Print", stageCamera.projectionMatrix * stageCamera.worldToCameraMatrix *
+            fabric.transform.localToWorldMatrix);
+        if (notebookAtlas) denim.SetTexture("_Stickers", notebookAtlas);
+        if (graffitiAtlas) denim.SetTexture("_Pieces", graffitiAtlas);
+        fabric.sharedMaterial = denim;
+    }
+
+    public void Show(BackpackItem initial)
     {
         if (renderTarget == null)
         {
-            renderTarget = new RenderTexture(1440, 810, 24, RenderTextureFormat.ARGB32)
+            renderTarget = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32)
             {
                 name = "Mochila · vista 3D",
                 antiAliasing = 2
@@ -106,9 +134,10 @@ public sealed class BackpackPresentation : MonoBehaviour
             composition.texture = renderTarget;
         }
 
-        equippedLabel.text = "EQUIPADO  /  " + slots[(int)equipped].label;
-        controls.text = "[" + Key(cancel) + " / " + Key(open) + "] CERRAR";
+        motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
+        lean = Vector2.zero;
         shownFocus = null;
+        SetFocus(initial);
         outlineElapsed = 0f;
         fabricCycle = 0f;
         screen.gameObject.SetActive(true);
@@ -131,24 +160,69 @@ public sealed class BackpackPresentation : MonoBehaviour
         screen.gameObject.SetActive(false);
     }
 
-    public void SetFocus(BackpackItem? focus) => shownFocus = focus;
+    public void SetFocus(BackpackItem? focus)
+    {
+        if (shownFocus == focus) return;
+        shownFocus = focus;
+        if (flicks) flicks.gameObject.SetActive(focus.HasValue);
+        if (!focus.HasValue) return;
+
+        int index = (int)focus.Value;
+        changeAge = 0f;
+        toolName.text = toolShadow.text = slots[index].label;
+        toolShadow.color = Paint[index];
+        description.text = Uses[index];
+        if (backdrop) backdrop.SetColor("_Paint", Paint[index]);
+        if (flickInk) flickInk.SetColor("_Paint", Paint[index]);
+        if (denim) denim.SetColor("_Paint", Paint[index]);
+    }
 
     public void Present(float value, float deltaTime)
     {
-        outlineElapsed = Mathf.Repeat(outlineElapsed + deltaTime, 1.25f);
+        outlineElapsed = Mathf.Repeat(outlineElapsed + deltaTime * motion, 1.25f);
         Shader.SetGlobalFloat(OutlineSeconds, outlineElapsed);
-        if (value != openingProgress) AnimateOpening(value);
+        changeAge = Mathf.Min(1f, changeAge + deltaTime);
+        AnimateOpening(value, deltaTime);
         AnimateFabric(value, deltaTime);
-        foreach (var slot in slots)
+        for (int i = 0; i < slots.Length; i++)
         {
+            Slot slot = slots[i];
             if (slot.cutout == null) continue;
             bool selected = slot.item == shownFocus;
             float next = Mathf.MoveTowards(slot.focusProgress, selected ? 1f : 0f,
-                deltaTime / (selected ? 0.17f : 0.10f));
-            if (next == slot.focusProgress) continue;
-            slot.focusProgress = next;
-            DrawFocus(slot);
+                deltaTime / (selected ? 0.23f : 0.14f));
+            if (next != slot.focusProgress)
+            {
+                slot.focusProgress = next;
+                DrawFocus(slot);
+            }
+            Lift(slot, i, value);
+            if (selected && flicks) AnimateFlicks(slot, value);
         }
+    }
+
+    // Follow the tip on the actual pocket plane, including the bag's tilt and recoil.
+    void AnimateFlicks(Slot slot, float value)
+    {
+        Vector2 point;
+        float angle;
+        switch (slot.item)
+        {
+            case BackpackItem.Rodillo: point = new Vector2(.90f, .67f); angle = 18f; break;
+            case BackpackItem.Plumon: point = new Vector2(.81f, .91f); angle = 54f; break;
+            case BackpackItem.Libreta: point = new Vector2(.14f, .90f); angle = 137f; break;
+            default: point = new Vector2(.44f, .92f); angle = 129f; break;
+        }
+        var cutout = slot.cutout.rectTransform;
+        var tip = cutout.TransformPoint(UnityEngine.Rect.NormalizedToPoint(cutout.rect, point));
+        Vector2 uv = stageCamera.WorldToViewportPoint(tip);
+        flicks.anchoredPosition = composition.rectTransform.anchoredPosition +
+            UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, uv);
+        float phase = Mathf.InverseLerp(0.52f, 1f, value);
+        float pulse = Mathf.Sin(Mathf.Clamp01(changeAge * 3.4f) * Mathf.PI);
+        float pop = pulse * motion * phase;
+        flicks.localScale = Vector3.one * (phase * .80f + pop * .35f);
+        flicks.localRotation = Quaternion.Euler(0f, 0f, angle - 11f * pop);
     }
 
     void AnimateFabric(float value, float deltaTime)
@@ -157,7 +231,7 @@ public sealed class BackpackPresentation : MonoBehaviour
 
         fabricCycle = Mathf.Repeat(fabricCycle + deltaTime / 2.6f, 1f);
         float cycleAngle = fabricCycle * 2f * Mathf.PI;
-        float idle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.84f, 1f, value));
+        float idle = motion * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.84f, 1f, value));
         float lipOpen = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.12f, 0.88f, value));
         float handleUp = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.24f, 0.98f, value));
         float lipSway = 3.5f * (1f - Mathf.Cos(cycleAngle));
@@ -167,49 +241,68 @@ public sealed class BackpackPresentation : MonoBehaviour
         if (foldedHandle >= 0) fabric.SetBlendShapeWeight(foldedHandle, 100f * (1f - handleUp) + idle * handleSway);
     }
 
-    void AnimateOpening(float value)
+    void AnimateOpening(float value, float deltaTime)
     {
-        openingProgress = value;
-        screen.alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.76f, value));
+        screen.alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.74f, value));
         float remaining = 1f - value;
         float travel = remaining * remaining * remaining;
         float rebound = Mathf.Sin(value * Mathf.PI) * value * remaining * 4f;
-        bag.localPosition = bagRest + new Vector3(0.27f * travel - 0.035f * rebound,
-            -1.25f * travel + 0.115f * rebound, 0.32f * travel);
-        float tilt = travel - 0.16f * rebound;
-        bag.localRotation = bagRestRotation * Quaternion.Euler(-14f * tilt, 11f * tilt, 13f * tilt);
+        float kick = motion * Mathf.Pow(1f - Mathf.Clamp01(changeAge * 3.6f), 2f);
+        Vector3 mouse = Input.mousePosition;
+        var aim = new Vector2(mouse.x / Screen.width - 0.5f, mouse.y / Screen.height - 0.5f);
+        lean = Vector2.Lerp(lean, Vector2.ClampMagnitude(aim, 0.55f) * motion,
+            1f - Mathf.Exp(-7f * deltaTime));
+        float sway = motion * Mathf.Sin(fabricCycle * 2f * Mathf.PI);
+        bag.localPosition = bagRest + new Vector3(0.26f * travel - 0.04f * rebound,
+            -1.52f * travel + motion * 0.125f * rebound + 0.016f * sway, 0.32f * travel);
+        float tilt = motion * (travel - 0.19f * rebound);
+        bag.localRotation = bagRestRotation * Quaternion.Euler(-14f * tilt + 4f * lean.y,
+            13f * tilt - 8f * lean.x, 15f * tilt + 0.6f * sway + 0.95f * kick);
 
-        for (int i = 0; i < slots.Length; i++)
+        float settle = motion * Mathf.Pow(1f - Mathf.InverseLerp(0.16f, 0.92f, value), 3f);
+        heading.anchoredPosition = new Vector2(-580f - 160f * travel, 329f + 18f * rebound);
+        selection.anchoredPosition = new Vector2(-548f - 210f * settle - 44f * kick, -44f - 10f * kick);
+        selection.localRotation = Quaternion.Euler(0f, 0f, 4f - 5f * kick);
+        toolShadow.rectTransform.anchoredPosition = toolName.rectTransform.anchoredPosition +
+            new Vector2(6f + 22f * kick, -6f - 6f * kick);
+        if (backdrop)
         {
-            var slot = slots[i];
-            if (slot.cutout == null) continue;
-            float arrival = Mathf.InverseLerp(0.12f + 0.035f * i, 0.82f + 0.045f * i, value);
-            float lag = 1f - Mathf.SmoothStep(0f, 1f, arrival);
-            float bounce = Mathf.Sin(arrival * Mathf.PI) * arrival * (1f - arrival) * 4f;
-            var rect = slot.cutout.rectTransform;
-            rect.anchoredPosition3D = slot.restPosition + new Vector3(0f, -0.22f * lag + 0.045f * bounce, 0.04f * lag);
-            float direction = i % 2 == 0 ? 1f : -1f;
-            rect.localRotation = slot.restRotation * Quaternion.Euler(0f, 0f, direction * (7f * lag - 2f * bounce));
+            backdrop.SetFloat("_Open", value);
+            backdrop.SetFloat("_Kick", kick);
+            backdrop.SetVector("_Scale", new Vector4(Mathf.Max(1f, Screen.width * 9f / (16f * Screen.height)),
+                Mathf.Max(1f, Screen.height * 16f / (9f * Screen.width)), lean.x, lean.y));
         }
+    }
+
+    void Lift(Slot slot, int index, float value)
+    {
+        float arrival = Mathf.InverseLerp(0.10f + 0.04f * index, 0.76f + 0.06f * index, value);
+        float lag = 1f - Mathf.SmoothStep(0f, 1f, arrival);
+        float bounce = Mathf.Sin(arrival * Mathf.PI);
+        float t = slot.focusProgress;
+        float lift = (1f - Mathf.Pow(1f - t, 3f) + 0.19f * motion * Mathf.Sin(t * Mathf.PI)) * arrival;
+        float reach = slot.item == BackpackItem.Rodillo ? .045f :
+            slot.item == BackpackItem.Libreta ? .087f : .15f;
+        float tuck = slot.item == BackpackItem.Plumon || slot.item == BackpackItem.Libreta ? .075f : .34f;
+        float side = slot.item == BackpackItem.Plumon ? 1f : -1f;
+        float sign = index % 2 == 0 ? 1f : -1f;
+        var rect = slot.cutout.rectTransform;
+        rect.anchoredPosition3D = slot.restPosition + new Vector3(side * lift * 0.037f,
+            -tuck * lag + motion * 0.05f * bounce + lift * reach, 0.04f * lag);
+        rect.localRotation = slot.restRotation * Quaternion.Euler(0f, 0f,
+            motion * (sign * (10f * lag - 3f * bounce) - 4f * side * lift));
+        rect.localScale = slot.restScale * (1f + lift * (slot.item == BackpackItem.Rodillo ? 0.05f : 0.14f));
     }
 
     static void DrawFocus(Slot slot)
     {
         float progress = slot.focusProgress;
         float reveal = 1f - Mathf.Pow(1f - progress, 3f);
-        if (slot.cutoutOutline != null)
-        {
-            slot.cutoutOutline.effectColor = Color.Lerp(slot.restOutlineColor, FocusOutline, reveal);
-            float accent = Mathf.Sin(progress * Mathf.PI) * progress * (1f - progress) * 2f;
-            slot.cutoutOutline.effectDistance = slot.restOutlineDistance * (1f + 1.45f * reveal + accent);
-            slot.cutoutOutline.SetSweep(reveal, (int)slot.item * 0.23f);
-        }
-
-        var label = slot.hoverLabel.rectTransform;
-        label.anchoredPosition = LabelPositions[(int)slot.item] + new Vector2(0f, -14f * (1f - reveal));
-        label.localScale = Vector3.one * Mathf.Lerp(0.79f, 1f, reveal);
-        label.localRotation = Quaternion.Euler(0f, 0f, LabelTilts[(int)slot.item] - 7f * (1f - reveal));
-        slot.hoverLabel.alpha = reveal;
+        if (!slot.cutoutOutline) return;
+        slot.cutoutOutline.effectColor = Color.Lerp(slot.restOutlineColor, Paint[(int)slot.item], reveal);
+        float accent = Mathf.Sin(progress * Mathf.PI) * progress * (1f - progress) * 2f;
+        slot.cutoutOutline.effectDistance = slot.restOutlineDistance * (1f + 2.2f * reveal + accent);
+        slot.cutoutOutline.SetSweep(reveal, (int)slot.item * 0.23f);
     }
 
     public bool TryPick(Vector2 mouse, out BackpackItem item)
@@ -287,7 +380,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         return prop;
     }
 
-    public void PlayFocus() => Play(1.22f, 0.22f);
+    public void PlayFocus() => Play(1.08f + 0.065f * (int)shownFocus.GetValueOrDefault(), 0.22f);
     public void PlayClose() => Play(0.94f, 0.28f);
 
     void Play(float pitch, float volume)
@@ -296,8 +389,6 @@ public sealed class BackpackPresentation : MonoBehaviour
         sound.pitch = pitch;
         sound.PlayOneShot(clasp, volume);
     }
-
-    static string Key(KeyCode key) => key == KeyCode.Escape ? "ESC" : key.ToString().ToUpperInvariant();
 
     void BuildScreen()
     {
@@ -319,45 +410,55 @@ public sealed class BackpackPresentation : MonoBehaviour
         shadeRect.anchorMin = Vector2.zero;
         shadeRect.anchorMax = Vector2.one;
         shadeRect.offsetMin = shadeRect.offsetMax = Vector2.zero;
-        shade.GetComponent<Image>().color = new Color32(24, 16, 25, 213);
-        layout = Rect("Encuadre", root.transform, Vector2.zero, LayoutSize);
-        var targetRect = Rect("Vista de la mochila", layout, new Vector2(16f, 8f), LayoutSize * 1.02f);
-        composition = targetRect.gameObject.AddComponent<RawImage>();
-        composition.raycastTarget = false;
-
-        var titlePaper = Ticket("Papel del título", layout, new Vector2(-621f, 369f), new Vector2(513f, 141f), Pale, 5f);
-        Text("Título", titlePaper, headlineFont, "MOCHILA", new Vector2(17f, 0f), new Vector2(421f, 123f), 112f, Ink);
-        var equipPaper = Ticket("Cinta de equipado", layout, new Vector2(-407f, 300f),
-            new Vector2(345f, 45f), new Color32(31, 21, 29, 237), 4f);
-        equippedLabel = Text("En mano", equipPaper, bodyFont, "", Vector2.zero, new Vector2(297f, 42f), 24f, Quiet);
-
-        foreach (var slot in slots)
+        var shadeImage = shade.GetComponent<Image>();
+        shadeImage.color = new Color32(13, 11, 26, 235);
+        var spray = Resources.Load<Shader>("Graffiti/MochilaTinta");
+        if (spray)
         {
-            if (slot.cutout == null) continue;
-            string caption = slot.item == BackpackItem.Aerosol ? "LATA" : slot.label;
-            slot.hoverLabel = Text("Rótulo · " + slot.label, layout, headlineFont, caption,
-                LabelPositions[(int)slot.item], new Vector2(221f, 61f), 48f, Color.white);
-            slot.hoverLabel.alignment = TextAlignmentOptions.Center;
-            slot.hoverLabel.alpha = 0f;
+            backdrop = new Material(spray);
+            shadeImage.material = backdrop;
+            shadeImage.color = Color.white;
         }
 
-        var footer = Ticket("Cinta de cierre", root.transform, Vector2.zero, new Vector2(237f, 46f), Ink, 0f);
-        footer.anchorMin = footer.anchorMax = Vector2.right;
-        footer.pivot = Vector2.right;
-        footer.anchoredPosition = new Vector2(-25f, 26f);
-        controls = Text("Cerrar", footer, bodyFont, "", Vector2.zero, new Vector2(212f, 42f), 23f, Pale);
-        controls.alignment = TextAlignmentOptions.MidlineRight;
+        layout = Rect("Encuadre", root.transform, Vector2.zero, LayoutSize);
+        var targetRect = Rect("Vista de la mochila", layout, new Vector2(240f, 0f), LayoutSize);
+        composition = targetRect.gameObject.AddComponent<RawImage>();
+        composition.raycastTarget = false;
+        if (spray)
+        {
+            flickInk = new Material(spray);
+            flickInk.EnableKeyword("FLICKS");
+            flicks = Rect("Trazos del plumón", layout, Vector2.zero, new Vector2(250, 250));
+            RawImage brush = flicks.gameObject.AddComponent<RawImage>();
+            brush.raycastTarget = false;
+            brush.material = flickInk;
+        }
+
+        heading = Rect("Portada", layout, Vector2.zero, new Vector2(560f, 220f));
+        heading.localRotation = Quaternion.Euler(0f, 0f, 7f);
+        Text("Sombra", heading, headlineFont, "MOCHILA", new Vector2(6f, 10f),
+            new Vector2(544f, 140f), 136f, new Color32(55, 68, 255, 255));
+        Text("Título", heading, headlineFont, "MOCHILA", new Vector2(0f, 18f),
+            new Vector2(544f, 140f), 136f, Paper);
+
+        selection = Rect("Herramienta", layout, Vector2.zero, new Vector2(650f, 290f));
+        toolShadow = ToolTitle("Registro");
+        toolName = ToolTitle("Herramienta");
+        description = Text("Uso", selection, headlineFont, "", new Vector2(0f, -87f),
+            new Vector2(642f, 80f), 48f, Paper);
+        description.enableAutoSizing = true;
+        description.fontSizeMin = 32f;
+        description.fontSizeMax = 48f;
     }
 
-    RectTransform Ticket(string name, Transform parent, Vector2 position, Vector2 size, Color color, float tilt)
+    TMP_Text ToolTitle(string id)
     {
-        RectTransform rect = Rect(name, parent, position, size);
-        rect.localRotation = Quaternion.Euler(0f, 0f, tilt);
-        var image = rect.gameObject.AddComponent<Image>();
-        image.sprite = tornPaper;
-        image.color = color;
-        image.raycastTarget = false;
-        return rect;
+        var text = Text(id, selection, headlineFont, "", new Vector2(-6f, 47f),
+            new Vector2(646f, 186f), 176f, Paper);
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 90f;
+        text.fontSizeMax = 176f;
+        return text;
     }
 
     static RectTransform Rect(string name, Transform parent, Vector2 position, Vector2 size)
@@ -385,6 +486,9 @@ public sealed class BackpackPresentation : MonoBehaviour
 
     void OnDestroy()
     {
+        if (denim) Destroy(denim);
+        if (backdrop) Destroy(backdrop);
+        if (flickInk) Destroy(flickInk);
         if (renderTarget == null) return;
         renderTarget.Release();
         Destroy(renderTarget);

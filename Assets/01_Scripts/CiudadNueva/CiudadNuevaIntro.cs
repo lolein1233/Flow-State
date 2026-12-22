@@ -171,7 +171,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
 
         if (obra != null && needsPractice && !Player.IsGraffitiMode() && !cinematic)
         {
-            routeCue.ShowWaypoint(view, practiceSign.transform);
+            routeCue.ShowWaypoint(view, body, practiceSign.transform);
             return;
         }
 
@@ -180,7 +180,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             if (AtExit)
                 routeCue.Hide();
             else
-                routeCue.ShowWaypoint(view, exitSign.transform);
+                routeCue.ShowWaypoint(view, body, exitSign.transform);
             return;
         }
 
@@ -201,7 +201,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             routeIndex++;
         }
 
-        routeCue.ShowWaypoint(view, aerosolRoute[routeIndex]);
+        routeCue.ShowWaypoint(view, body, aerosolRoute[routeIndex]);
     }
 
     public bool TryCollect()

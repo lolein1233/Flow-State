@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CiudadClara_Ocre
+  m_Shader: {fileID: 4800000, guid: dbb74f939fa221f40ad08c11caefe23a, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _AdA:
+        m_Texture: {fileID: 2800000, guid: 3629b30ed90843d4994ab58263efc698, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AdB:
+        m_Texture: {fileID: 2800000, guid: 23d5c33201a0bca43bc7e9149b455138, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Campaign:
+        m_Texture: {fileID: 2800000, guid: 343d6e712cc883240bca334229620ccf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Slogan:
+        m_Texture: {fileID: 2800000, guid: da80e69362d3f174a8908ffb78fb915e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Title:
+        m_Texture: {fileID: 2800000, guid: 1c162b602de17244d9fdf7240fe20766, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Watch:
+        m_Texture: {fileID: 2800000, guid: 53b40cc80631e1a42bdc770f7989b1b8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Cross: 0
+    - _From: 0
+    - _Reveal: 0
+    - _To: 1
+    m_Colors:
+    - _Grid: {r: 18, g: 5, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

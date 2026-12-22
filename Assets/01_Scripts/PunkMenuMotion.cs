@@ -1,8 +1,36 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 /// <summary>Rebote, respiración y parallax de papel con el mismo ritmo del menú principal.</summary>
-public sealed class PunkMenuMotion : MonoBehaviour
+public sealed class PunkMenuMotion : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
 {
+    BlackbookBinder binder;
+    QuickGraffitiBook book;
+    Material stock;
+    public bool Bound => binder != null;
+    public void Turn(int from, int to, int direction) => binder?.Turn(from, to, direction);
+
+    public void OnBeginDrag(PointerEventData data)
+    {
+        if (book && book.IsOpen) data.eligibleForClick = false;
+    }
+    public void OnDrag(PointerEventData data)
+    {
+        if (book && book.IsOpen && !closing) binder?.Drag(data.position - data.pressPosition);
+    }
+    public void OnEndDrag(PointerEventData data)
+    {
+        if (!book || !book.IsOpen || closing) return;
+        binder?.Release(data.position - data.pressPosition);
+    }
+
+    public void OpenBook(int page)
+    {
+        closing = false;
+        if (binder == null) return;
+        group.blocksRaycasts = true;
+        binder.Open(page);
+    }
     [SerializeField] RectTransform panel, shadow, title;
     [SerializeField] CanvasGroup group;
     [SerializeField] UnityEngine.UI.Image backdropImage;
@@ -43,6 +71,22 @@ public sealed class PunkMenuMotion : MonoBehaviour
     {
         if (!Application.isPlaying) return;
         if (!configured) CachePose();
+        if (configured && binder == null && title)
+        {
+            book = GetComponentInParent<QuickGraffitiBook>(true);
+            if (book || panel.Find("BlackbookCollage - Recortes editables"))
+            {
+                var shader = Resources.Load<Shader>("UI/BlackbookStock");
+                if (shader)
+                {
+                    stock = new Material(shader) { name = "Blackbook · Papelería" };
+                    shadow.gameObject.SetActive(false);
+                    if (backdropImage) backdropImage.enabled = false;
+                    binder = new BlackbookBinder(panel, book, stock);
+                }
+            }
+        }
+        if (!book) OpenBook(0);
         openedAt = Time.unscaledTime;
         closing = false;
         motionScale = PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < 0.8f ? 0.6f : 1f;
@@ -58,11 +102,18 @@ public sealed class PunkMenuMotion : MonoBehaviour
         closing = true;
         closeAt = Time.unscaledTime;
         group.interactable = false;
+        binder?.Close();
+        if (book) group.blocksRaycasts = false;
     }
 
     void Update()
     {
         if (!configured) return;
+        if (binder != null)
+        {
+            if (binder.Tick(Time.unscaledDeltaTime, group) && book) gameObject.SetActive(false);
+            return;
+        }
         if (backdrop == null && backdropImage != null)
         {
             backdrop = new Material(backdropImage.material) { name = "Pause Holographic Foil (Runtime)" };
@@ -100,6 +151,7 @@ public sealed class PunkMenuMotion : MonoBehaviour
 
     void OnDestroy()
     {
+        if (stock) Destroy(stock);
         if (backdrop != null) Destroy(backdrop);
     }
 }

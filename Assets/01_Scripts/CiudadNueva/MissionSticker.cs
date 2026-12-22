@@ -12,7 +12,7 @@ internal sealed class MissionSticker
     static readonly Rect TornPaper = new(966f/1774, 49f/887, 798f/1774, 251f/887);
     static readonly Rect FlowTag = new(9f/1774, 11f/887, 952f/1774, 336f/887);
 
-    readonly RectTransform paper, can, tab, tag, pointer;
+    readonly RectTransform paper, can, tab, tag;
     readonly RectTransform shadow, tabShadow, tagShadow;
     readonly Transform view;
     readonly TMP_Text title, task, action;
@@ -59,6 +59,8 @@ internal sealed class MissionSticker
         tag = RaisedCutout("Canto de firma", paper, book, FlowTag, 188,81,Ink);
         RaisedCutout("Reverso de firma", tag, book, FlowTag, 187,80,Pink).anchoredPosition = new Vector2(98,-36);
         RaisedCutout("Firma FLOWSTATE", tag, book, FlowTag, 186,80,Color.white).anchoredPosition = new Vector2(103,-30);
+        tag.gameObject.SetActive(false);
+        tagShadow.gameObject.SetActive(false);
 
         // Keep the original ink, flag and transparent eyes. The coloured paper
         // under the line work and its floating shadow move on different planes.
@@ -73,13 +75,6 @@ internal sealed class MissionSticker
         front.preserveAspect = true;
         front.raycastTarget = false;
         front.gameObject.AddComponent<MissionStickerDepth>().can = true;
-        var arrow = new GameObject("Dirección de la obra", typeof(RectTransform), typeof(CanvasRenderer),
-            typeof(CiudadNuevaWaypointGraphic)).GetComponent<CiudadNuevaWaypointGraphic>();
-        arrow.color = Mint;
-        arrow.raycastTarget = false;
-        pointer = arrow.rectTransform;
-        pointer.SetParent(paper.parent, false);
-        HidePointer();
     }
 
     static RectTransform RaisedCutout(string name, Transform parent, Texture2D atlas, Rect crop,
@@ -104,28 +99,6 @@ internal sealed class MissionSticker
         return t;
     }
 
-    public void HidePointer() => pointer.gameObject.SetActive(false);
-
-    public bool PointOffscreen(Camera view, Vector3 target)
-    {
-        Vector3 p = view.WorldToViewportPoint(target);
-        if (p.z > 0 && p.x > .03f && p.x < .97f && p.y > .04f && p.y < .96f)
-        {
-            HidePointer();
-            return false;
-        }
-        // Projecting points behind the camera mirrors horizontal direction.
-        float x = (p.x - .5f) * (p.z < 0 ? -1 : 1);
-        if (p.z < 0 && Mathf.Abs(x) < .01f) x = 1f;
-        var direction = new Vector2(x, p.z < 0 ? 0 : p.y-.5f);
-        direction /= Mathf.Max(.001f, Mathf.Max(Mathf.Abs(direction.x),Mathf.Abs(direction.y)));
-        Vector2 anchor = new Vector2(.5f+.462f*direction.x, .5f+.42f*direction.y);
-        if (anchor.x < .36f && anchor.y > .70f) anchor.y = .70f;
-        pointer.anchorMin = pointer.anchorMax = anchor;
-        pointer.localRotation = Quaternion.Euler(0,0,Vector2.SignedAngle(Vector2.down,direction));
-        pointer.gameObject.SetActive(true);
-        return true;
-    }
 
     static RawImage Cutout(string name, Transform parent, Texture2D atlas, Rect crop,
         float x, float y, float w, float h, Color tint, float tilt = 0)

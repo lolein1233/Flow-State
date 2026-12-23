@@ -38,7 +38,7 @@ internal sealed class ObraAscent
         this.player=player;
         body=player.GetComponent<CharacterController>();
         root=new GameObject("Obra · Subidas del patio").transform;
-        root.SetParent(parent,true);
+        root.SetParent(parent,false);
         finishes=new[] { Finish(32,56,76), Finish(34,186,169), Finish(148,99,62), Finish(253,167,34) };
         meshes=new Mesh[finishes.Length];
         batches=new List<CombineInstance>[finishes.Length];
@@ -51,7 +51,7 @@ internal sealed class ObraAscent
         loose.localScale=new Vector3(2.1f,.12f,.37f);
         loose.GetComponent<MeshRenderer>().sharedMaterial=finishes[Timber];
         loose.GetComponent<BoxCollider>().enabled=false;
-        loose.position=rest=new Vector3(229.9f,55,-991.45f);
+        loose.localPosition=rest=new Vector3(229.9f,55,-991.45f);
         BuildScaffold();
         BuildCrane();
         // Hundreds of rungs, braces and planks, but just four static meshes.
@@ -184,7 +184,7 @@ internal sealed class ObraAscent
             ladder.gameObject.AddComponent<BoxCollider>().size=new Vector3(2,h,.26f);
             ladder.gameObject.AddComponent<ClimbableSurface>().speedMultiplier=1.29f;
             for(int side=-1;side<=1;side+=2)
-                Bar(tint,ladder.position+ladder.right*.91f*side,new(.15f,h,.15f));
+                Bar(tint,ladder.localPosition+ladder.right*.91f*side,new(.15f,h,.15f));
             for(float t=.35f;t<h;t+=.54f)
                 Bar(tint,low+Vector3.up*t+forward*.086f,new(1.87f,.102f,.14f),ladder.eulerAngles.y);
         }
@@ -222,11 +222,11 @@ internal sealed class ObraAscent
         if(slip>=0)
         {
             slip+=Time.deltaTime;
-            loose.position=rest+new Vector3(0,-4.9f*slip*slip,-slip);
+            loose.localPosition=rest+new Vector3(0,-4.9f*slip*slip,-slip);
             loose.rotation=Quaternion.Euler(167*slip,34*slip,53*slip);
             if(slip>2)
             {
-                loose.position=rest;
+                loose.localPosition=rest;
                 loose.rotation=Quaternion.identity;
                 slip=-1;
             }
@@ -246,7 +246,7 @@ internal sealed class ObraAscent
         if(route<2) return 0;
         var steps=route==2 ? scaffold : crane;
         Step target=steps[next];
-        if(body.isGrounded && target.area.Contains(feet))
+        if(body.isGrounded && target.area.Contains(root.InverseTransformPoint(feet)))
         {
             Checkpoint=target.stand;
             if(route==2 && next==2 && slip<0) slip=0;

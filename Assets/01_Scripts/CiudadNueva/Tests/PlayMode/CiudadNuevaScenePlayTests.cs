@@ -140,6 +140,66 @@ public sealed class CiudadNuevaScenePlayTests
 
     static IEnumerator WalkTo(CharacterController body, Vector3 target)
     {
+        var from = body.transform.position;
+        yield return WalkStraight(body, target);
+        if (Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude < .35f) yield break;
+        var route = Detour(body, target);
+        // Wedged between two props the search has no free first cell: step back and look again.
+        if (route.Count == 0) { yield return WalkStraight(body, from); route = Detour(body, target); }
+        foreach (var corner in route) yield return WalkStraight(body, corner);
+        Assert.That(Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude,
+            Is.LessThan(.35f), "Tramo bloqueado hacia " + target);
+    }
+
+    // Cover and vault props stand on some straight lines. Go around them on foot, never through or over.
+    static System.Collections.Generic.List<Vector3> Detour(CharacterController body, Vector3 target)
+    {
+        const float cell = .3f;
+        float scale = body.transform.lossyScale.y, r = body.radius*scale + body.skinWidth, h = body.height*scale, step = body.stepOffset*scale;
+        var found = new Collider[16];
+        bool Stand(ref Vector3 p)
+        {
+            var own = body.enabled; body.enabled = false;
+            bool ok = Physics.SphereCast(p + Vector3.up*(r+step), r*.5f, Vector3.down, out var floor, r+2.2f*step, ~0, QueryTriggerInteraction.Ignore);
+            if (ok)
+            {
+                p.y = floor.point.y;
+                int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up*(r+step), p + Vector3.up*(h-r), r, found, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < n; i++) ok &= found[i].transform.IsChildOf(body.transform);
+            }
+            body.enabled = own;
+            return ok;
+        }
+        var start = body.transform.position; start.y = body.bounds.min.y;
+        var from = new System.Collections.Generic.Dictionary<Vector2Int, Vector2Int>();
+        var spots = new System.Collections.Generic.Dictionary<Vector2Int, Vector3> { [Vector2Int.zero] = start };
+        var open = new System.Collections.Generic.Queue<Vector2Int>();
+        open.Enqueue(Vector2Int.zero);
+        float span = Vector3.Distance(start, target) + 14;
+        var route = new System.Collections.Generic.List<Vector3>();
+        while (open.Count > 0)
+        {
+            var at = open.Dequeue();
+            if (Vector3.ProjectOnPlane(spots[at] - target, Vector3.up).magnitude < cell)
+            {
+                for (var c = at; c != Vector2Int.zero; c = from[c]) route.Insert(0, spots[c]);
+                route.Add(target);
+                break;
+            }
+            foreach (var move in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+            {
+                var next = at + move;
+                if (spots.ContainsKey(next)) continue;
+                var p = new Vector3(start.x + next.x*cell, spots[at].y, start.z + next.y*cell);
+                if (Vector3.ProjectOnPlane(p - start, Vector3.up).magnitude > span || !Stand(ref p)) continue;
+                spots[next] = p; from[next] = at; open.Enqueue(next);
+            }
+        }
+        return route;
+    }
+
+    static IEnumerator WalkStraight(CharacterController body, Vector3 target)
+    {
         int steps = Mathf.CeilToInt(Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude / .16f) + 64;
         for (int step = 0; step < steps; step++)
         {
@@ -148,8 +208,6 @@ public sealed class CiudadNuevaScenePlayTests
             body.Move(Vector3.ClampMagnitude(direction, .16f) + Vector3.down * .07f);
             if (step % 8 == 0) yield return new WaitForFixedUpdate();
         }
-        Assert.That(Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up).magnitude,
-            Is.LessThan(.35f), "Tramo bloqueado hacia " + target);
     }
 
     [UnityTest]
@@ -164,6 +222,8 @@ public sealed class CiudadNuevaScenePlayTests
         var fps = player.GetComponent(Gameplay("FPSController"));
         var tutorial = Get("Misión 1 · Pasaje de práctica").GetComponent(Gameplay("CiudadNuevaIntro"));
         var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        // The construction can sit anywhere: its fixed points are relative to the mission root.
+        Vector3 At(float x, float y, float z) => mission.transform.TransformPoint(new Vector3(x, y, z));
         mission.GetType().GetField("recordProgress", Private).SetValue(mission, false);
         var notice = (Transform)mission.GetType().GetField("notice", Private).GetValue(mission);
         var poster = notice.GetComponentInChildren<Canvas>();
@@ -177,7 +237,7 @@ public sealed class CiudadNuevaScenePlayTests
         var continueToSite = introType.GetMethod("TryContinue");
 
         Assert.That(player.transform.position.x, Is.EqualTo(237f).Within(0.5f));
-        Assert.That(player.transform.position.z, Is.EqualTo(-1390f).Within(0.5f));
+        Assert.That(player.transform.position.z, Is.EqualTo(At(0,0,-1390f).z).Within(0.5f));
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Tutorial"));
         Assert.That(pickUp.Invoke(tutorial, null), Is.False);
         Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
@@ -253,9 +313,10 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.That(pickup.gameObject.activeInHierarchy, Is.True);
         Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
 
-        var wall = Get("Pandereta_concreto_010").GetComponent<MeshCollider>();
+        // The practice wall is the brick one beside the backpack.
+        var wall = Get("Muro_001").GetComponent<MeshCollider>();
         Assert.That(wall.gameObject.layer, Is.EqualTo(LayerMask.NameToLayer("Wall")));
-        yield return WalkTo(body, new Vector3(223f, 37f, -1190.35f));
+        yield return WalkTo(body, new Vector3(wall.bounds.max.x + 1.7f, 37f, -2000f));
         Assert.That(Physics.Raycast(body.bounds.center, Vector3.left, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore), Is.True);
         Assert.That(hit.collider, Is.EqualTo(wall));
         fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
@@ -286,7 +347,7 @@ public sealed class CiudadNuevaScenePlayTests
         var roofSign = Get("Cartel_019 (1)");
         int wallLayer = LayerMask.NameToLayer("Wall");
         Assert.AreEqual(wallLayer, roofSign.layer);
-        Assert.IsFalse(Physics.Raycast(new Vector3(241,69,-990), Vector3.forward, 9, 1 << wallLayer));
+        Assert.IsFalse(Physics.Raycast(At(241,69,-990), Vector3.forward, 9, 1 << wallLayer));
 
         // Exercise the real reach, corner probes and coverage event. The previous
         // west collider ended below the standing player's first-person eye.
@@ -331,8 +392,8 @@ public sealed class CiudadNuevaScenePlayTests
         // primer, then use the real player capsule for each turn and height change.
         Assert.IsNull(Get("Escalera amarilla · Superficie escalable"));
         var teleport = fps.GetType().GetMethod("TeleportTo");
-        teleport.Invoke(fps, new object[]{new Vector3(250, 37.05f, -963), Quaternion.identity});
-        yield return WalkTo(body, new Vector3(216.5f, 35.5f, -963));
+        teleport.Invoke(fps, new object[]{At(250, 37.05f, -963), Quaternion.identity});
+        yield return WalkTo(body, At(216.5f, 35.5f, -963));
         var interior = (Array)mission.GetType().GetField("interior", Private).GetValue(mission);
         int scaffoldGrips = 0;
         bool reachedRoof = false;
@@ -350,7 +411,7 @@ public sealed class CiudadNuevaScenePlayTests
                 Assert.AreEqual("Climb", phase.GetValue(mission).ToString());
                 var startClimb = fps.GetType().GetMethod("TryStartParkour", Private);
                 var moveClimb = fps.GetType().GetMethod("StepClimbing", Private);
-                Assert.IsTrue((bool)startClimb.Invoke(fps, new object[]{target.forward}), "Agarre del borde");
+                Assert.IsTrue((bool)startClimb.Invoke(fps, new object[]{target.forward}), "Agarre del borde: " + target.name + " desde " + body.transform.position);
                 var climbing = fps.GetType().GetMethod("IsClimbing");
                 // The short step between planks goes straight into the mantle animation.
                 if (!grip) Assert.IsTrue((bool)climbing.Invoke(fps, null));
@@ -370,13 +431,16 @@ public sealed class CiudadNuevaScenePlayTests
             if (target.position.y > 75) reachedRoof = true;
             if (!reachedRoof) Assert.AreEqual("Climb", phase.GetValue(mission).ToString());
         }
-        Assert.AreEqual(6, scaffoldGrips, "Dos andamios con dos tablones y una salida cada uno");
+        Assert.AreEqual(9, scaffoldGrips, "Tres andamios con dos tablones y una salida cada uno");
         Assert.IsTrue(reachedRoof);
         Assert.AreEqual("Sign", phase.GetValue(mission).ToString());
         equipped.SetValue(backpack, Enum.Parse(equipped.PropertyType, "Aerosol"));
         var board = (Collider)mission.GetType().GetField("billboard", Private).GetValue(mission);
         Assert.IsTrue(board.transform.IsChildOf(roofSign.transform));
         Assert.AreEqual(wallLayer, board.gameObject.layer);
+        // The walkway is deeper than the arm: step up to the panel, as the marker asks.
+        var spot = (Transform)mission.GetType().GetField("billboardMarker", Private).GetValue(mission);
+        yield return WalkTo(body, spot.position + board.transform.forward * 1.8f);
         fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
         for (int i = 0; i < 16; i++)
         {
@@ -411,13 +475,7 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.IsNull(Get("La Calle · Pliegos"));
         Assert.AreEqual("Leave", phase.GetValue(mission).ToString());
         Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
-        var landing = (Transform)mission.GetType().GetField("landing", Private).GetValue(mission);
-        yield return WalkTo(body, landing.position);
-        Assert.That(body.bounds.min.y, Is.EqualTo(landing.position.y).Within(.35f));
-        var descent = (Transform)mission.GetType().GetField("ladder", Private).GetValue(mission);
-        mission.GetType().GetField("recovery", Private).SetValue(mission, descent);
-        mission.GetType().GetMethod("ResetToCheckpoint", Private).Invoke(mission, null);
-        yield return null;
+        yield return GoBackDownAndEscape(mission, fps, body, interior, phase, Emotion);
         var exit = (Transform[])mission.GetType().GetField("returnRoute", Private).GetValue(mission);
         foreach (var point in exit) yield return WalkTo(body, point.position);
         yield return null;
@@ -501,6 +559,122 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.AreEqual("FreePractice", phase.GetValue(mission).ToString());
         Assert.AreEqual("Neutral", Emotion(), "La alerta termina antes de volver a la calle");
         Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+    }
+
+    [UnityTest]
+    public IEnumerator CameraOverTheGroundFloorWallCatchesWhoeverStaysPainting()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var run = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        object Read(string name) => run.GetType().GetField(name, Private).GetValue(run);
+        var wall = ((Transform[])Read("primerMarkers"))[1];
+        run.GetType().GetField("recovery", Private).SetValue(run, ((Transform[])Read("infiltration"))[^1]);
+        run.GetType().GetMethod("ChangeStep", Private).Invoke(run, new[] { Enum.Parse(run.GetType().GetNestedType("Step"), "Prime") });
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        var desk = new Vector3(wall.position.x, 37.05f, wall.position.z - 1.7f);
+        fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { desk, Quaternion.identity });
+        float start = Time.time;
+        while ((float)Read("reprieve") <= 0 && Time.time < start + 14) yield return null;
+        Assert.That((float)Read("reprieve"), Is.GreaterThan(0), "Quieto frente al muro, la cámara debe pillarte.");
+        Assert.That(Time.time - start, Is.GreaterThan(1.5f), "Tiene que dar tiempo a reaccionar.");
+        Assert.That((fps.transform.position - desk).magnitude, Is.GreaterThan(10), "Vuelve al punto de control");
+        Assert.AreEqual("Prime", run.GetType().GetProperty("CurrentStep").GetValue(run).ToString());
+    }
+
+    // The way down is the climbed one until floor 4. There the guards cut it, and only the side scaffold is left.
+    static IEnumerator GoBackDownAndEscape(Component mission, Component fps, CharacterController body, Array interior, PropertyInfo phase, Func<string> emotion)
+    {
+        T Field<T>(string name) => (T)mission.GetType().GetField(name, Private).GetValue(mission);
+        Transform Stop(int i) => (Transform)interior.GetValue(i).GetType().GetField("target").GetValue(interior.GetValue(i));
+        string Phase() => phase.GetValue(mission).ToString();
+        int watched = Field<int>("pisoVigilado");
+        // Off the walkway: over the low rail, onto the trestle and down to the roof.
+        var rail = Field<Transform>("bajadaCartel");
+        yield return Run(fps, body, rail.position, 7);
+        yield return Run(fps, body, rail.position + rail.forward * 2.7f, 7);
+        yield return Run(fps, body, Stop(interior.Length - 2).position, 7);
+        Assert.That(body.bounds.min.y, Is.EqualTo(Stop(interior.Length - 2).position.y).Within(.4f), "Del cartel se baja a la azotea");
+        for (int i = interior.Length - 2; i > watched && Phase() == "Leave"; i--)
+        {
+            Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+            // Same floor: around the props on foot. Floor change: over the edge.
+            if (Mathf.Abs(Stop(i).position.y - body.bounds.min.y) < .9f) yield return WalkTo(body, Stop(i).position);
+            else yield return Run(fps, body, Stop(i).position, 7);
+        }
+        // Whoever keeps walking down is always seen before leaving the floor.
+        if (Phase() == "Leave") yield return Run(fps, body, Stop(watched).position, 7, () => Phase() != "Leave");
+        if (Phase() == "Leave") yield return Run(fps, body, Stop(watched - 1).position, 7, () => Phase() != "Leave");
+        Assert.AreEqual("Evade", Phase());
+        Assert.That(body.bounds.min.y, Is.EqualTo(Stop(watched).position.y).Within(2f), "La alarma salta en el piso 4");
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Anger", emotion());
+
+        // Standing still is being caught. The checkpoint must give time to react.
+        var guards = Field<IList>("guards");
+        Assert.AreEqual(2, guards.Count);
+        float Caught() => Field<float>("caughtAt");
+        float deadline = Time.time + 20;
+        while (float.IsNegativeInfinity(Caught()) && Time.time < deadline) yield return null;
+        Assert.IsFalse(float.IsNegativeInfinity(Caught()), "Quieto, los guardias deben alcanzarte.");
+        float first = Caught();
+        Assert.That(Vector3.ProjectOnPlane(body.transform.position - Stop(watched).position, Vector3.up).magnitude, Is.LessThan(1f));
+        while (Time.time < first + 3)
+        {
+            foreach (var guard in guards)
+            {
+                var feet = ((Transform)guard.GetType().GetField("Root").GetValue(guard)).position;
+                Assert.IsTrue(Physics.Raycast(feet + Vector3.up, Vector3.down, out var floor, 1.6f, 1 | 1 << 3 | 1 << 8), "Guardia sin piso en " + feet);
+                Assert.That(floor.distance, Is.EqualTo(1f).Within(.35f), "Guardia despegado del piso en " + feet);
+            }
+            yield return null;
+        }
+        Assert.AreEqual(first, Caught(), "No puede volver a caer apenas reaparece.");
+
+        // At a real running pace, over the gap and through every prop on the planks.
+        foreach (var stop in Field<Transform[]>("fugaAndamio"))
+        {
+            Assert.AreEqual("Evade", Phase());
+            yield return Run(fps, body, stop.position, 7);
+            Assert.AreEqual(first, Caught(), "Corriendo no deben alcanzarte: " + stop.name + stop.position);
+        }
+        deadline = Time.time + 2;
+        while (!Field<bool>("atGroundAfterSign") && Time.time < deadline) yield return null;
+        Assert.IsTrue(Field<bool>("atGroundAfterSign"), "Llegar al patio termina la persecución.");
+    }
+
+    // Player speed, player keys: runs, vaults what blocks the way and jumps the gaps.
+    static IEnumerator Run(Component fps, CharacterController body, Vector3 target, float pace, Func<bool> until = null)
+    {
+        var type = fps.GetType();
+        bool Is(string state) => (bool)type.GetMethod(state).Invoke(fps, null);
+        var rise = type.GetField("verticalVelocity", Private);
+        float best = float.MaxValue, progress = Time.time, limit = Time.time + 40;
+        while (Time.time < limit)
+        {
+            if (until != null && until()) yield break;
+            var way = Vector3.ProjectOnPlane(target - body.transform.position, Vector3.up);
+            if (way.magnitude < .5f && body.isGrounded && Mathf.Abs(body.bounds.min.y - target.y) < 1.7f) yield break;
+            if (way.magnitude < best - .15f) { best = way.magnitude; progress = Time.time; }
+            if (Is("IsClimbing")) type.GetMethod("StepClimbing", Private).Invoke(fps, new object[] { Vector2.up, false, Time.deltaTime });
+            else if (!Is("IsParkouring") && body.enabled)
+            {
+                var forward = way.normalized;
+                bool blocked = Time.time - progress > .12f;
+                float feet = body.bounds.min.y;
+                bool edge = body.isGrounded && !Physics.SphereCast(body.bounds.center + forward * 1.1f, .3f, Vector3.down, out _, body.bounds.extents.y + 1.6f, 1 | 1 << 3 | 1 << 8);
+                if (body.isGrounded && blocked && (bool)type.GetMethod("TryStartParkour", Private).Invoke(fps, new object[] { forward })) { progress = Time.time; best = float.MaxValue; }
+                else
+                {
+                    if (body.isGrounded && (blocked || edge && target.y > feet - 2)) { rise.SetValue(fps, 8.5f); progress = Time.time; best = float.MaxValue; }
+                    body.Move(Vector3.ClampMagnitude(way, pace * Time.deltaTime));
+                }
+            }
+            yield return null;
+        }
+        Assert.Fail("Tramo bloqueado hacia " + target + " desde " + body.transform.position);
     }
 
     [UnityTest]

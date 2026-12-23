@@ -128,6 +128,8 @@ public class FPSController : MonoBehaviour
     public float wallCheckDistance = 1.45f;
     public float wallCheckHeight = 0.52f;
     public float vaultMaxHeight = 1.15f;
+    [Tooltip("Un obstaculo mas profundo se sube en vez de cruzarse de un salto.")]
+    public float vaultMaxDepth = 1000f;
     public float climbMaxHeight = 2.6f;
     public float vaultForwardDistance = 1.35f;
     public float climbForwardOffset = 0.65f;
@@ -1019,6 +1021,9 @@ public class FPSController : MonoBehaviour
         verticalVelocity += gravity * deltaTime;
         Vector3 positionBeforeMove = transform.position;
         lastMovementCollisionFlags = controller.Move((currentPlanarVelocity + Vector3.up * verticalVelocity) * deltaTime);
+        // A ceiling ends the jump. Otherwise the body hangs under low planks until gravity wins.
+        if ((lastMovementCollisionFlags & CollisionFlags.Above) != 0 && verticalVelocity > 0f)
+            verticalVelocity = 0f;
         Vector3 actualDisplacement = transform.position - positionBeforeMove;
         actualDisplacement.y = 0f;
         currentPlanarSpeed = actualDisplacement.magnitude / deltaTime;
@@ -1315,15 +1320,16 @@ public class FPSController : MonoBehaviour
         Bounds bounds = GetParkourSurfaceBounds(wallHit.collider);
         float obstacleHeight = bounds.max.y - GetControllerBottomY();
 
-        if (obstacleHeight <= vaultMaxHeight)
+        Vector3 extents = bounds.extents;
+        float projectedCenter = Vector3.Dot(bounds.center - wallHit.point, desiredForward);
+        float projectedExtent =
+            Mathf.Abs(desiredForward.x) * extents.x +
+            Mathf.Abs(desiredForward.y) * extents.y +
+            Mathf.Abs(desiredForward.z) * extents.z;
+        float obstacleDepth = Mathf.Max(0f, projectedCenter + projectedExtent);
+
+        if (obstacleHeight <= vaultMaxHeight && obstacleDepth <= vaultMaxDepth)
         {
-            Vector3 extents = bounds.extents;
-            float projectedCenter = Vector3.Dot(bounds.center - wallHit.point, desiredForward);
-            float projectedExtent =
-                Mathf.Abs(desiredForward.x) * extents.x +
-                Mathf.Abs(desiredForward.y) * extents.y +
-                Mathf.Abs(desiredForward.z) * extents.z;
-            float obstacleDepth = Mathf.Max(0f, projectedCenter + projectedExtent);
             float landingDistance = Mathf.Max(
                 vaultForwardDistance,
                 obstacleDepth + GetControllerWorldRadius() + landingClearance);
@@ -1564,7 +1570,8 @@ public class FPSController : MonoBehaviour
         for (int index = 0; index < hitCount; index++)
         {
             RaycastHit hit = physicsHitBuffer[index];
-            if (IsSelf(hit.collider) || !IsWalkableGroundNormal(hit.normal))
+            // A sweep that starts inside a collider reports distance 0 and point (0,0,0), not a floor.
+            if (hit.distance <= 0f || IsSelf(hit.collider) || !IsWalkableGroundNormal(hit.normal))
                 continue;
 
             Vector3 candidate = BuildGroundedRootPosition(hit.point);

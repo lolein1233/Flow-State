@@ -1,34 +1,32 @@
 using UnityEngine;
 
 // La cámara sólo ve dentro de su haz y con línea de visión al torso.
-// Los recorridos se anclan a los mismos tramos que la guía de pintura.
+// El soporte y los dos extremos del barrido se colocan en la escena.
 internal sealed class ObraVigilancia
 {
     const float Radius = 3.15f;
     readonly Transform pivot;
     readonly ObraReflector beam;
     readonly Vector3 centre, sweep;
-    readonly float speed;
+    readonly float speed, reachSqr;
     float clock;
     Vector3 spot;
     public float Exposure { get; private set; }
 
     public ObraVigilancia(Transform parent, Transform housing, Material glass, Material indicator,
-        Vector3 start, Vector3 end, int side, float phase)
+        Vector3 head, Vector3 start, Vector3 end, float phase)
     {
         centre = (start+end)*.5f;
-        Vector3 lane = end-start;
-        lane.y = 0;
-        sweep = Vector3.ClampMagnitude(lane*.40f,8.5f);
+        sweep = Vector3.ProjectOnPlane(end-start,Vector3.up)*.5f;
         speed = 4.2f / Mathf.Max(3,sweep.magnitude);
+        reachSqr = (sweep.magnitude+Radius+2.5f)*(sweep.magnitude+Radius+2.5f);
         clock = phase;
-        var mount = centre + Vector3.Cross(Vector3.up,lane.normalized)*(side*3.5f);
-        float height = Physics.Raycast(mount+Vector3.up*2,Vector3.up,out var hit,10,~0,QueryTriggerInteraction.Ignore)
-            ? hit.point.y : mount.y+9;
-        mount.y = height;
+        // Cuelga del techo; a cielo abierto se apoya en un mástil.
+        var anchor = Physics.Raycast(head+Vector3.up*.5f,Vector3.up,out var hit,3,~0,QueryTriggerInteraction.Ignore) ? hit.point
+            : Physics.Raycast(head,Vector3.down,out hit,14,~0,QueryTriggerInteraction.Ignore) ? hit.point : head+Vector3.up;
         pivot = new GameObject("Ciudad Clara · Cámara interior").transform;
         pivot.SetParent(parent,false);
-        pivot.position = mount-Vector3.up*1.06f;
+        pivot.position = head;
         var mesh = housing.GetComponent<MeshFilter>().sharedMesh;
         var steel = housing.GetComponent<MeshRenderer>().sharedMaterial;
         void Part(string id, Transform anchor, Vector3 local, Vector3 size, Material finish)
@@ -40,7 +38,7 @@ internal sealed class ObraVigilancia
             obj.GetComponent<MeshFilter>().sharedMesh=mesh;
             obj.GetComponent<MeshRenderer>().sharedMaterial=finish;
         }
-        Part("Soporte",parent,parent.InverseTransformPoint(mount-Vector3.up*.46f),new Vector3(.19f,.94f,.19f),steel);
+        Part("Soporte",parent,parent.InverseTransformPoint((head+anchor)*.5f),new Vector3(.19f,Mathf.Abs(anchor.y-head.y),.19f),steel);
         Part("Carcasa",pivot,Vector3.zero,new Vector3(1.16f,.84f,1.54f),steel);
         Part("Visera",pivot,new Vector3(0,.44f,.24f),new Vector3(1.28f,.11f,1.62f),steel);
         Part("Óptica",pivot,Vector3.forward*.79f,new Vector3(1.03f,.69f,.17f),glass);
@@ -70,7 +68,7 @@ internal sealed class ObraVigilancia
         var eye=pivot.position;
         var floor=centre+Vector3.up*.075f;
         var goal=floor+sweep*Mathf.Sin(clock);
-        bool visible=!grace && delta.sqrMagnitude<13*13 &&
+        bool visible=!grace && delta.sqrMagnitude<reachSqr &&
             (!Physics.Linecast(eye,bounds.center,out var obstruction,~0,QueryTriggerInteraction.Ignore)
              || obstruction.collider.GetComponentInParent<FPSController>()==player);
         if(Exposure>0 && visible)

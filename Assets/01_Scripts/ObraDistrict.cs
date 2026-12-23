@@ -50,6 +50,9 @@ internal sealed class ObraDistrict
         }
     }
 
+    // Sweep points are relative to the barrio root, so they follow it when the city moves.
+    Vector3 At(float x,float y,float z) => barrio.transform.TransformPoint(new Vector3(x,y,z));
+
     public int Detour(Vector3 player, int index)
     {
         Hint = null;
@@ -60,7 +63,7 @@ internal sealed class ObraDistrict
         var hall = flat ? flat.InverseTransformPoint(player) : Vector3.zero;
         if (sheltered) Hint = "A cubierto entre la ropa";
         else if (nearby) Hint = "Escóndete tras la ropa";
-        else if (index == 2 && player.x<107) Hint = "[K]   Escapa en skate";
+        else if (index == 2 && barrio.transform.InverseTransformPoint(player).x<107) Hint = "[K]   Escapa en skate";
         else if (flat && index >= 7 && index <= 9 && Mathf.Abs(hall.x)<1.68f && hall.y>-.31f)
         {
             if (hall.z < 2.4f && hall.z > -2.6f)
@@ -100,7 +103,7 @@ internal sealed class ObraDistrict
 
     public void Reveal(float progress, Vector3 player)
     {
-        var goal = Vector3.Lerp(player,new Vector3(149,35.3f,-978),Mathf.SmoothStep(0,1,(progress-.2f)/.8f));
+        var goal = Vector3.Lerp(player,At(149,35.3f,-978),Mathf.SmoothStep(0,1,(progress-.2f)/.8f));
         goal.y = 35.37f;
         lamp.Illuminate(barrio.reflectores[0].position,goal,1,Radius);
     }
@@ -113,26 +116,26 @@ internal sealed class ObraDistrict
         caught -= dt;
         int site;
         Vector3 target;
-        if (index <= 1 && player.x > 141)
+        if (index <= 1 && barrio.transform.InverseTransformPoint(player).x > 141)
         {
             site = 0;
-            target = new Vector3(150,35.38f,-967-11*Mathf.Sin(clock*.85f));
+            target = At(150,35.38f,-967-11*Mathf.Sin(clock*.85f));
         }
         else if (index <= 2)
         {
             site = 1;
-            target = new Vector3(109+17*Mathf.Cos(clock*.74f),35.26f,-979.2f);
+            target = At(109+17*Mathf.Cos(clock*.74f),35.26f,-979.2f);
         }
         else if (index >= 6 && index <= 9)
         {
             site = 2;
             float z = -949 + 14*Mathf.Sin(clock*.81f);
-            target = new Vector3(73.5f,z < -949 ? 40.54f : z < -937 ? 41.09f : 41.94f,z);
+            target = At(73.5f,z < -949 ? 40.54f : z < -937 ? 41.09f : 41.94f,z);
         }
         else if (index >= 11)
         {
             site = 3;
-            target = new Vector3(79,35.32f,-919+14*Mathf.Cos(clock*.82f));
+            target = At(79,35.32f,-919+14*Mathf.Cos(clock*.82f));
         }
         else
         {

@@ -5,7 +5,7 @@ using UnityEngine;
 [DisallowMultipleComponent, DefaultExecutionOrder(160)]
 public sealed partial class ObraMission : MonoBehaviour
 {
-    public enum Step { Tutorial, Approach, Stealth, Prime, Climb, Sign, Leave, Explore, FreePractice, Escape, Lookout, Court }
+    public enum Step { Tutorial, Approach, Stealth, Prime, Climb, Sign, Leave, Explore, FreePractice, Escape, Lookout, Court, Evade }
 
     [SerializeField] FPSController player;
     [SerializeField] Camera view;
@@ -32,7 +32,6 @@ public sealed partial class ObraMission : MonoBehaviour
     [SerializeField] Transform notice;
     [SerializeField] AudioClip sprayCut;
     [SerializeField] Transform ladder;
-    [SerializeField] Transform landing;
     [SerializeField] Collider billboard;
     [SerializeField] Transform billboardMarker;
     [SerializeField] Transform[] returnRoute;
@@ -78,7 +77,7 @@ public sealed partial class ObraMission : MonoBehaviour
         quick = player.GetComponent<GraffitiQuickPainter>();
         aim = player.GetComponent<GraffitiRaycastUI>();
         sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view);
-        sequence = new ObraSequence(player, view, objective.font, notice, sprayCut);
+        sequence = new ObraSequence(player, view, objective.font, notice, sprayCut, transform.position);
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
         primerLabels = new string[primerWalls.Length][];
         for (int i = 0; i < primerCoverage.Length; i++)
@@ -117,6 +116,7 @@ public sealed partial class ObraMission : MonoBehaviour
     {
         sequence?.Stop();
         morning?.Dispose(); morning = null;
+        DismissGuards(false);
         CloseSite();
         chase?.Reset();
         GraffitiSurfaceCanvas.StampApplied -= OnStamp;
@@ -165,6 +165,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 }
                 break;
             case Step.Prime:
+                if (ScanBuilding()) break;
                 if (UnprimedWall() < 0 && !player.IsGraffitiMode()) ChangeStep(Step.Climb);
                 break;
             case Step.Climb:
@@ -198,7 +199,10 @@ public sealed partial class ObraMission : MonoBehaviour
                 }
                 break;
             case Step.Leave:
-                if (!player.IsGraffitiMode()) LeaveSite();
+                Descend();
+                break;
+            case Step.Evade:
+                Evade();
                 break;
             case Step.Lookout:
             case Step.Court:
@@ -457,26 +461,6 @@ public sealed partial class ObraMission : MonoBehaviour
             sticker.Show("PIÉRDELOS",chase.route[routeIndex].name,"Esquiva el foco");
     }
 
-    void LeaveSite()
-    {
-        if (!atGroundAfterSign && Near(landing, 3.2f) && Input.GetKeyDown(KeyCode.E))
-        {
-            recovery = ladder;
-            ResetToCheckpoint();
-        }
-        if (!atGroundAfterSign && player.transform.position.y < ladder.position.y + 4f)
-        {
-            atGroundAfterSign = true;
-            recovery = ladder;
-        }
-        if (atGroundAfterSign && (Follow(returnRoute, 6f) || Near(district[0], 10f) ||
-            Near(district[district.Length - 1], 10f)))
-        {
-            recovery = returnRoute[returnRoute.Length - 1];
-            ChangeStep(Step.Explore);
-        }
-    }
-
     void RecoverAfterFall()
     {
         if (player.IsClimbing() || player.IsParkouring())
@@ -488,7 +472,9 @@ public sealed partial class ObraMission : MonoBehaviour
         fallPeak = Mathf.Max(fallPeak, height);
         // A running jump off the last awning adds the jump arc to the intended 6.7 m drop.
         bool galleryExit = CurrentStep == Step.Escape && routeIndex == SecondMural + 1;
-        float limit = galleryExit ? MajorFall + player.jumpHeight + .5f : MajorFall;
+        // Jumping off the sign's walkway, or one scaffold level down, is part of the way back.
+        bool descent = CurrentStep == Step.Leave || CurrentStep == Step.Evade;
+        float limit = galleryExit || descent ? MajorFall + player.jumpHeight + .5f : MajorFall;
         if (height < start.position.y - 9f || (body.isGrounded && fallPeak - height > limit))
         {
             ResetToCheckpoint();
@@ -499,15 +485,17 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void ResetToCheckpoint()
     {
-        if (player.TryTeleportToGround(recovery))
-            fallPeak = player.transform.position.y;
+        if (!player.TryTeleportToGround(recovery)) return;
+        fallPeak = player.transform.position.y;
+        RegroupGuards();
     }
 
     bool Follow(Transform[] route, float radius)
     {
         // Guide points in the street aren't mandatory gates. A player cutting
         // the corner at the entrance should never be sent back up the block.
-        if (CurrentStep == Step.Approach || CurrentStep == Step.Explore || CurrentStep == Step.Leave)
+        if (CurrentStep == Step.Approach || CurrentStep == Step.Explore ||
+            CurrentStep == Step.Leave || CurrentStep == Step.Evade)
             for (int i = route.Length - 1; i > routeIndex; i--)
                 if (Near(route[i], radius)) { routeIndex = i; break; }
         if (!Near(route[routeIndex], radius)) return false;
@@ -524,7 +512,7 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void ChangeStep(Step next)
     {
-        if (CurrentStep == Step.Climb) ResetWatch();
+        if (CurrentStep == Step.Climb || CurrentStep == Step.Prime) ResetWatch();
         CurrentStep = next;
         routeIndex = 0;
         aim.ConstructionAim = next == Step.Prime || next == Step.Sign;
@@ -551,9 +539,20 @@ public sealed partial class ObraMission : MonoBehaviour
             case Step.Explore: return district[routeIndex];
             case Step.Escape: return chase.route[routeIndex];
             case Step.Sign: return billboardMarker;
-            case Step.Leave: return atGroundAfterSign ? returnRoute[routeIndex] : landing;
+            case Step.Leave:
+            case Step.Evade: return EscapeMarker;
             default: return null;
         }
+    }
+
+    bool ShowWatch()
+    {
+        if (reprieve > 2.4f)
+            sticker.Show("TE VIERON","Vuelve a intentarlo","Espera a que pase el foco");
+        else if (exposure > .05f)
+            sticker.Show("CIUDAD CLARA",exposure > .6f ? "¡Te siguen!" : "Sal del foco","Cúbrete tras un muro");
+        else return false;
+        return true;
     }
 
     void ShowObjective()
@@ -585,6 +584,7 @@ public sealed partial class ObraMission : MonoBehaviour
                     sticker.Show(title, "Rodea la maquinaria", "Avanza agachado");
                 break;
             case Step.Prime:
+                if (ShowWatch()) break;
                 int wall = UnprimedWall();
                 if (wall < 0)
                 {
@@ -602,16 +602,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 sticker.Show("PASA EL RODILLO", primerLabels[wall][primerCoverage[wall].Count], hint);
                 break;
             case Step.Climb:
-                if (reprieve > 2.4f)
-                {
-                    sticker.Show("TE VIERON","Vuelve a intentarlo","Espera a que pase el foco");
-                    break;
-                }
-                if (exposure > .05f)
-                {
-                    sticker.Show("CIUDAD CLARA",exposure > .6f ? "¡Te siguen!" : "Sal del foco","Cúbrete tras un muro");
-                    break;
-                }
+                if (ShowWatch()) break;
                 Passage passage = interior[routeIndex];
                 if (passage.grip)
                     sticker.Show(passage.target.name,passage.instruction,
@@ -643,9 +634,8 @@ public sealed partial class ObraMission : MonoBehaviour
                     !painting ? enterHint : !aim.CanPaint() ? "Acércate al cartel" : "Mantén clic y pinta");
                 break;
             case Step.Leave:
-                sticker.Show("MARCA LISTA", atGroundAfterSign ? "Sal de la obra" : "Baja de la azotea",
-                    painting ? "[ESC]   Guarda la lata" : atGroundAfterSign ? "Sigue el rastro" :
-                    Near(landing, 3.2f) ? "[E]   Baja al patio" : "Vuelve al agarre");
+            case Step.Evade:
+                ShowDescent(painting);
                 break;
             case Step.Lookout:
                 sticker.Show("LOS PERDISTE",onRoof ? "Mira la obra" : "Sube al mirador",Near(onRoof ? lookout : stairs,4) ? "[E]   Mira desde arriba" : barrio.acceso ? "Busca la escalera" : "Sigue el rastro");

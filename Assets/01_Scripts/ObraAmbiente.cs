@@ -6,6 +6,9 @@ public sealed partial class ObraMission
 {
     [Header("Ambiente de la obra")]
     [SerializeField, Range(0, 2)] float intensidadFoco = 1;
+    [Tooltip("Cámaras de la subida: cada una con dos hijos, los extremos del barrido sobre el piso.")]
+    [SerializeField] Transform[] camaras;
+    [SerializeField] Light[] reflectores;
     Transform site;
     Material lens, pilot;
     readonly List<Object> siteAssets = new();
@@ -38,18 +41,14 @@ public sealed partial class ObraMission
             barrio.reflectores.Length == 0 || !barrio.reflectores[0]) return;
         lens = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color32(14,23,32,255) };
         pilot = new Material(lens) { color = new Color(2.5f,.06f,.02f) };
-        // Tramos despejados entre las entradas de piso y los dos andamios.
-        void Patrol(int i, int side, float phase)
+        if (camaras == null) return;
+        for (int i=0; i<camaras.Length; i++)
         {
-            if (i+1 >= interior.Length || !interior[i].target || !interior[i+1].target) return;
-            cameras.Add(new ObraVigilancia(site,barrio.reflectores[0],lens,pilot,
-                interior[i].target.position,interior[i+1].target.position,side,phase));
+            var rig = camaras[i];
+            if (rig && rig.childCount > 1)
+                cameras.Add(new ObraVigilancia(site,barrio.reflectores[0],lens,pilot,
+                    rig.position,rig.GetChild(0).position,rig.GetChild(1).position,i*1.7f));
         }
-        Patrol(2,-1,0);
-        Patrol(9,-1,2.1f);
-        Patrol(12,1,4.5f);
-        Patrol(23,1,1.4f);
-        Patrol(25,1,3.2f);
     }
 
     // Al recolocar un andamio cambian sus tablones, pero la entrada y la salida
@@ -104,7 +103,8 @@ public sealed partial class ObraMission
         switch (CurrentStep)
         {
             case Step.Sign: return FlowEmotion.CreativeFlow;
-            case Step.Escape: return FlowEmotion.Anger;
+            case Step.Escape:
+            case Step.Evade: return atGroundAfterSign && CurrentStep == Step.Evade ? FlowEmotion.Neutral : FlowEmotion.Anger;
             case Step.Explore: return sequence.ShowSweep ? FlowEmotion.Anger : FlowEmotion.Neutral;
             case Step.Stealth:
                 if (WorkerIsAlerted()) return FlowEmotion.Anger;
@@ -113,6 +113,7 @@ public sealed partial class ObraMission
                 if (adrenaline > 0) return FlowEmotion.Anger;
                 return player.IsListening ? FlowEmotion.Comic : FlowEmotion.Neutral;
             case Step.Tutorial:
+            case Step.Prime when adrenaline > 0: return FlowEmotion.Anger;
             case Step.Prime: return player.IsGraffitiMode() ? FlowEmotion.Comic : FlowEmotion.Neutral;
             case Step.Lookout: return FlowEmotion.Comic;
             case Step.FreePractice: return player.IsGraffitiMode() ? FlowEmotion.CreativeFlow : FlowEmotion.Neutral;
@@ -202,8 +203,12 @@ public sealed partial class ObraMission
                 light.shadows = LightShadows.Soft;
                 light.shadowStrength = .81f;
             }
+            Dust(light.transform,angle,axis.magnitude,tint,haze,skylight);
+        }
+
+        void Dust(Transform source, float angle, float length, Color tint, float haze, bool skylight = false)
+        {
             if (haze <= 0 || !powder) return;
-            float length = axis.magnitude;
             var cone = BuildCone(angle,length,Mathf.Min(.54f,length*.032f));
             var dust = new Material(powder);
             tint.a = haze * intensidadFoco;
@@ -212,7 +217,10 @@ public sealed partial class ObraMission
             if (skylight) dust.SetFloat("_FadeIn",.34f);
             siteAssets.Add(cone);
             siteAssets.Add(dust);
-            AttachCone(light,cone,dust);
+            var haz = new GameObject("Polvo",typeof(MeshFilter),typeof(MeshRenderer));
+            haz.transform.SetParent(site,false);
+            haz.transform.SetPositionAndRotation(source.position,source.rotation);
+            DressCone(haz,cone,dust);
         }
 
         var anchor = billboard.bounds.center;
@@ -232,27 +240,17 @@ public sealed partial class ObraMission
                 new Color(1,.71f,.35f),84,4.4f,.36f);
         }
 
-        // Centros ópticos en coordenadas de los cuatro cristales del reflector de obra.
-        void WorkLamp(string suffix, Color color, float power, float reach = 7.4f)
-        {
-            var t = GameObject.Find("Reflector_obra_"+suffix)?.transform;
-            if (!t) return;
-            Vector3 center = t.TransformPoint(new Vector3(-.1f,1.654f,-.045f));
-            Vector3 focus = center - t.right*reach - Vector3.up*4.65f;
-            Spot("Reflector · "+suffix,center,focus,color,71,power,.42f);
-            foreach (float y in new[]{1.46f,1.84f})
-                foreach (float z in new[]{-.25f,.16f})
-                    bulbs.Add((t.TransformPoint(new Vector3(-.1f,y,z)),color,1.6f));
-        }
-        WorkLamp("007",amber,5);
-        WorkLamp("003",amber,5.8f);
-        WorkLamp("002",lamp,4.1f);
-        WorkLamp("011",steel,3.4f);
-        WorkLamp("027",amber,5);
-        WorkLamp("016",amber,5,12);
-        WorkLamp("017",lamp,3.7f);
-        WorkLamp("023",amber,4.6f);
-        WorkLamp("025",lamp,3.9f);
+        // La luz de cada reflector ya está en la escena: aquí sólo se suman el polvo y los cuatro cristales.
+        if (reflectores != null)
+            foreach (var farol in reflectores)
+            {
+                if (!farol) continue;
+                var t = farol.transform.parent;
+                Dust(farol.transform,71,8.7f,farol.color,.42f);
+                foreach (float y in new[]{1.46f,1.84f})
+                    foreach (float z in new[]{-.25f,.16f})
+                        bulbs.Add((t.TransformPoint(new Vector3(-.1f,y,z)),farol.color,1.6f));
+            }
         Spot("Ventanal · Segundo piso",anchor+new Vector3(50,-32,42),
             anchor+new Vector3(29,-41,33),steel,54,1.8f);
         Spot("Ventanal · Luz rasante",anchor+new Vector3(16,-23,-7),
@@ -327,6 +325,20 @@ public sealed partial class ObraMission
     {
         var shader = Resources.Load<Shader>("UI/ObraGlow");
         if (!shader || bulbs.Count == 0) return;
+        var mesh = GlowMesh(site,bulbs,intensidadFoco);
+        var glass = new Material(shader);
+        var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));
+        go.transform.SetParent(site,false);
+        go.GetComponent<MeshFilter>().sharedMesh = mesh;
+        var renderer = go.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = glass;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        siteAssets.Add(mesh);
+        siteAssets.Add(glass);
+    }
+
+    internal static Mesh GlowMesh(Transform space, List<(Vector3 center, Color color, float radius)> bulbs, float gain)
+    {
         var vertices = new Vector3[4*bulbs.Count];
         var uv = new Vector2[vertices.Length];
         var colors = new Color[vertices.Length];
@@ -339,9 +351,9 @@ public sealed partial class ObraMission
             for (int j=0; j<4; j++)
             {
                 int k = 4*i+j;
-                vertices[k] = site.InverseTransformPoint(b.center);
+                vertices[k] = space.InverseTransformPoint(b.center);
                 uv[k] = new Vector2(j<2 ? -1 : 1,j==0 || j==3 ? -1 : 1);
-                colors[k] = b.color*intensidadFoco;
+                colors[k] = b.color*gain;
                 colors[k].a = b.radius;
             }
             int v = 4*i, t = 6*i;
@@ -352,15 +364,7 @@ public sealed partial class ObraMission
         var bounds = mesh.bounds;
         bounds.Expand(2*radius);
         mesh.bounds = bounds;
-        var glass = new Material(shader);
-        var go = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));
-        go.transform.SetParent(site,false);
-        go.GetComponent<MeshFilter>().sharedMesh = mesh;
-        var renderer = go.GetComponent<MeshRenderer>();
-        renderer.sharedMaterial = glass;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        siteAssets.Add(mesh);
-        siteAssets.Add(glass);
+        return mesh;
     }
 
     void LightNotice()
@@ -446,8 +450,15 @@ public sealed partial class ObraMission
 
     static void AttachCone(Light light,Mesh mesh,Material material)
     {
-        light.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var renderer = light.gameObject.AddComponent<MeshRenderer>();
+        light.gameObject.AddComponent<MeshFilter>();
+        light.gameObject.AddComponent<MeshRenderer>();
+        DressCone(light.gameObject,mesh,material);
+    }
+
+    static void DressCone(GameObject beam,Mesh mesh,Material material)
+    {
+        beam.GetComponent<MeshFilter>().sharedMesh = mesh;
+        var renderer = beam.GetComponent<MeshRenderer>();
         renderer.sharedMaterial = material;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }

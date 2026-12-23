@@ -8,6 +8,8 @@ internal sealed class ObraMorning
     readonly Light sun=RenderSettings.sun;
     readonly Color moon;
     readonly float intensity, volume;
+    readonly Color sky=RenderSettings.ambientSkyColor, horizon=RenderSettings.ambientEquatorColor, floor=RenderSettings.ambientGroundColor, mist=RenderSettings.fogColor;
+    readonly float haze=RenderSettings.fogDensity;
     readonly AudioSource music;
     readonly AudioClip diesel;
     readonly AudioSource motor;
@@ -32,9 +34,10 @@ internal sealed class ObraMorning
         return o.transform;
     }
 
-    public ObraMorning(StealthPatrol worker)
+    public ObraMorning(StealthPatrol worker, Vector3 site)
     {
         root=new GameObject("Primera micro · 06 AM").transform;
+        root.position=site;
         if(sun){moon=sun.color; intensity=sun.intensity;}
         music=GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
         if(music) volume=music.volume;
@@ -88,18 +91,18 @@ internal sealed class ObraMorning
             var auto=Object.Instantiate(car,truck);
             foreach(var c in auto.GetComponentsInChildren<Collider>()) c.enabled=false;
             var r=auto.GetComponent<Renderer>();
-            auto.transform.position-=r.bounds.center-Vector3.up*r.bounds.extents.y;
+            auto.transform.position+=truck.position-r.bounds.center+Vector3.up*r.bounds.extents.y;
             Part(truck,new(0,4.96f,0),new(1.36f,.45f,.68f),light);
         }
         foreach(var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
         {
-            Vector3 b=r.bounds.center;
+            Vector3 b=r.bounds.center-site;
             if(!r.name.StartsWith("Ventana_") || b.x<142.7f || b.x>146 || b.y<43 || b.z< -975 || b.z> -910)continue;
             var w=Part(root,b+Vector3.right*.2f,new(.045f,1.58f,2.45f),light);
             windows.Add(w.gameObject);
             if(windows.Count%5==1)
             {
-                var actor=Object.Instantiate(worker.GetComponentInChildren<Animator>(true),b+new Vector3(.35f,-2.12f,0),
+                var actor=Object.Instantiate(worker.GetComponentInChildren<Animator>(true),site+b+new Vector3(.35f,-2.12f,0),
                     Quaternion.LookRotation(Vector3.right),root);
                 actor.transform.localScale=Vector3.one*1.38f;
                 foreach(var deco in actor.GetComponentsInChildren<MeshRenderer>()) deco.enabled=false;
@@ -113,18 +116,30 @@ internal sealed class ObraMorning
         if (sun)
         {
             sun.color=Color.Lerp(moon,new Color(1,.76f,.55f),t);
-            sun.intensity=intensity*(1+.48f*t);
+            // Same dawn whether the shift before it was dusk or full night.
+            sun.intensity=Mathf.Lerp(intensity,1.15f,t);
         }
+        Air(Color.Lerp(sky,new Color(.45f,.49f,.57f),t),Color.Lerp(horizon,new Color(.3f,.33f,.4f),t),
+            Color.Lerp(floor,new Color(.17f,.185f,.23f),t),Color.Lerp(mist,new Color(.22f,.265f,.35f),t),Mathf.Lerp(haze,.0016f,t));
         if(music)music.volume=volume*(1+.33f*t);
         for(int i=0;i<windows.Count;i++)windows[i].SetActive(t*windows.Count>i);
-        bus.position=new Vector3(172,35,-1150+277*t);
+        bus.localPosition=new Vector3(172,35,-1150+277*t);
         motor.volume=.24f*Mathf.Sin(Mathf.PI*t);
         foreach(var wheel in wheels)wheel.localRotation=Quaternion.Euler(t*15000,0,90);
-        truck.position=new Vector3(162,35,Mathf.Lerp(-1165,-991,Mathf.SmoothStep(0,1,(t-.34f)*1.55f)));
+        truck.localPosition=new Vector3(162,35,Mathf.Lerp(-1165,-991,Mathf.SmoothStep(0,1,(t-.34f)*1.55f)));
+    }
+    static void Air(Color sky,Color horizon,Color floor,Color mist,float haze)
+    {
+        RenderSettings.ambientSkyColor=sky;
+        RenderSettings.ambientEquatorColor=horizon;
+        RenderSettings.ambientGroundColor=floor;
+        RenderSettings.fogColor=mist;
+        RenderSettings.fogDensity=haze;
     }
     public void Dispose()
     {
         if(sun){sun.color=moon;sun.intensity=intensity;}
+        Air(sky,horizon,floor,mist,haze);
         if(music)music.volume=volume;
         if(root)Object.Destroy(root.gameObject);
         if(diesel) Object.Destroy(diesel);

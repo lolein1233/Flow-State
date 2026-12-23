@@ -36,7 +36,7 @@ public sealed partial class ObraMission
 
     void PaintMorning()
     {
-        morning ??= new ObraMorning(workers[0]);
+        morning ??= new ObraMorning(workers[0], transform.position);
         dawn = Mathf.Min(1,dawn + Time.deltaTime/32);
         morning.Tick(dawn);
     }
@@ -72,7 +72,7 @@ public sealed partial class ObraMission
             case Step.Sign:
                 morning?.Dispose();
                 morning=null;
-                ChangeStep(Step.Leave);
+                BeginDescent();
                 break;
             case Step.Explore: ChangeStep(Step.Escape); break;
             case Step.Lookout: ChangeStep(Step.Court); break;

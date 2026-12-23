@@ -21,6 +21,7 @@ internal sealed partial class ObraSequence
     bool flipping, returning;
     bool swept, official, couldMove, couldPaint, secondShot, paused;
     Vector3 initialPosition, focus, wall, street, normal;
+    readonly Vector3 site;
     Quaternion initialRotation;
     float initialFov, time, framing;
     public bool Playing { get; private set; }
@@ -30,13 +31,14 @@ internal sealed partial class ObraSequence
     public float SweepTime => Ease((time-CampaignCut)/SweepDuration);
 
     public ObraSequence(FPSController player, Camera camera, TMP_FontAsset print,
-        Transform notice, AudioClip hiss)
+        Transform notice, AudioClip hiss, Vector3 site)
     {
         this.player = player;
         this.camera = camera;
         this.print = print;
         this.notice = notice;
         this.hiss = hiss;
+        this.site = site;
         motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
         BindNotice();
     }
@@ -140,8 +142,8 @@ internal sealed partial class ObraSequence
 
     void Panorama(float u)
     {
-        Vector3 eye = Vector3.Lerp(new Vector3(206, 79, -991), new Vector3(199, 59, -939), u);
-        Vector3 target = Vector3.Lerp(new Vector3(176, 36, -1025), street + new Vector3(-7, 21, 0), Ease(u * 1.18f));
+        Vector3 eye = site + Vector3.Lerp(new Vector3(206, 79, -991), new Vector3(199, 59, -939), u);
+        Vector3 target = Vector3.Lerp(site + new Vector3(176, 36, -1025), street + new Vector3(-7, 21, 0), Ease(u * 1.18f));
         Shot(eye, target, Mathf.Lerp(65, 56, u), 0);
     }
 
@@ -190,7 +192,7 @@ internal sealed partial class ObraSequence
         // También al avanzar el reloj directamente al segundo plano.
         ResetNotice();
         var body = player.transform.position;
-        var corner = new Vector3(148,36.7f,-978);
+        var corner = site + new Vector3(148,36.7f,-978);
         float crane = Ease((u-.033f)/.3f);
         float track = Ease((u-.26f)/.6f);
         var facing = player.transform.forward;
@@ -205,7 +207,7 @@ internal sealed partial class ObraSequence
         var streetEye = Vector3.Lerp(body+orbit+Vector3.up*Mathf.Lerp(1.05f,10,crane),
             corner+new Vector3(6,2.8f,0),track);
         Vector3 streetTarget = Vector3.Lerp(body+Vector3.up*(1-crane)*.94f,
-            new Vector3(135,36.5f,-978),Ease((u-.27f)/.57f));
+            site + new Vector3(135,36.5f,-978),Ease((u-.27f)/.57f));
         Shot(streetEye,streetTarget,Mathf.Lerp(31,48,crane),motion*2*Mathf.Sin(u*Mathf.PI));
     }
 

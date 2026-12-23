@@ -39,10 +39,6 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
-    - _Order:
-        m_Texture: {fileID: 0}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
     - _Slogan:
         m_Texture: {fileID: 2800000, guid: da80e69362d3f174a8908ffb78fb915e, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -59,14 +55,9 @@ Material:
     m_Floats:
     - _Cross: 0
     - _From: 0
-    - _Loop: 0
-    - _Return: 0
     - _Reveal: 0
-    - _Rotated: 0
-    - _Rows: 6
     - _To: 1
     m_Colors:
     - _Grid: {r: 18, g: 5, b: 0, a: 0}
-    - _PrintScale: {r: 1, g: 0.528, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

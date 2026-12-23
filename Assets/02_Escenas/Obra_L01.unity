@@ -13563,7 +13563,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -4713316740246338042, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
-      value: 3
+      value: 8
       objectReference: {fileID: 0}
     - target: {fileID: -4610349551031881032, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
@@ -13571,7 +13571,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -4457039558092381298, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
-      value: 3
+      value: 8
       objectReference: {fileID: 0}
     - target: {fileID: -3403885982159445880, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
@@ -13583,7 +13583,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -2311357767683853706, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
-      value: 3
+      value: 8
       objectReference: {fileID: 0}
     - target: {fileID: -1943332634406156747, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_IsActive
@@ -13601,6 +13601,18 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -1007861962694683625, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: ac69172d153165a41a2477556d90df68, type: 2}
+    - target: {fileID: -1007861962694683625, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
+      propertyPath: 'm_Materials.Array.data[1]'
+      value: 
+      objectReference: {fileID: 2100000, guid: ac69172d153165a41a2477556d90df68, type: 2}
+    - target: {fileID: -1007861962694683625, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
+      propertyPath: 'm_Materials.Array.data[2]'
+      value: 
+      objectReference: {fileID: 2100000, guid: ac69172d153165a41a2477556d90df68, type: 2}
     - target: {fileID: -175115871984935272, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: 'm_Materials.Array.data[1]'
       value: 
@@ -13673,6 +13685,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6418168828102825888, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
+      propertyPath: m_Layer
+      value: 8
+      objectReference: {fileID: 0}
     - target: {fileID: 6434719047017413133, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
       value: 3
@@ -13683,7 +13699,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6614934664667909245, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_Layer
-      value: 3
+      value: 8
       objectReference: {fileID: 0}
     - target: {fileID: 7506153858961251858, guid: 9b9c3f04435f53c42b7f33c2b02ccfdd, type: 3}
       propertyPath: m_IsActive
@@ -120143,7 +120159,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4293523967
   m_fontColor: {r: 1, g: 0.9764706, b: 0.9137255, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -120156,7 +120172,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -120183,13 +120199,13 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
-  m_ActiveFontFeatures: 00000000
+  m_ActiveFontFeatures: 
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
   m_EmojiFallbackSupport: 1
   m_parseCtrlCharacters: 1
-  m_isOrthographic: 0
+  m_isOrthographic: 1
   m_isCullingEnabled: 0
   m_horizontalMapping: 0
   m_verticalMapping: 0
@@ -194335,7 +194351,7 @@ Canvas:
   m_OverridePixelPerfect: 0
   m_SortingBucketNormalizedSize: 0
   m_VertexColorAlwaysGammaSpace: 0
-  m_AdditionalShaderChannelsFlag: 0
+  m_AdditionalShaderChannelsFlag: 25
   m_UpdateRectTransformForStandalone: 0
   m_SortingLayerID: 0
   m_SortingOrder: 0
@@ -239920,7 +239936,7 @@ Transform:
   m_GameObject: {fileID: 1481260132}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0, y: 2.46, z: 4.13}
+  m_LocalPosition: {x: -0, y: 2.87, z: 4.13}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -239945,8 +239961,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 5.1947727, y: 3.5650864, z: 0.5}
-  m_Center: {x: -0.000014305117, y: -0.6057825, z: 0.14343834}
+  m_Size: {x: 5.2728667, y: 4.3156433, z: 0.5}
+  m_Center: {x: -0.039061274, y: -0.92420197, z: 0.14343834}
 --- !u!114 &1481260135
 MonoBehaviour:
   m_ObjectHideFlags: 0

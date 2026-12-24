@@ -31,18 +31,7 @@ internal sealed class ObraGuardia
         animator.transform.localScale = source.transform.lossyScale;
         animator.SetFloat(Rate,1);
         animator.SetBool(Grounded,true);
-        // Uniforme azul marino. La cinta reflectante del chaleco se conserva.
-        foreach (var part in animator.GetComponentsInChildren<MeshRenderer>(true))
-            if (part.name.Contains("casco")) part.sharedMaterial = uniform;
-        var cloth = new MaterialPropertyBlock();
-        cloth.SetColor(Tint,new Color(.16f,.24f,.46f));
-        foreach (var skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            var mats = skin.sharedMaterials;
-            for (int i=0; i<mats.Length; i++)
-                if (mats[i] && (mats[i].name.StartsWith("PANTALON") || mats[i].name.StartsWith("TORSO") ||
-                    mats[i].name.StartsWith("ZAPATOS") || mats[i].name.StartsWith("GORRO"))) skin.SetPropertyBlock(cloth,i);
-        }
+        Dress(animator,uniform);
         torch = new ObraReflector(parent);
         voice = Root.gameObject.AddComponent<AudioSource>();
         voice.clip = whistle;
@@ -54,6 +43,22 @@ internal sealed class ObraGuardia
         clock = phase;
     }
 
+    // Uniforme azul marino. La cinta reflectante del chaleco se conserva.
+    public static void Dress(Animator actor, Material uniform)
+    {
+        foreach (var part in actor.GetComponentsInChildren<MeshRenderer>(true))
+            if (part.name.Contains("casco")) part.sharedMaterial = uniform;
+        var cloth = new MaterialPropertyBlock();
+        cloth.SetColor(Tint,new Color(.16f,.24f,.46f));
+        foreach (var skin in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            var mats = skin.sharedMaterials;
+            for (int i=0; i<mats.Length; i++)
+                if (mats[i] && (mats[i].name.StartsWith("PANTALON") || mats[i].name.StartsWith("TORSO") ||
+                    mats[i].name.StartsWith("ZAPATOS") || mats[i].name.StartsWith("GORRO"))) skin.SetPropertyBlock(cloth,i);
+        }
+    }
+
     Vector3 Eyes => Root.position + Vector3.up*2.55f;
 
     public void Watch(Transform a, Transform b)
@@ -62,7 +67,13 @@ internal sealed class ObraGuardia
         Place(from,from+a.forward);
     }
 
-    void Place(Vector3 point, Vector3 facing)
+    public void Show(bool on)
+    {
+        Root.gameObject.SetActive(on);
+        if (!on) torch.Hide();
+    }
+
+    public void Place(Vector3 point, Vector3 facing)
     {
         Root.SetPositionAndRotation(point,Heading(facing-point,Root.rotation));
         hop = 0;

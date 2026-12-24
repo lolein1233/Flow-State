@@ -112,7 +112,9 @@ public class GraffitiRaycastUI : MonoBehaviour
             fps.EnterGraffitiMode();
         UpdatePromptText();
         bool graffitiActive = fps != null && fps.IsGraffitiMode();
-        SetPromptVisible(ShowSurfacePrompt && canDetectGraffitiSurface && !isPainting && !graffitiActive);
+        SetPromptVisible(ShowSurfacePrompt && canDetectGraffitiSurface && !isPainting && !graffitiActive &&
+            // Trepando, la tecla la muestra el cartel de objetivo.
+            (fps == null || !fps.IsClimbing() && !fps.IsParkouring()));
     }
 
     public bool CanPaint() => canPaint;

@@ -14,6 +14,7 @@ namespace FlowState.Rendering
         public static readonly int EmotionEnergy = Shader.PropertyToID("_FSSRS_EmotionEnergy");
         public static readonly int PaletteInfluence = Shader.PropertyToID("_FSSRS_PaletteInfluence");
 
+        public static readonly int Opacity = Shader.PropertyToID("_FSSRS_Opacity");
         public static readonly int OutlineColor = Shader.PropertyToID("_OutlineColor");
         public static readonly int OutlineIntensity = Shader.PropertyToID("_OutlineIntensity");
         public static readonly int OutlineThickness = Shader.PropertyToID("_OutlineThickness");

@@ -5,7 +5,7 @@ using UnityEngine;
 [DisallowMultipleComponent, DefaultExecutionOrder(160)]
 public sealed partial class ObraMission : MonoBehaviour
 {
-    public enum Step { Tutorial, Approach, Stealth, Prime, Climb, Sign, Leave, Explore, FreePractice, Escape, Lookout, Court, Evade }
+    public enum Step { Tutorial, Approach, Stealth, Prime, Climb, Sign, Leave, Explore, FreePractice, Escape, Court, Evade, Car, Alley, Ledge, Roof }
 
     [SerializeField] FPSController player;
     [SerializeField] Camera view;
@@ -13,6 +13,8 @@ public sealed partial class ObraMission : MonoBehaviour
     [SerializeField] Transform[] approach;
     [SerializeField] Transform[] infiltration;
     [SerializeField] StealthPatrol[] workers;
+    [Tooltip("Los guardias sólo ven y oyen al jugador dentro de esta caja: desde el portón hacia adentro.")]
+    [SerializeField] Bounds zonaVigilada;
     [SerializeField] Collider[] primerWalls;
     [SerializeField] Transform[] primerMarkers;
     [System.Serializable]
@@ -38,6 +40,12 @@ public sealed partial class ObraMission : MonoBehaviour
     [SerializeField] CanvasGroup hud;
     [SerializeField] TMP_Text heading;
     [SerializeField] TMP_Text objective;
+    [Tooltip("Letra del cartel de objetivo: una para el título y otra para lo que hay que hacer.")]
+    [SerializeField] TMP_FontAsset letraTitulos, letraContenido;
+    [Tooltip("Letra de los textos y teclas de las fichas de la mochila, los lápices y el rodillo.")]
+    [SerializeField] TMP_FontAsset letraFichas;
+    [Tooltip("Letra del título de las tarjetas de teclas: movimiento y sigilo.")]
+    [SerializeField] TMP_FontAsset letraRotulos;
     [SerializeField] CiudadNuevaWorldCue wayfinder;
     [SerializeField] Sprite maikolCan;
     [SerializeField] Texture2D notebookAtlas;
@@ -61,9 +69,8 @@ public sealed partial class ObraMission : MonoBehaviour
     bool atGroundAfterSign;
     GraffitiRaycastUI aim;
     MissionSticker sticker;
-    string enterHint, rollerHint, signHint, colorHint;
+    string enterHint, rollerHint, signHint, colorHint, notebookHint;
     string[][] primerLabels;
-    readonly string[] signLabels = new string[SignCells + 1];
     readonly string[] wallLabels = new string[SignCells + 1];
     internal bool PracticeNearby { get; set; }
 
@@ -76,8 +83,9 @@ public sealed partial class ObraMission : MonoBehaviour
         body = player.GetComponent<CharacterController>();
         quick = player.GetComponent<GraffitiQuickPainter>();
         aim = player.GetComponent<GraffitiRaycastUI>();
-        sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view);
-        sequence = new ObraSequence(player, view, objective.font, notice, sprayCut, transform.position);
+        TextFont = objective.font;
+        sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido, letraFichas);
+        sequence = new ObraSequence(player, view, TextFont, notice, sprayCut, transform.position);
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
         primerLabels = new string[primerWalls.Length][];
         for (int i = 0; i < primerCoverage.Length; i++)
@@ -85,13 +93,12 @@ public sealed partial class ObraMission : MonoBehaviour
             primerCoverage[i] = new HashSet<Vector3Int>();
             primerLabels[i] = new string[PrimerCells+1];
             for (int j = 0; j <= PrimerCells; j++)
-                primerLabels[i][j] = $"Muro {i+1} de {primerWalls.Length}   /   {j*100/PrimerCells}%";
+                primerLabels[i][j] = $"Muro {i+1}/{primerWalls.Length} · {j*100/PrimerCells}%";
         }
-        for (int i = 0; i <= SignCells; i++)
-        {
-            signLabels[i] = $"Pinta el cartel   /   {i*100/SignCells}%";
-            wallLabels[i] = $"Pinta el muro   /   {i*100/SignCells}%";
-        }
+        for (int i = 0; i <= SignCells; i++) wallLabels[i] = $"Pinta · {i*100/SignCells}%";
+        PrepareFreeWalls();
+        if (zonaVigilada.size != Vector3.zero)
+            foreach (var worker in workers) worker.Watch = zonaVigilada;
         recovery = start;
         fallPeak = player.transform.position.y;
     }
@@ -106,10 +113,11 @@ public sealed partial class ObraMission : MonoBehaviour
     {
         var open = player.Backpack.OpenKey.ToString().ToUpperInvariant();
         string key = player.graffitiModeKey.ToString().ToUpperInvariant();
-        enterHint = $"[{key}]   Modo graffiti";
-        colorHint = $"[{key}]   Cambia el color";
-        rollerHint = $"[{open}]   Elige el rodillo";
-        signHint = $"[{open}]   Lata o plumón";
+        enterHint = $"[{key}]   Pinta";
+        colorHint = $"[{key}]   Color";
+        rollerHint = $"[{open}]   Rodillo";
+        signHint = $"[{open}]   Lata";
+        notebookHint = $"[{open}]   Mochila";
     }
 
     void OnDisable()
@@ -118,7 +126,7 @@ public sealed partial class ObraMission : MonoBehaviour
         morning?.Dispose(); morning = null;
         DismissGuards(false);
         CloseSite();
-        chase?.Reset();
+        glare?.Hide();
         GraffitiSurfaceCanvas.StampApplied -= OnStamp;
         if (aim && aim.ConstructionAim)
         {
@@ -132,8 +140,10 @@ public sealed partial class ObraMission : MonoBehaviour
     void OnDestroy()
     {
         ascent?.Dispose();
+        keyCard?.Dispose();
         sequence?.Dispose();
-        chase?.Dispose();
+        glare?.Dispose();
+        if (maskInk) Destroy(maskInk);
     }
 
     internal void BeginApproach(Transform exit)
@@ -145,11 +155,21 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void Update()
     {
-        if (sequence.Playing || PauseMenuController.GameplayInputBlocked || GraffitiBackpack.InputBlocked || quick.BookOpen) return;
+        if (Finished || sequence.Playing || PauseMenuController.GameplayInputBlocked) return;
+        bool guided = player.Backpack.Guiding;
+        if (!guided && (GraffitiBackpack.InputBlocked || quick.BookOpen)) return;
+        if (Picking || guided)
+        {
+            // Leer la ficha no cuesta que te vean.
+            reprieve = Mathf.Max(reprieve,2.4f);
+            return;
+        }
         RecoverAfterFall();
         switch (CurrentStep)
         {
             case Step.Approach:
+                TagFreeWalls();
+                if (PresentSite()) break;
                 if (Follow(approach, 7f))
                 {
                     recovery = approach[approach.Length - 1];
@@ -157,6 +177,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 }
                 break;
             case Step.Stealth:
+                if (Sneak()) break;
                 if (player.IsListening && WorkerIsAudible()) heardSteps = true;
                 if (heardSteps && Follow(infiltration, 3.2f) && player.IsCrouched && !WorkerIsAlerted())
                 {
@@ -169,9 +190,11 @@ public sealed partial class ObraMission : MonoBehaviour
                 if (UnprimedWall() < 0 && !player.IsGraffitiMode()) ChangeStep(Step.Climb);
                 break;
             case Step.Climb:
+                TagFreeWalls();
                 if (!ScanBuilding()) ClimbRoute();
                 break;
             case Step.Sign:
+                ShowNotebook();
                 if (HasFinishedPiece(billboard) && quick.CurrentPiece != lastPiece)
                 {
                     var piece = lastPiece = quick.CurrentPiece;
@@ -194,7 +217,6 @@ public sealed partial class ObraMission : MonoBehaviour
                 if (!player.IsGraffitiMode() && body.isGrounded && Follow(district, 8f))
                 {
                     recovery = district[district.Length - 1];
-                    chase ??= new ObraDistrict(barrio);
                     sequence.Begin(true, paintBounds, billboard, recovery.position);
                 }
                 break;
@@ -204,9 +226,24 @@ public sealed partial class ObraMission : MonoBehaviour
             case Step.Evade:
                 Evade();
                 break;
-            case Step.Lookout:
             case Step.Court:
-                VisitBlock();
+                VisitCrew();
+                break;
+            case Step.Car:
+                TagFreeWalls();
+                HeadToCar();
+                break;
+            case Step.Alley:
+                HeadDownAlley();
+                break;
+            case Step.Ledge:
+                ClimbLedges();
+                break;
+            case Step.Roof:
+                PaintRoof();
+                break;
+            case Step.FreePractice:
+                PracticeOnFacade();
                 break;
             case Step.Escape:
                 Escape();
@@ -216,6 +253,8 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void LateUpdate()
     {
+        if (Finished) return;
+        ShowKeyCards();
         DirectEmotion();
         sequence.Skate();
         if (sequence.Playing)
@@ -223,22 +262,32 @@ public sealed partial class ObraMission : MonoBehaviour
             if (morning!=null && !PauseMenuController.GameplayInputBlocked) PaintMorning();
             hud.alpha = 0f;
             wayfinder.Hide(true);
+            if (burbujaCrew) burbujaCrew.Hide(true);
             if (sequence.Advance())
             {
-                chase?.Reset();
+                glare?.Hide();
                 AfterFilm();
             }
             else if (sequence.ShowSweep)
-                chase.Reveal(sequence.SweepTime,player.transform.position);
+                PointStreetCamera(sequence.SweepTime);
+            ShowMasks();
             return;
         }
         bool blocked = (CurrentStep == Step.Tutorial && !PracticeNearby) || PauseMenuController.GameplayInputBlocked ||
-            GraffitiBackpack.InputBlocked || quick.BookOpen;
+            GraffitiBackpack.InputBlocked || quick.BookOpen || Picking;
         hud.alpha = blocked ? 0f : 1f;
         Transform marker = blocked || player.IsGraffitiMode() || player.IsListening || CurrentStep == Step.Tutorial
             ? null : CurrentMarker();
         var point = marker ? marker.position : Vector3.zero;
         float size = 1f;
+        var tool = marker ? marker.GetComponent<ObraHerramienta>() : null;
+        if (tool)
+        {
+            // Con el objeto a mano manda su burbuja; de lejos, la máscara va por encima.
+            point.y += 1.5f;
+            if (tool.AtHand) marker = null;
+        }
+        if (OfferTalk(blocked)) marker = null;
         if (marker && CurrentStep == Step.Climb && usarAndamiosInteriores)
         {
             // Aim for the front edge of each deck, leaving the landing trigger inside it.
@@ -251,8 +300,21 @@ public sealed partial class ObraMission : MonoBehaviour
             }
             else point.y += .35f;
         }
-        if (marker) wayfinder.ShowWaypoint(view, body, marker, point, size);
+        // La máscara va a media escala, no enterrada en su pie.
+        if (marker && CurrentStep == Step.Roof && marker != Board.transform) point.y += 2.2f;
+        // El rastro llega al pie del auto; la máscara flota sobre el techo.
+        if (marker && CurrentStep == Step.Car && routeIndex > 0) point = techoAuto.bounds.center+Vector3.up*.7f;
+        // En las dos huidas se corre por un circuito marcado, no por el camino más corto.
+        if (marker && CurrentStep == Step.Evade && !atGroundAfterSign)
+            wayfinder.ShowWaypoint(view, body, marker, point, size, fugaAndamio, routeIndex, LevelEnd(routeIndex));
+        else if (marker && CurrentStep == Step.Escape && !OnFacade)
+            wayfinder.ShowWaypoint(view, body, marker, point, size, Route, routeIndex, BlockEnd);
+        // Trepando, el trazo pasa por los agarres que siguen. Cada uno que se alcanza lo vuelve a pintar.
+        else if (marker && OnFacade) wayfinder.ShowWaypoint(view, body, marker, point, size, barrio.cornisas, System.Array.IndexOf(barrio.cornisas,marker), barrio.cornisas.Length-1, climb: true);
+        else if (marker && CurrentStep == Step.Ledge && routeIndex > 0) wayfinder.ShowWaypoint(view, body, marker, point, size, subida, routeIndex, subida.Length-1, climb: true);
+        else if (marker) wayfinder.ShowWaypoint(view, body, marker, point, size, stampOnly: player.IsOnLedge);
         else wayfinder.Hide(true);
+        ShowMasks();
         if (!blocked) ShowObjective();
     }
 
@@ -268,8 +330,9 @@ public sealed partial class ObraMission : MonoBehaviour
         {
             RecordPaint(point.Value);
             AddCell(signCoverage, point.Value, 0.20f);
-            billboardComplete |= signCoverage.Count >= SignCells;
         }
+        if (Marking && point.HasValue) InkFreeWall(surface, point.Value);
+        if (CurrentStep == Step.Roof && point.HasValue) InkRoof(surface, point.Value);
         if (CurrentStep != Step.Prime || point.HasValue) return;
 
         var stamp = canvas.GetLocalStamp(canvas.GetStampCount() - 1);
@@ -300,6 +363,21 @@ public sealed partial class ObraMission : MonoBehaviour
         foreach (var worker in workers)
             if (worker.HasListeningEcho) return true;
         return false;
+    }
+
+    float sighted, sneakGrace;
+
+    // Una mirada suelta se perdona. Quedarse a la vista devuelve al portón, con un respiro para volver a esconderse.
+    bool Sneak()
+    {
+        sneakGrace = Mathf.Max(0,sneakGrace-Time.deltaTime);
+        sighted = sneakGrace > 0 ? 0 : Mathf.Max(0,sighted + (WorkerIsAlerted() ? Time.deltaTime : -2*Time.deltaTime));
+        if (sighted < 2.6f || !body.isGrounded) return false;
+        sighted = 0;
+        sneakGrace = 3;
+        routeIndex = 0;
+        ResetToCheckpoint();
+        return true;
     }
 
     bool WorkerIsAlerted()
@@ -338,7 +416,7 @@ public sealed partial class ObraMission : MonoBehaviour
             }
             else
             {
-                float radius = i == interior.Length - 2 ? .8f : stop.checkpoint ? 4.6f :
+                float radius = i == interior.Length - 2 ? .8f : i == pisoVigilado ? 6.5f : stop.checkpoint ? 4.6f :
                     usarAndamiosInteriores && stop.target.position.y > 70 ? .65f :
                     usarAndamiosInteriores && stop.target.position.y > 54 ? 1.22f : 2.4f;
                 if (!Near(stop.target, radius)) continue;
@@ -354,36 +432,48 @@ public sealed partial class ObraMission : MonoBehaviour
         }
     }
 
-    const int FirstMural = 3, Kiosk = 6, Gallery = 9, SecondMural = 10;
-    ObraDistrict chase;
+    const int FirstMural = 3, Kiosk = 6, Awning = 7, HighBalcony = 8, Gallery = 9, SecondMural = 10;
+    int streetClimb;
+    bool OnFacade => CurrentStep == Step.Escape && routeIndex == HighBalcony && barrio.cornisas.Length > 0;
+    Transform[] Route => barrio.recorrido;
+    ObraReflector glare;
+    float spottedAt = float.NegativeInfinity;
     float escapedAt = float.NegativeInfinity;
     readonly HashSet<Vector3Int> districtInk = new();
     bool marked;
     bool AtMural => CurrentStep == Step.Escape && (routeIndex == FirstMural || routeIndex == SecondMural);
-    Collider TargetWall => chase.walls[routeIndex == FirstMural ? 0 : 1];
+    Collider TargetWall => barrio.muros[routeIndex == FirstMural ? 0 : 1];
 
     void NextBlock()
     {
         routeIndex++;
         marked = false;
         districtInk.Clear();
-        if (routeIndex == chase.route.Length)
+        // Pintada la galería ya no queda carrera: a la calle, a hablar con la crew.
+        if (routeIndex > SecondMural)
         {
-            chase.Reset();
-            ReachLookout();
+            ReachCrew();
             return;
         }
         aim.ConstructionAim = AtMural;
         aim.ShowSurfacePrompt = !AtMural;
     }
 
+    // En la película, la cámara de la calle prende su foco sobre el jugador y lo lleva hasta el pasaje.
+    void PointStreetCamera(float progress)
+    {
+        glare ??= new ObraReflector();
+        var goal = Vector3.Lerp(player.transform.position,Route[0].position,Mathf.SmoothStep(0,1,(progress-.2f)/.8f));
+        goal.y = Route[0].position.y+.07f;
+        glare.Illuminate(camarasCalle[camarasCalle.Length-1].position,goal,1,4.5f);
+    }
+
     void Escape()
     {
-        if (routeIndex > Kiosk && routeIndex <= SecondMural && body.isGrounded &&
-            !player.IsClimbing() && !player.IsParkouring() && body.bounds.min.y < 39)
+        // Desde el quiosco se sigue por arriba: caer a la calle devuelve al último punto alcanzado.
+        if (routeIndex > Kiosk && body.isGrounded && !player.IsClimbing() && !player.IsParkouring() && Feet < 39)
         {
             if (player.IsGraffitiMode()) player.ExitGraffitiMode();
-            chase.Reset();
             ResetToCheckpoint();
             return;
         }
@@ -393,31 +483,27 @@ public sealed partial class ObraMission : MonoBehaviour
             if (marked && !player.IsGraffitiMode() && body.isGrounded)
             {
                 Reward(routeIndex == FirstMural ? "afiche" : "galeria",3,2);
-                recovery = chase.route[routeIndex == FirstMural ? 2 : Gallery];
+                recovery = Route[routeIndex == FirstMural ? 2 : Gallery];
                 NextBlock();
             }
             return;
         }
 
-        int next = chase.Detour(player.transform.position,routeIndex);
-        if (next != routeIndex)
-        {
-            routeIndex = next;
-            recovery = chase.route[next-1];
-        }
-        bool caught = chase.Sweep(player.transform.position,routeIndex,Time.deltaTime);
-        spotted |= chase.Exposure > .35f;
+        bool caught = WatchStreet();
+        spotted |= streetExposure > .35f;
+        streetClimb = OnFacade ? ReachedPoint(barrio.cornisas,streetClimb) : 0;
         if (!body.isGrounded || player.IsParkouring() || player.IsClimbing()) return;
         if (caught)
         {
             if (player.IsGraffitiMode()) player.ExitGraffitiMode();
-            chase.Reset(true);
+            spottedAt = Time.time;
+            ResetStreet();
             ResetToCheckpoint();
             return;
         }
         if (player.IsGraffitiMode()) return;
-        var stop = chase.route[routeIndex];
-        if (routeIndex >= Kiosk && routeIndex <= Gallery)
+        var stop = Route[routeIndex];
+        if (routeIndex >= Kiosk)
         {
             // Allow a running landing anywhere across the width, but never underneath a deck.
             var foot = stop.InverseTransformPoint(player.transform.position);
@@ -425,40 +511,44 @@ public sealed partial class ObraMission : MonoBehaviour
                 Mathf.Abs(foot.x) > 2.96f ||
                 foot.z < -(routeIndex == Kiosk ? 3.32f : 3.24f) || foot.z > 7f) return;
         }
-        else if (!Near(stop,routeIndex == Kiosk-1 ? 2.85f : 5.5f)) return;
+        else
+        {
+            // Las esquinas sólo guían: vale cualquiera hasta el mural o la escala.
+            int gate = routeIndex < FirstMural ? FirstMural-1 : Kiosk-1;
+            int reached = gate;
+            while (reached >= routeIndex && !Near(Route[reached],reached == Kiosk-1 ? 2.85f : 5.5f)) reached--;
+            // Al primer muro se puede llegar por cualquier lado: estar frente a él también vale.
+            if (routeIndex < FirstMural && Near(barrio.muros[0].transform,12)) reached = gate;
+            if (reached < routeIndex) return;
+            routeIndex = reached;
+            stop = Route[reached];
+        }
         recovery = stop;
         NextBlock();
-        if (AtMural) chase.Reset();
     }
 
     void ShowEscape(bool painting)
     {
+        const string title = "A LA FUGA";
         if (AtMural)
-        {
-            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "02 / LA GALERÍA",
-                marked ? "Muro listo" : wallLabels[districtInk.Count],
-                marked ? "[ESC]   Guarda la lata" :
-                player.Backpack.Equipped == BackpackItem.Rodillo ? signHint :
-                aim.GetHit().collider != TargetWall ? "Apunta al muro claro" :
-                !painting ? enterHint : !aim.CanPaint() ? "Acércate al muro" : "Mantén clic y pinta");
-            return;
-        }
-        if (chase.Caught)
-            sticker.Show("TE PILLARON","Espera el barrido","Cruza cuando pase");
-        else if (chase.Hint != null && !chase.Seen)
-            sticker.Show("A LA FUGA",chase.Hint,chase.route[routeIndex].name);
-        else if (chase.Seen)
-            sticker.Show("CIUDAD CLARA","¡Sal del foco!",chase.Exposure > .6f ? "¡Corre!" : "Busca sombra");
-        else if (routeIndex <= 2)
-            sticker.Show("A LA FUGA",chase.route[routeIndex].name,routeIndex == 1 ? "[ESPACIO]   Salta" : "Esquiva la luz");
+            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "EL ÚLTIMO TECHO", marked ? "Muro listo" : wallLabels[districtInk.Count],
+                marked ? SaveHint : PaintHint(TargetWall,painting));
+        else if (Time.time-spottedAt < 1.6f)
+            sticker.Show("TE PILLARON","Deja pasar el foco","");
+        else if (streetExposure > .05f)
+            sticker.Show("TE ENFOCAN",streetExposure > .6f ? "¡Corre!" : "Sal de la luz","");
+        else if (routeIndex < FirstMural)
+            sticker.Show(title,"Llega al muro",TrailHint);
         else if (routeIndex < Kiosk)
-            sticker.Show("AL QUIOSCO",chase.route[routeIndex].name,routeIndex == 4 ? "Vuelve por el pasaje" : "Mira la escala");
+            sticker.Show(title,"Ve al quiosco",TrailHint);
         else if (routeIndex == Kiosk)
-            sticker.Show("AL QUIOSCO","Trepa por la escala",player.IsClimbing() ? "Mantén [W]" : "[W] + [ESPACIO]");
-        else if (routeIndex <= Gallery)
-            sticker.Show("POR ARRIBA","Salta a la siguiente","[SHIFT] + [ESPACIO]");
+            sticker.Show(title,"Súbete al quiosco",player.IsClimbing() ? HoldHint : GrabHint);
+        else if (OnFacade)
+            ShowClimb("Cruza por arriba");
+        else if (routeIndex == Gallery && Feet > Route[Gallery].position.y+2)
+            sticker.Show(title,"Baja al último techo","[ESPACIO]   Salta");
         else
-            sticker.Show("PIÉRDELOS",chase.route[routeIndex].name,"Esquiva el foco");
+            sticker.Show(title,routeIndex == Awning ? "Salta al toldo" : "Sigue por arriba","[SHIFT] + [ESPACIO]");
     }
 
     void RecoverAfterFall()
@@ -470,8 +560,9 @@ public sealed partial class ObraMission : MonoBehaviour
         }
         float height = player.transform.position.y;
         fallPeak = Mathf.Max(fallPeak, height);
-        // A running jump off the last awning adds the jump arc to the intended 6.7 m drop.
-        bool galleryExit = CurrentStep == Step.Escape && routeIndex == SecondMural + 1;
+        // A running jump off the last awning, the footbridge or the alley wall adds the jump arc to a 7 m drop.
+        bool galleryExit = CurrentStep == Step.Court || CurrentStep == Step.Car || CurrentStep == Step.Alley || CurrentStep == Step.Ledge || CurrentStep == Step.Roof ||
+            CurrentStep == Step.Escape && routeIndex >= HighBalcony;
         // Jumping off the sign's walkway, or one scaffold level down, is part of the way back.
         bool descent = CurrentStep == Step.Leave || CurrentStep == Step.Evade;
         float limit = galleryExit || descent ? MajorFall + player.jumpHeight + .5f : MajorFall;
@@ -485,7 +576,8 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void ResetToCheckpoint()
     {
-        if (!player.TryTeleportToGround(recovery)) return;
+        if (OnFacadeStep && lastLedge) player.HangOn(lastLedge,lastLedgeAt);
+        else if (!player.TryTeleportToGround(recovery)) return;
         fallPeak = player.transform.position.y;
         RegroupGuards();
     }
@@ -514,8 +606,10 @@ public sealed partial class ObraMission : MonoBehaviour
     {
         if (CurrentStep == Step.Climb || CurrentStep == Step.Prime) ResetWatch();
         CurrentStep = next;
+        // El cartel de la obra se hace con la libreta: así se aprende el graffiti rápido.
+        if (player.Backpack) player.Backpack.Suggested = next == Step.Sign ? BackpackItem.Libreta : null;
         routeIndex = 0;
-        aim.ConstructionAim = next == Step.Prime || next == Step.Sign;
+        aim.ConstructionAim = next == Step.Prime || next == Step.Sign || next == Step.Roof;
         aim.ShowSurfacePrompt = !aim.ConstructionAim;
     }
 
@@ -523,9 +617,10 @@ public sealed partial class ObraMission : MonoBehaviour
     {
         switch (CurrentStep)
         {
-            case Step.Approach: return approach[routeIndex];
+            case Step.Approach: return PencilsAhead ? lapices.transform : approach[routeIndex];
             case Step.Stealth: return infiltration[routeIndex];
             case Step.Prime:
+                if (NeedsRoller) return rodillo.transform;
                 int wall = UnprimedWall();
                 return wall >= 0 ? primerMarkers[wall] : null;
             case Step.Climb:
@@ -534,10 +629,13 @@ public sealed partial class ObraMission : MonoBehaviour
                     !Near(interior[routeIndex - 1].target, 1.6f))
                     return interior[routeIndex - 1].target;
                 return interior[routeIndex].target;
-            case Step.Lookout: return onRoof ? lookout : stairs;
-            case Step.Court: return onRoof ? lookout : court;
+            case Step.Court: return court;
+            case Step.Car: return routeIndex == 0 ? pasarela : techoAuto.transform;
+            case Step.Alley: return callejon[routeIndex];
+            case Step.Ledge: return subida[routeIndex];
+            case Step.Roof: return marked ? null : AtBoard ? Board.transform : escalasAzotea[routeIndex];
             case Step.Explore: return district[routeIndex];
-            case Step.Escape: return chase.route[routeIndex];
+            case Step.Escape: return OnFacade ? barrio.cornisas[Mathf.Min(streetClimb,barrio.cornisas.Length-1)] : Route[BlockEnd];
             case Step.Sign: return billboardMarker;
             case Step.Leave:
             case Step.Evade: return EscapeMarker;
@@ -545,111 +643,140 @@ public sealed partial class ObraMission : MonoBehaviour
         }
     }
 
+    // Muro de la micro, techo del quiosco, toldo y el muro sobre el último techo.
+    int BlockEnd => routeIndex <= FirstMural ? FirstMural : routeIndex <= Kiosk ? Kiosk :
+        routeIndex == Awning && barrio.cornisas.Length > 0 ? Awning : SecondMural;
+
+    // El cartel se lee de reojo: meta, una acción y una tecla. Sin nombres de piezas.
+    const string TrailHint = "[V]   Rastro", SaveHint = "[ESC]   Guarda", HoldHint = "Mantén [W]", GrabHint = "[W] + [ESPACIO]", TakeHint = "[E]   Tómalo";
+
+    string PaintHint(Collider surface, bool painting) =>
+        player.Backpack.Equipped == BackpackItem.Rodillo ? signHint :
+        aim.GetHit().collider != surface ? (surface == billboard ? "Apunta al cartel" : "Apunta al muro") :
+        !painting ? enterHint : !aim.CanPaint() ? "Acércate" : "Mantén clic";
+
     bool ShowWatch()
     {
-        if (reprieve > 2.4f)
-            sticker.Show("TE VIERON","Vuelve a intentarlo","Espera a que pase el foco");
-        else if (exposure > .05f)
-            sticker.Show("CIUDAD CLARA",exposure > .6f ? "¡Te siguen!" : "Sal del foco","Cúbrete tras un muro");
+        if (reprieve > 2.4f) sticker.Show("TE VIERON","Prueba de nuevo","Espera el foco");
+        else if (exposure > .05f) sticker.Show("TE ENFOCAN",exposure > .6f ? "¡Corre!" : "Sal de la luz","");
+        else if (eluded > 0) sticker.Show("LA BURLASTE","+ Respeto","");
         else return false;
         return true;
     }
 
+    void ShowNotebookSign(bool painting)
+    {
+        const string title = "EL CARTEL";
+        if (!painting || !quick.IsQuickMode) { sticker.Show(title,"Usa tu libreta",quick.HasPreparedArtwork && !painting ? enterHint : notebookHint); return; }
+        var piece = quick.CurrentPiece;
+        bool begun = piece && piece.Surface == billboard;
+        sticker.Show(title,begun ? wallLabels[Mathf.FloorToInt(piece.Progress*SignCells)] : "Deja tu pieza",
+            aim.GetHit().collider != billboard ? "Apunta al cartel" : !aim.CanPaint() ? "Acércate" : "Mantén clic");
+    }
+
     void ShowObjective()
     {
-        const string title = "01 / PRIMERA MARCA";
+        const string title = "A LA OBRA";
         bool painting = player.IsGraffitiMode();
         switch (CurrentStep)
         {
             case Step.Tutorial:
                 if (player.Backpack.Equipped == BackpackItem.Rodillo)
-                    sticker.Show("TU PRIMER TAG", "Elige una herramienta", signHint);
+                    sticker.Show("TU PRIMER TAG", "Cambia el rodillo", signHint);
                 else if (painting)
-                    sticker.Show("TU PRIMER TAG", aim.CanPaint() ? "Mantén clic para pintar" :
-                        aim.CanDetectGraffitiSurface() ? "Acércate al muro" : "Apunta al muro de práctica", colorHint);
+                    sticker.Show("TU PRIMER TAG", aim.CanPaint() ? "Mantén clic" :
+                        aim.CanDetectGraffitiSurface() ? "Acércate" : "Apunta al muro", colorHint);
                 else
-                    sticker.Show("TU PRIMER TAG", "Apunta al muro de práctica", enterHint);
+                    sticker.Show("TU PRIMER TAG", "Apunta al muro", enterHint);
                 break;
             case Step.Approach:
-                sticker.Show(title, "Entra a la obra", "Sigue el rastro de pintura");
+                if (!ShowPencils() && !ShowFreeWall(painting)) sticker.Show(title, "Entra por el portón", TrailHint);
                 break;
             case Step.Stealth:
-                if (!player.IsCrouched)
-                    sticker.Show(title, "Pasa sin que te vean", "[CTRL]   Agáchate");
-                else if (!heardSteps)
-                    sticker.Show(title, "Escucha a los obreros", "Mantén [X] cerca");
+                if (sneakGrace > 0)
+                    sticker.Show("TE VIERON", "Prueba de nuevo", player.IsCrouched ? "Espera tu turno" : "[CTRL]   Agáchate");
                 else if (WorkerIsAlerted())
-                    sticker.Show(title, "Te están buscando", "Busca cobertura");
+                    sticker.Show(title, "Te buscan", "Escóndete");
+                else if (!player.IsCrouched)
+                    sticker.Show(title, "Que no te vean", "[CTRL]   Agáchate");
+                else if (!heardSteps)
+                    sticker.Show(title, "Escucha los pasos", "Mantén [X]");
                 else
-                    sticker.Show(title, "Rodea la maquinaria", "Avanza agachado");
+                    sticker.Show(title, "Cruza sin ruido", TrailHint);
                 break;
             case Step.Prime:
                 if (ShowWatch()) break;
+                if (NeedsRoller)
+                {
+                    sticker.Show("EL RODILLO", "Toma el rodillo", rodillo.AtHand ? TakeHint : TrailHint);
+                    break;
+                }
                 int wall = UnprimedWall();
                 if (wall < 0)
                 {
-                    sticker.Show(title, "Muros listos", "[ESC]   Guarda el rodillo");
+                    sticker.Show("PASA EL RODILLO", "Muros listos", SaveHint);
                     break;
                 }
                 int hit = System.Array.IndexOf(primerWalls, aim.GetHit().collider);
                 if (hit >= 0 && primerCoverage[hit].Count < PrimerCells) wall = hit;
                 bool roller = player.Backpack.Equipped == BackpackItem.Rodillo;
                 string hint = !roller ? rollerHint :
-                    painting && hit != wall ? "[ESC]   Busca el rastro" :
-                    hit != wall ? "Apunta a la franja" :
+                    painting && hit != wall ? SaveHint :
+                    hit != wall ? "Apunta al muro" :
                     !painting ? enterHint :
-                    !aim.CanPaint() ? "Acércate al muro" : "Clic + arrastra arriba";
+                    !aim.CanPaint() ? "Acércate" : "Clic y arrastra";
                 sticker.Show("PASA EL RODILLO", primerLabels[wall][primerCoverage[wall].Count], hint);
                 break;
             case Step.Climb:
-                if (ShowWatch()) break;
+                if (ShowWatch() || ShowFreeWall(painting)) break;
                 Passage passage = interior[routeIndex];
-                if (passage.grip)
-                    sticker.Show(passage.target.name,passage.instruction,
-                        player.IsClimbing() ? "Mantén [W]" : "[W] + [ESPACIO]");
-                else if (ascent?.Hint != null)
-                    sticker.Show("AL CARTEL",ascent.Hint,body.bounds.min.y < 37 ? "[1]   Volver al interior" : "Sigue los peldaños");
+                if (ascent?.Hint != null)
+                    sticker.Show("AL CARTEL","Sube a la azotea",player.IsClimbing() ? HoldHint : body.bounds.min.y < 37 ? "[1]   Interior" : "");
                 else if (!usarAndamiosInteriores && routeIndex == 0 && ascent?.Choosing != false && !player.IsClimbing())
-                    sticker.Show("ELIGE SUBIDA","[1] Interior   [2] Andamios","[3] Grúa   /   Más respeto");
-                else if (player.IsClimbing())
-                    sticker.Show("AL CARTEL", "Trepa hasta la pasarela", "Mantén [W]");
-                else if (routeIndex == interior.Length - 1)
-                    sticker.Show("AL CARTEL", "Mira el borde amarillo", passage.target.name);
+                    sticker.Show("ELIGE SUBIDA","[1] Obra [2] Andamio","[3] Grúa");
                 else
-                    sticker.Show(passage.target.position.y > 70 ? "AZOTEA" : "POR DENTRO",
-                        passage.instruction, passage.target.name);
+                    sticker.Show("AL CARTEL",passage.instruction,player.IsClimbing() ? HoldHint :
+                        (passage.grip || routeIndex == interior.Length-1) && Near(passage.target,6) ? GrabHint : TrailHint);
                 break;
             case Step.Explore:
-                sticker.Show("OTRA CUADRA", "Explora el bloque ocre", "Busca la fachada");
+                sticker.Show("OTRA CUADRA", "Ve al bloque ocre", TrailHint);
                 break;
             case Step.Sign:
                 if (billboardComplete)
-                {
-                    sticker.Show(dawn >= 1 ? "TE VIERON" : "PIEZA LISTA", dawn >= .7f ? "Viene la muni" : "Más tinta, más fama", painting ? "[ESC]   Termina" : "Pisa la pasarela");
-                    break;
-                }
-                sticker.Show("EN LO ALTO", signLabels[Mathf.Min(signCoverage.Count,SignCells)],
-                    player.Backpack.Equipped == BackpackItem.Rodillo ? signHint :
-                    aim.GetHit().collider != billboard ? "Apunta al cartel" :
-                    !painting ? enterHint : !aim.CanPaint() ? "Acércate al cartel" : "Mantén clic y pinta");
+                    sticker.Show(dawn >= 1 ? "TE VIERON" : "PIEZA LISTA", dawn >= .7f ? "¡Viene la muni!" : "Suma más tinta", painting ? "[ESC]   Termina" : "Pisa la pasarela");
+                else ShowNotebookSign(painting);
                 break;
             case Step.Leave:
             case Step.Evade:
                 ShowDescent(painting);
                 break;
-            case Step.Lookout:
-                sticker.Show("LOS PERDISTE",onRoof ? "Mira la obra" : "Sube al mirador",Near(onRoof ? lookout : stairs,4) ? "[E]   Mira desde arriba" : barrio.acceso ? "Busca la escalera" : "Sigue el rastro");
-                break;
             case Step.Court:
-                sticker.Show("LA CREW",onRoof ? "Baja a la cancha" : "Habla con la crew",
-                    onRoof ? "[E]   Baja por la escala" : Near(court,5) ? "[E]   Conversa" : "Sigue la música");
+                bool above = Feet > court.position.y+3, close = Near(court,5);
+                sticker.Show("LA CREW",above ? "Baja a la calle" : close ? "Habla con ellos" : "Ve a hablarles",
+                    above ? "[ESPACIO]   Salta" : close ? "[E]   Habla" : TrailHint);
+                break;
+            case Step.Car:
+                if (!ShowFreeWall(painting)) ShowCar();
+                break;
+            case Step.Alley:
+                ShowAlley();
+                break;
+            case Step.Ledge:
+                ShowLedges();
+                break;
+            case Step.Roof:
+                ShowRoof(painting);
                 break;
             case Step.Escape:
                 ShowEscape(painting);
                 break;
             default:
-                if (Time.time - escapedAt < 4f)
-                    sticker.Show("PRIMERA MARCA", "Radio Sur a las 20 h", "Pasaje La Radio 94");
+                if (player.IsOnLedge)
+                {
+                    if (!ShowFreeWall(painting)) sticker.Show("POR LA CORNISA", painting ? "Pinta a tu ritmo" : "Muévete por el muro", painting ? SaveHint : player.LedgeHint);
+                }
+                else if (Time.time - escapedAt < 4f)
+                    sticker.Show("PRIMERA MARCA", "Torre Pardel, 20 h", "");
                 else
                     sticker.Show("PRÁCTICA LIBRE", "Pinta a tu ritmo", enterHint);
                 break;

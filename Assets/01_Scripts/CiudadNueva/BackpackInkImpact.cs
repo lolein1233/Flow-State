@@ -12,12 +12,19 @@ internal sealed class BackpackInkImpact
     readonly Transform bag;
     readonly Matrix4x4 localToInk;
     readonly AudioSource spray;
-    readonly MeshFilter strokes;
-    readonly Material paint;
+    readonly GameObject mural;
+    readonly Material wall;
+    readonly Vector3 middle;
+    readonly float end;
     bool wasPaused;
 
-    internal BackpackInkImpact(Transform bag, float height, Vector3 towardPlayer, AudioClip sound, bool reduced)
+    // Centro en medias alturas de pantalla: ahí se sostiene lo recogido.
+    internal static readonly Vector2 Focus = new(0, -.29f);
+
+    internal BackpackInkImpact(Transform bag, float height, Vector3 towardPlayer, AudioClip sound, bool reduced,
+        BackpackItem item = BackpackItem.Aerosol, float end = 2)
     {
+        this.end = end;
         this.bag = bag;
         if (sound)
         {
@@ -34,16 +41,13 @@ internal sealed class BackpackInkImpact
         // when the FBX uses a different up axis or import scale from its contents.
         localToInk = Matrix4x4.TRS(bag.position, Quaternion.LookRotation(-towardPlayer),
             Vector3.one * height).inverse * bag.localToWorldMatrix;
-        var strokeShader = Resources.Load<Shader>("Graffiti/BackpackStrokes");
-        if (strokeShader && strokeShader.isSupported)
-        {
-            paint = new Material(strokeShader);
-            paint.SetFloat("_Reduced", reduced ? 1f : 0f);
-            strokes = MakeStrokes(bag, height, towardPlayer, paint);
-        }
+        wall = MakeMural(item, end, reduced, bag.gameObject.layer, out mural);
+        var box = new Bounds(bag.position, Vector3.zero);
+        foreach (var part in bag.GetComponentsInChildren<MeshRenderer>()) box.Encapsulate(part.bounds);
+        middle = bag.InverseTransformPoint(box.center);
         foreach (var part in bag.GetComponentsInChildren<MeshRenderer>())
         {
-            if (!part.enabled || part.sharedMaterial == paint) continue;
+            if (!part.enabled) continue;
             var slots = part.sharedMaterials;
             originals.Add(part, (Material[])slots.Clone());
             for (int i = 0; i < slots.Length; i++)
@@ -54,6 +58,7 @@ internal sealed class BackpackInkImpact
                 {
                     ink = new Material(shader);
                     ink.SetFloat("_Reduced", reduced ? 1f : 0f);
+                    ink.SetFloat("_Clear", item == BackpackItem.Aerosol ? 99f : 1.2f);
                     if (source.HasProperty("_BaseMap")) ink.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
                     ink.SetColor("_Dye", source.HasProperty("_BaseColor") ? source.GetColor("_BaseColor") :
                         source.HasProperty("_Color") ? source.GetColor("_Color") : Color.white);
@@ -65,43 +70,31 @@ internal sealed class BackpackInkImpact
         }
     }
 
-    // Individual ribbons splay in depth around the model. Their roots and tips
-    // travel independently in the vertex shader, with no camera-facing canvas.
-    static MeshFilter MakeStrokes(Transform bag, float height, Vector3 towardPlayer, Material paint)
+    // Un solo plano para toda la pantalla, del color de cada útil y con manchas distintas.
+    static Material MakeMural(BackpackItem item, float end, bool reduced, int layer, out GameObject obj)
     {
-        const int count = 26;
-        var positions = new Vector3[count * 4];
-        var uv = new Vector2[count * 4];
-        var indices = new int[count * 6];
-        for (int i = 0; i < count; i++)
+        obj = null;
+        var shader = Resources.Load<Shader>("Graffiti/PickupMural");
+        if (!shader || !shader.isSupported) return null;
+        var material = new Material(shader);
+        material.SetFloat("_End", end);
+        material.SetFloat("_Reduced", reduced ? 1f : 0f);
+        material.SetColor("_A", ObraFicha.Tone(item));
+        material.SetFloat("_Tool", item == BackpackItem.Plumon ? 1f : item == BackpackItem.Rodillo ? 2f : 0f);
+        var mesh = new Mesh
         {
-            float angle = (i + .24f * Mathf.Sin(i * 7.6f)) * (2f * Mathf.PI / count);
-            var direction = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), .22f * Mathf.Sin(5f * i));
-            int start = i * 4;
-            for (int j = 0; j < 4; j++)
-            {
-                positions[start + j] = direction;
-                uv[start + j] = new Vector2(j / 2, j % 2 * 2 - 1);
-            }
-            int k = i * 6;
-            indices[k] = start;
-            indices[k + 1] = indices[k + 3] = start + 1;
-            indices[k + 2] = indices[k + 4] = start + 2;
-            indices[k + 5] = start + 3;
-        }
-        var mesh = new Mesh { name = "Trazos de impacto", vertices = positions, uv = uv, triangles = indices };
-        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 5f);
-        var obj = new GameObject("Trazos de pintura", typeof(MeshFilter), typeof(MeshRenderer));
-        obj.layer = bag.gameObject.layer;
-        obj.transform.SetPositionAndRotation(bag.position + Vector3.up * (.60f * height), Quaternion.LookRotation(-towardPlayer));
-        obj.transform.localScale = Vector3.one * height;
-        obj.transform.SetParent(bag, true);
-        var filter = obj.GetComponent<MeshFilter>();
-        filter.sharedMesh = mesh;
+            name = "Mural de recogida",
+            vertices = new[] { new Vector3(-1, -1), new Vector3(-1, 1), new Vector3(1, 1), new Vector3(1, -1) },
+            triangles = new[] { 0, 1, 2, 0, 2, 3 },
+            bounds = new Bounds(Vector3.zero, Vector3.one * 100000f)
+        };
+        obj = new GameObject(mesh.name, typeof(MeshFilter), typeof(MeshRenderer));
+        obj.layer = layer;
+        obj.GetComponent<MeshFilter>().sharedMesh = mesh;
         var renderer = obj.GetComponent<MeshRenderer>();
-        renderer.sharedMaterial = paint;
+        renderer.sharedMaterial = material;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        return filter;
+        return material;
     }
 
     internal void Present(float time, bool paused)
@@ -113,16 +106,19 @@ internal sealed class BackpackInkImpact
             wasPaused = paused;
         }
         if (paused) return;
-        if (paint)
+        if (wall)
         {
-            paint.SetFloat(Beat, time);
-            if (time > 1f && strokes.gameObject.activeSelf) strokes.gameObject.SetActive(false);
+            wall.SetFloat(Beat, time);
+            if (time > end && mural.activeSelf) mural.SetActive(false);
         }
         var frame = localToInk * bag.worldToLocalMatrix;
+        Vector4 centre = bag.TransformPoint(middle);
+        centre.w = .03f;
         foreach (var ink in inks.Values)
         {
             ink.SetMatrix(InkSpace, frame);
             ink.SetFloat(Beat, time);
+            ink.SetVector("_Centre", centre);
         }
     }
 
@@ -131,12 +127,12 @@ internal sealed class BackpackInkImpact
         foreach (var pair in originals)
             if (pair.Key) pair.Key.sharedMaterials = pair.Value;
         foreach (var ink in inks.Values) Object.Destroy(ink);
-        if (strokes)
+        if (mural)
         {
-            Object.Destroy(strokes.sharedMesh);
-            Object.Destroy(strokes.gameObject);
+            Object.Destroy(mural.GetComponent<MeshFilter>().sharedMesh);
+            Object.Destroy(mural);
         }
-        if (paint) Object.Destroy(paint);
+        if (wall) Object.Destroy(wall);
         if (spray) Object.Destroy(spray);
     }
 }

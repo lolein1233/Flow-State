@@ -231,11 +231,11 @@ internal sealed class BlackbookBinder
         var gallery=Object.FindFirstObjectByType<QuickGraffitiBook>(FindObjectsInactive.Include);
         if(gallery)
         {
-            Sticker(collage,gallery,6,-686,451,333,103);
-            Sticker(collage,gallery,2,-799,132,351,148);
-            Sticker(collage,gallery,5,-771,-172,338,116);
-            Sticker(collage,gallery,4,-604,-496,316,79);
-            Sticker(collage,gallery,10,-201,-469,292,100);
+            Sticker(collage,gallery,6,-686,451,333,-77);
+            Sticker(collage,gallery,2,-799,132,351,-32);
+            Sticker(collage,gallery,5,-771,-172,338,-64);
+            Sticker(collage,gallery,4,-604,-496,316,-101);
+            Sticker(collage,gallery,10,-201,-469,292,-80);
         }
         collage.Find("Pulgar repetido - esquina").gameObject.SetActive(false);
         note.anchoredPosition=new Vector2(-402,-390);
@@ -472,6 +472,8 @@ internal sealed class BlackbookBinder
             9 => 122, 11 => 94, 13 => 92, _ => 0
         };
         art.anchoredPosition=new Vector2(artX,loose?28:18);
+        // Las letras vienen acostadas en la lámina: se enderezan hacia el mismo lado que al pintarlas.
+        art.localRotation=Quaternion.Euler(0,0,book.owner.library[id].rotateArtwork?-90:0);
         float longest=Mathf.Max(art.sizeDelta.x,art.sizeDelta.y);
         float shortest=Mathf.Min(art.sizeDelta.x,art.sizeDelta.y);
         float fit=Mathf.Min((w-46)/Mathf.Max(1,longest),(h-(large?80:57))/Mathf.Max(1,shortest));

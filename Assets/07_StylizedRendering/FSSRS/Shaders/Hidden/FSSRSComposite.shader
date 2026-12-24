@@ -23,6 +23,7 @@ Shader "Hidden/FLOWSTATE/FSSRS Composite"
             #include "Assets/07_StylizedRendering/FSSRS/Shaders/Includes/FSSRSCommon.hlsl"
             #include "Assets/07_StylizedRendering/FSSRS/Shaders/Includes/FSSRSPrintPatterns.hlsl"
 
+            half _FSSRS_Opacity;
             half4 _OutlineColor;
             half _OutlineIntensity;
             half _OutlineThickness;
@@ -154,6 +155,7 @@ Shader "Hidden/FLOWSTATE/FSSRS Composite"
 
                 resultLuma = FSSRS_Luminance(result);
                 result = lerp(result, resultLuma.xxx, monochromeState * 0.92h);
+                result = lerp(source, result, _FSSRS_Opacity);
 
                 if (_DebugMode == 1)
                     result = centerDepth.xxx / max(centerDepth + 5.0, 0.001);

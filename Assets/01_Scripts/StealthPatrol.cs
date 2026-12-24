@@ -60,6 +60,8 @@ public sealed class StealthPatrol : MonoBehaviour
 
     public bool IsAlerted => isActiveAndEnabled && Time.time < noticeUntil;
     public bool HasListeningEcho { get; private set; }
+    // Fuera de esta zona no ve ni oye al jugador. Sin zona, vigila en todas partes.
+    internal Bounds? Watch { get; set; }
 
     void Awake()
     {
@@ -168,6 +170,12 @@ public sealed class StealthPatrol : MonoBehaviour
             footstepFilter.cutoffFrequency = muffled ? 1200f : 22000f;
         if (voiceFilter != null)
             voiceFilter.cutoffFrequency = muffled ? 2300f : 22000f;
+
+        if (Watch.HasValue && !Watch.Value.Contains(target))
+        {
+            noticeUntil = 0f;
+            return;
+        }
 
         float sightRange = player.IsCrouched ? 4.8f : 10f;
         var planarDirection = Vector3.ProjectOnPlane(difference, Vector3.up).normalized;

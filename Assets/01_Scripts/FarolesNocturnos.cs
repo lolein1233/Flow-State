@@ -9,6 +9,7 @@ public sealed class FarolesNocturnos : MonoBehaviour
     [Tooltip("Metros a los que un farol queda apagado. Se desvanece en el último cuarto. Forward+ admite 256 luces visibles.")]
     [SerializeField, Min(20)] float alcance = 160;
     [SerializeField, Range(0, 6)] float halo = 2.4f;
+    internal float Alcance { get => alcance; set => alcance = value; }
 
     float[] power;
     Camera view;

@@ -8,6 +8,8 @@ public sealed partial class ObraMission
     [SerializeField, Range(0, 2)] float intensidadFoco = 1;
     [Tooltip("Cámaras de la subida: cada una con dos hijos, los extremos del barrido sobre el piso.")]
     [SerializeField] Transform[] camaras;
+    [Tooltip("Cámaras de la calle frente al portón derecho, activas en la huida. Misma forma que las de la subida; un tercer hijo marca el muro o poste del que cuelgan.")]
+    [SerializeField] Transform[] camarasCalle = new Transform[0];
     [SerializeField] Light[] reflectores;
     Transform site;
     Material lens, pilot;
@@ -22,8 +24,9 @@ public sealed partial class ObraMission
     FlowStatePaletteController palette;
     FlowEmotion initialEmotion;
     FlowEmotion? directed;
-    readonly List<ObraVigilancia> cameras = new();
-    float exposure, reprieve, adrenaline;
+    readonly List<ObraVigilancia> cameras = new(), street = new();
+    float streetExposure, streetGrace;
+    float exposure, reprieve, adrenaline, eluded;
 
     void PrepareSite()
     {
@@ -42,13 +45,42 @@ public sealed partial class ObraMission
         lens = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color32(14,23,32,255) };
         pilot = new Material(lens) { color = new Color(2.5f,.06f,.02f) };
         if (camaras == null) return;
-        for (int i=0; i<camaras.Length; i++)
+        Mount(camaras,cameras);
+        Mount(camarasCalle,street);
+    }
+
+    void Mount(Transform[] rigs, List<ObraVigilancia> list)
+    {
+        for (int i=0; i<rigs.Length; i++)
         {
-            var rig = camaras[i];
+            var rig = rigs[i];
             if (rig && rig.childCount > 1)
-                cameras.Add(new ObraVigilancia(site,barrio.reflectores[0],lens,pilot,
-                    rig.position,rig.GetChild(0).position,rig.GetChild(1).position,i*1.7f));
+                list.Add(new ObraVigilancia(site,barrio.reflectores[0],lens,pilot,
+                    rig.position,rig.GetChild(0).position,rig.GetChild(1).position,i*1.7f,
+                    rig.childCount > 2 ? rig.GetChild(2).position : null));
         }
+    }
+
+    void ResetStreet()
+    {
+        foreach (var camera in street) camera.Reset();
+        streetExposure = 0;
+        streetGrace = 3;
+    }
+
+    // Vigilan el cruce desde el portón hasta el pasaje. Doblada la esquina ya no alcanzan.
+    bool WatchStreet()
+    {
+        if (routeIndex > FirstMural)
+        {
+            if (streetExposure > 0) ResetStreet();
+            return false;
+        }
+        streetGrace -= Time.deltaTime;
+        streetExposure = 0;
+        foreach (var camera in street)
+            streetExposure = Mathf.Max(streetExposure,camera.Tick(player,body.bounds,Time.deltaTime,streetGrace > 0));
+        return streetExposure >= 1;
     }
 
     // Al recolocar un andamio cambian sus tablones, pero la entrada y la salida
@@ -72,7 +104,7 @@ public sealed partial class ObraMission
     void ResetWatch()
     {
         foreach (var camera in cameras) camera.Reset();
-        exposure = reprieve = adrenaline = 0;
+        exposure = reprieve = adrenaline = eluded = 0;
     }
 
     bool ScanBuilding()
@@ -80,10 +112,16 @@ public sealed partial class ObraMission
         float dt = Time.deltaTime;
         reprieve = Mathf.Max(0,reprieve-dt);
         adrenaline = Mathf.Max(0,adrenaline-dt);
+        eluded = Mathf.Max(0,eluded-dt);
         exposure = 0;
         var bounds = body.bounds;
-        foreach (var camera in cameras)
-            exposure = Mathf.Max(exposure,camera.Tick(player,bounds,dt,reprieve>0));
+        for (int i=0; i<cameras.Count; i++)
+        {
+            exposure = Mathf.Max(exposure,cameras[i].Tick(player,bounds,dt,reprieve>0));
+            if (!cameras[i].Eluded) continue;
+            eluded = 1.6f;
+            Reward("camara"+i,0,1);
+        }
         if (exposure > .18f) adrenaline = 1.2f;
         if (exposure > .45f) spotted = true;
         if (exposure < 1 || !body.isGrounded || player.IsClimbing() || player.IsParkouring()) return false;
@@ -100,23 +138,18 @@ public sealed partial class ObraMission
 
     FlowEmotion Mood()
     {
+        // Pintar siempre se ve en neutral; sólo el cartel de la azotea tiene su propio clímax.
+        if (player.IsGraffitiMode() && CurrentStep != Step.Sign) return FlowEmotion.Neutral;
         switch (CurrentStep)
         {
             case Step.Sign: return FlowEmotion.CreativeFlow;
+            case Step.Escape when AtMural: return FlowEmotion.Neutral;
             case Step.Escape:
             case Step.Evade: return atGroundAfterSign && CurrentStep == Step.Evade ? FlowEmotion.Neutral : FlowEmotion.Anger;
             case Step.Explore: return sequence.ShowSweep ? FlowEmotion.Anger : FlowEmotion.Neutral;
-            case Step.Stealth:
-                if (WorkerIsAlerted()) return FlowEmotion.Anger;
-                return player.IsListening || player.IsCrouched ? FlowEmotion.Comic : FlowEmotion.Neutral;
-            case Step.Climb:
-                if (adrenaline > 0) return FlowEmotion.Anger;
-                return player.IsListening ? FlowEmotion.Comic : FlowEmotion.Neutral;
-            case Step.Tutorial:
+            case Step.Stealth when WorkerIsAlerted(): return FlowEmotion.Anger;
+            case Step.Climb when adrenaline > 0:
             case Step.Prime when adrenaline > 0: return FlowEmotion.Anger;
-            case Step.Prime: return player.IsGraffitiMode() ? FlowEmotion.Comic : FlowEmotion.Neutral;
-            case Step.Lookout: return FlowEmotion.Comic;
-            case Step.FreePractice: return player.IsGraffitiMode() ? FlowEmotion.CreativeFlow : FlowEmotion.Neutral;
             default: return FlowEmotion.Neutral;
         }
     }
@@ -137,7 +170,9 @@ public sealed partial class ObraMission
             palette.SetEmotion(initialEmotion,0);
         ResetWatch();
         foreach (var camera in cameras) camera.Dispose();
+        foreach (var camera in street) camera.Dispose();
         cameras.Clear();
+        street.Clear();
         if (site) { site.gameObject.SetActive(false); Destroy(site.gameObject); }
         if (key) { key.color = keyColor; key.intensity = keyPower; }
         if (fill) { fill.color = fillColor; fill.intensity = fillPower; }

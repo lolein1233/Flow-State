@@ -7,7 +7,7 @@ Shader "FLOWSTATE/Graffiti/BackpackStrokes"
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="AlphaTest" "RenderType"="TransparentCutout" "DisableBatching"="True" }
+        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent+55" "RenderType"="TransparentCutout" "DisableBatching"="True" }
         Pass
         {
             Tags { "LightMode"="UniversalForwardOnly" }
@@ -62,7 +62,7 @@ Shader "FLOWSTATE/Graffiti/BackpackStrokes"
                 float3 pigment = lerp(float3(1,.014,.13),float3(.026,1,.63),step(.48,seed));
                 float3 ink = lerp(float3(.003,.001,.009),pigment,step(.19,edge)*step(.045,endCut));
                 float streak = step(abs(y+.1),.25*(1-x)) * step(.08,x);
-                ink = lerp(ink,float3(1.6,1.36,.86),streak);
+                ink = lerp(ink,float3(1,.89,.65),streak);
                 return half4(ink,1);
             }
             ENDHLSL

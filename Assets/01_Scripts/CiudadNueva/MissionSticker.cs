@@ -22,8 +22,10 @@ internal sealed class MissionSticker
     Vector3 previousAngles;
     Vector2 parallax;
 
-    public MissionSticker(TMP_Text heading, TMP_Text objective, Sprite mask, Texture2D book, Camera camera)
+    public MissionSticker(TMP_Text heading, TMP_Text objective, Sprite mask, Texture2D book, Camera camera, TMP_FontAsset titles = null, TMP_FontAsset content = null, TMP_FontAsset keys = null)
     {
+        if (titles) heading.font = titles;
+        if (content) objective.font = content;
         view = camera.transform;
         previousAngles = view.eulerAngles;
         motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
@@ -40,9 +42,11 @@ internal sealed class MissionSticker
         Cutout("Hoja de libreta", paper, book, TornPaper, 249,-51,549,176,Color.white);
         title.transform.SetAsLastSibling();
         task.transform.SetAsLastSibling();
-        Format(title, 69, 11, 293, 50, 39, Ink);
+        // Neutro grita el título; Sedgwick, la firma a mano, dice qué hacer; Lekton se lee de reojo y lleva las teclas.
+        Format(title, 69, 3, 432, 46, 31, Ink);
+        title.fontSizeMin = 17;
         title.rectTransform.localRotation = Quaternion.Euler(0,0,1.7f);
-        Format(task, 69, -30, 438, 52, 30, Ink);
+        Format(task, 66, -31, 452, 66, 42, Ink);
 
         tabShadow = Cutout("Sombra de pestaña", paper, book, TornPaper, 250,-142,372,78,
             new Color32(27,7,39,160),-4).rectTransform;
@@ -52,7 +56,8 @@ internal sealed class MissionSticker
         strip.anchoredPosition = new Vector2(199,-26);
         action = Object.Instantiate(objective, strip.transform, false);
         action.name = "Acción";
-        Format(action, 25, -8, 327, 56, 27, Ink);
+        if (keys) action.font = keys;
+        Format(action, 18, -6, 342, 66, keys ? 37 : 42, Ink);
         action.alignment = TextAlignmentOptions.Center;
         tagShadow = Cutout("Sombra de firma", paper, book, FlowTag, 480,-11,185,79,
             new Color32(24,6,34,155),10).rectTransform;
@@ -146,6 +151,9 @@ internal sealed class MissionSticker
         {
             tabAge = 0;
             action.text = previousAction = hint;
+            // Sin pista no queda la pestaña vacía.
+            tab.gameObject.SetActive(hint.Length > 0);
+            tabShadow.gameObject.SetActive(hint.Length > 0);
         }
         age += Time.unscaledDeltaTime;
         tabAge += Time.unscaledDeltaTime;

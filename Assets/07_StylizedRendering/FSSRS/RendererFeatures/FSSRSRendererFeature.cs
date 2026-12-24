@@ -69,6 +69,7 @@ namespace FlowState.Rendering
                 material = targetMaterial;
                 requiresIntermediateTexture = true;
 
+                material.SetFloat(FSSRSShaderIDs.Opacity, settings.opacity.value);
                 material.SetColor(FSSRSShaderIDs.OutlineColor, settings.outlineColor.value);
                 material.SetFloat(FSSRSShaderIDs.OutlineIntensity, settings.outlineIntensity.value);
                 material.SetFloat(FSSRSShaderIDs.OutlineThickness, settings.outlineThickness.value);

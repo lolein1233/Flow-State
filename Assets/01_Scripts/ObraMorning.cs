@@ -34,7 +34,7 @@ internal sealed class ObraMorning
         return o.transform;
     }
 
-    public ObraMorning(StealthPatrol worker, Vector3 site)
+    public ObraMorning(Vector3 site)
     {
         root=new GameObject("Primera micro · 06 AM").transform;
         root.position=site;
@@ -100,14 +100,6 @@ internal sealed class ObraMorning
             if(!r.name.StartsWith("Ventana_") || b.x<142.7f || b.x>146 || b.y<43 || b.z< -975 || b.z> -910)continue;
             var w=Part(root,b+Vector3.right*.2f,new(.045f,1.58f,2.45f),light);
             windows.Add(w.gameObject);
-            if(windows.Count%5==1)
-            {
-                var actor=Object.Instantiate(worker.GetComponentInChildren<Animator>(true),site+b+new Vector3(.35f,-2.12f,0),
-                    Quaternion.LookRotation(Vector3.right),root);
-                actor.transform.localScale=Vector3.one*1.38f;
-                foreach(var deco in actor.GetComponentsInChildren<MeshRenderer>()) deco.enabled=false;
-                windows.Add(actor.gameObject);
-            }
         }
     }
 

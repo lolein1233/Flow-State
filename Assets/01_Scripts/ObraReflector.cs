@@ -7,9 +7,12 @@ internal sealed class ObraReflector
     readonly Mesh cone;
     readonly Transform beam;
     readonly Light lamp;
+    readonly bool walls;
 
-    public ObraReflector(Transform parent = null)
+    // walls: el haz se corta en las paredes y la luz da sombra. Sólo para focos fijos, con la cabeza libre.
+    public ObraReflector(Transform parent = null, bool walls = false)
     {
+        this.walls = walls;
         beam = new GameObject("Ciudad Clara · Barrido").transform;
         beam.SetParent(parent,false);
         cone = new Mesh { name="Haz del reflector" };
@@ -21,6 +24,7 @@ internal sealed class ObraReflector
         lamp = beam.gameObject.AddComponent<Light>();
         lamp.type = LightType.Spot;
         lamp.range = 52;
+        if (walls) { lamp.shadows = LightShadows.Soft; lamp.shadowNearPlane = .4f; }
         beam.gameObject.SetActive(false);
     }
 
@@ -42,12 +46,14 @@ internal sealed class ObraReflector
         lamp.range = axis.magnitude + radius;
         lamp.intensity = axis.sqrMagnitude * gain;
         lamp.color = beamInk.color = Color.Lerp(new Color(1,.88f,.48f),new Color(1,.08f,.035f),danger);
-        vertices[1] = beam.InverseTransformPoint(target);
+        vertices[1] = beam.InverseTransformPoint(Foot(Reach(origin,target),target));
         for (int i=0;i<Sides;i++)
         {
             float angle = i * (Mathf.PI*2/Sides);
             var point = target + radius*new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
-            vertices[2+i] = vertices[2+Sides+i] = beam.InverseTransformPoint(point);
+            var rim = Reach(origin,point);
+            vertices[2+i] = beam.InverseTransformPoint(rim);
+            vertices[2+Sides+i] = beam.InverseTransformPoint(Foot(rim,target));
         }
         cone.vertices = vertices;
         if (cone.subMeshCount == 0 || cone.GetIndexCount(0) == 0)
@@ -71,6 +77,25 @@ internal sealed class ObraReflector
             cone.triangles = triangles;
         }
         cone.RecalculateBounds();
+    }
+
+    // Al pie de donde llegó, sobre el piso alumbrado.
+    static Vector3 Foot(Vector3 reached, Vector3 floor) => new(reached.x,floor.y,reached.z);
+
+    Vector3 Reach(Vector3 from, Vector3 to) => walls && Wall(from,to+Vector3.up*.3f,out var face) ? face : to;
+
+    // La primera pared entre dos puntos. Cajas, barreras y materiales sueltos no cuentan: ahí basta la sombra.
+    internal static bool Wall(Vector3 from, Vector3 to, out Vector3 face)
+    {
+        face = to;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!Physics.Linecast(from,to,out var hit,1 | 1 << 3,QueryTriggerInteraction.Ignore)) return false;
+            face = hit.point;
+            if (hit.collider.bounds.size.y > 4 && Mathf.Abs(hit.normal.y) < .5f && hit.collider is not CharacterController) return true;
+            from = hit.point+(to-from).normalized*.05f;
+        }
+        return false;
     }
 
     public void Dispose()

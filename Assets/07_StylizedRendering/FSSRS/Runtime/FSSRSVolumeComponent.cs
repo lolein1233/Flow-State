@@ -27,6 +27,8 @@ namespace FlowState.Rendering
     public sealed class FSSRSVolumeComponent : VolumeComponent, IPostProcessComponent
     {
         public BoolParameter enabledEffect = new(true);
+        [Tooltip("Cuánto se ve el efecto completo sobre la imagen original.")]
+        public ClampedFloatParameter opacity = new(1f, 0f, 1f);
         public ColorParameter outlineColor = new(new Color(0.025f, 0.022f, 0.03f, 1f), true, false, true);
         public ClampedFloatParameter outlineIntensity = new(0.9f, 0f, 1f);
         public ClampedFloatParameter outlineThickness = new(1.25f, 0.5f, 4f);
@@ -45,7 +47,7 @@ namespace FlowState.Rendering
         public ClampedFloatParameter accentBoost = new(0.25f, 0f, 1f);
         public FSSRSDebugModeParameter debugMode = new(FSSRSDebugMode.None);
 
-        public bool IsActive() => enabledEffect.value && outlineIntensity.value + inkFleckIntensity.value +
+        public bool IsActive() => enabledEffect.value && opacity.value > 0.001f && outlineIntensity.value + inkFleckIntensity.value +
             halftoneIntensity.value + hatchIntensity.value + paletteInfluence.value + paperLift.value +
             colorSaturation.value + accentBoost.value > 0.001f;
 

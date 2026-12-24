@@ -32,7 +32,7 @@ internal sealed partial class ObraSequence
     }
 
     TMP_FontAsset titles, bodyType;
-    RenderTexture profile, order;
+    RenderTexture order;
 
     // Una sola impresión por edición. El mismo papel se curva con sus fotos y tipos.
     RectTransform PressBed(Camera lens, float w, float h, Color stock)
@@ -105,20 +105,18 @@ internal sealed partial class ObraSequence
         Rule(465,3);
         Type("SANTIAGO DE CHILE",-267,445,196,18,bodyType,black,left);
         Type("MIÉRCOLES 6 DE ABRIL DE 1994",0,445,332,18,bodyType,black);
-        Type(evening ? "AÑO VI   Nº 1.825" : "AÑO VI   Nº 1.824",267,445,196,18,bodyType,black,right);
+        Type("AÑO VI   Nº 1.824",267,445,196,18,bodyType,black,right);
         Stripe(page,-80,350,570,150,red);
         Type("LA CALLE",-80,350,525,174,titles,paper).characterSpacing=9;
         Stripe(page,218,350,2,150,black);
         Type("EDICIÓN",298,406,130,21,bodyType,black);
-        Type(evening ? "TARDE" : "MAÑANA",298,367,130,52,titles,black);
+        Type("MAÑANA",298,367,130,52,titles,black);
         Stripe(page,298,338,130,2,black);
         Type("$ 100",298,305,130,59,titles,black);
         Rule(262,5);
-        string headline=evening ? (detected ? "TRAS LA PISTA DEL AUTOR" : "SE LES ESCAPÓ") :
-            exposed ? "LO VIERON DESDE LA MICRO" : large ? "RAYARON EL CIELO" : "GRAFFITI EN LAS ALTURAS";
+        string headline=exposed ? "LO VIERON DESDE LA MICRO" : large ? "RAYARON EL CIELO" : "GRAFFITI EN LAS ALTURAS";
         Type(headline,0,194,730,128,titles,black);
-        string deck=evening ? "La brigada de Ciudad Clara tapó el graffiti. Del autor, ni rastro." :
-            "Desde la primera micro se veía el graffiti en el cartel de la obra.";
+        string deck="Desde la primera micro se veía el graffiti en el cartel de la obra.";
         Type(deck,0,115,730,24,bodyType,black);
 
         if (!newsprint)
@@ -136,9 +134,8 @@ internal sealed partial class ObraSequence
             pic.raycastTarget=false;
         }
         Photo("Mural",negative,newsprint,123,480);
-        Photo("Maikol",evening && profile ? profile : portrait,portraitPrint,-245,236);
-        Type(evening ? "El mural de la obra antes de que lo cubriera la brigada." :
-            "El joven enmascarado y la pieza que dejó en el cartel.",-52,-263,626,20,bodyType,black,left);
+        Photo("Maikol",portrait,portraitPrint,-245,236);
+        Type("El joven enmascarado y la pieza que dejó en el cartel.",-52,-263,626,20,bodyType,black,left);
         Type("PÁG. 3",311,-263,108,19,bodyType,black,right);
         Rule(-283,2);
         void Column(float x,string a,string b,string c,string d)
@@ -147,25 +144,13 @@ internal sealed partial class ObraSequence
             for (int j=0;j<lines.Length;j++)
                 Type(lines[j],x,-304-j*26,348,21,bodyType,black,left);
         }
-        if (!evening)
-        {
-            Column(-191,"El nochero oyó caer una lata.","Cuando subió a mirar, ya no","quedaba nadie. La pintura","todavía estaba fresca.");
-            Column(191,"El chofer bajó la velocidad.","En los asientos del fondo,","una pasajera se paró para","mirar por la ventana.");
-        }
-        else
-        {
-            Column(-191,"La brigada llegó con rodillos","y dos tarros de pintura blanca.","En la cancha, los cabros ya se","pasaban el diario de la mañana.");
-            if (detected)
-                Column(191,"Una cámara captó al joven","cuando cruzaba los techos.","Hasta el cierre de esta edición","no había detenidos.");
-            else
-                Column(191,"Los focos de la brigada sólo","alumbraron ropa tendida.","El joven se perdió de vista","entre los bloques.");
-        }
+        Column(-191,"El nochero oyó caer una lata.","Cuando subió a mirar, ya no","quedaba nadie. La pintura","todavía estaba fresca.");
+        Column(191,"El chofer bajó la velocidad.","En los asientos del fondo,","una pasajera se paró para","mirar por la ventana.");
         Stripe(page,0,-343,2,106,black);
         Rule(-404,3);
         Stripe(page,-272,-435,186,44,red);
         Type("CIUDAD CLARA",-272,-435,172,37,titles,paper);
-        Type(evening ? "La brigada seguirá de ronda por el barrio" :
-            "Ordenan borrar el mural antes del mediodía",99,-435,530,24,bodyType,black,left);
+        Type("Ordenan borrar el mural antes del mediodía",99,-435,530,24,bodyType,black,left);
         Rule(-467,3);
         front=PrintSheet(lens,page,"La Calle · Portada");
         foreach (var leaf in leaves) leaf.texture=front;
@@ -262,7 +247,6 @@ internal sealed partial class ObraSequence
                 return Expose(lens,708,990,"La Calle · Maikol");
             }
             portrait=Portrait(Vector3.forward,-29,.55f);
-            profile=Portrait(-normal,-43,.51f);
         }
         finally
         {
@@ -339,20 +323,6 @@ internal sealed partial class ObraSequence
         if (edition) edition.gameObject.SetActive(false);
     }
 
-    void SecondEdition()
-    {
-        evening=true;
-        var go=new GameObject("La Calle · Cierre",typeof(Camera));
-        var lens=go.GetComponent<Camera>();
-        lens.enabled=false;
-        lens.orthographic=true;
-        lens.clearFlags=CameraClearFlags.SolidColor;
-        lens.allowHDR=lens.allowMSAA=lens.useOcclusionCulling=false;
-        var previous=front;
-        try { PrintCover(lens); }
-        finally { Object.Destroy(go); Object.Destroy(previous); }
-    }
-
     void ReleasePrint()
     {
         if (front) Object.Destroy(front);
@@ -361,7 +331,6 @@ internal sealed partial class ObraSequence
         if (newsprint) Object.Destroy(newsprint);
         if (portraitPrint) Object.Destroy(portraitPrint);
         if (negative) Object.Destroy(negative);
-        if (profile) Object.Destroy(profile);
         if (order) Object.Destroy(order);
     }
 }

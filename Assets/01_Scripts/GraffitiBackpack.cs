@@ -31,8 +31,26 @@ public sealed class GraffitiBackpack : MonoBehaviour
     public BackpackItem Equipped { get; private set; }
     public bool IsOpen => active == this;
     public bool SprayEquipped => Equipped == BackpackItem.Aerosol;
-    internal GameObject CreateContactTool(Transform parent) => view != null && !SprayEquipped
+    internal GameObject CreateContactTool(Transform parent) => !SprayEquipped && EnsureView()
         ? view.CreateContactTool(Equipped, parent) : null;
+
+    // Útiles que todavía hay que encontrar en la escena. No se ven ni se eligen.
+    readonly bool[] locked = new bool[4];
+    internal void Lock(BackpackItem item) => locked[(int)item] = true;
+    internal void Unlock(BackpackItem item) => locked[(int)item] = false;
+    // Lo que la misión pide usar ahora: la mochila se abre sobre ese útil.
+    internal BackpackItem? Suggested { get; set; }
+    internal void Take(BackpackItem item) => Equip(item, true);
+    // Se abre sola y rodea con pintura el útil que toca elegir. Falso si ahora no se puede abrir.
+    internal bool Guide(BackpackItem item)
+    {
+        Guiding = true;
+        GuideCut = false;
+        return Guiding = TryOpen(item);
+    }
+    internal bool Guiding { get; private set; }
+    // Se cerró sin que el jugador alcanzara a elegir: una pausa o un paso en falso.
+    internal bool GuideCut { get; private set; }
 
     FPSController player;
     GraffitiPainter painter;
@@ -48,7 +66,6 @@ public sealed class GraffitiBackpack : MonoBehaviour
     bool keyboardFocus;
     float progress;
     Vector3 previousMousePosition;
-    GameObject heldTool;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -69,7 +86,9 @@ public sealed class GraffitiBackpack : MonoBehaviour
     {
         if (!IsOpen)
         {
-            if (Input.GetKeyDown(openKey)) TryOpen(Equipped);
+            if (!Input.GetKeyDown(openKey)) return;
+            if (Suggested is { } hint && IsAvailable(hint)) Guide(hint);
+            else TryOpen(Equipped);
             return;
         }
 
@@ -124,12 +143,6 @@ public sealed class GraffitiBackpack : MonoBehaviour
             BeginClose(focus);
     }
 
-    void LateUpdate()
-    {
-        if (heldTool != null)
-            heldTool.SetActive(!IsOpen && player.CanShowBackpackTool);
-    }
-
     public bool TryOpenChapterNotebook(Action openNotebook) => TryOpen(BackpackItem.Libreta, openNotebook);
 
     bool TryOpen(BackpackItem initial, Action chapterNotebook = null)
@@ -141,12 +154,7 @@ public sealed class GraffitiBackpack : MonoBehaviour
                 (painter.sprayResources.IsChangingCan || painter.sprayResources.IsShaking)))
             return false;
 
-        if (view == null)
-        {
-            var prefab = Resources.Load<BackpackPresentation>(PresentationPath);
-            if (prefab == null) return false;
-            view = Instantiate(prefab, new Vector3(0f, -12000f, 0f), Quaternion.identity);
-        }
+        if (!EnsureView()) return false;
 
         painter?.CancelPaintingForMenu();
         active = this;
@@ -161,16 +169,26 @@ public sealed class GraffitiBackpack : MonoBehaviour
         Cursor.lockState = CursorLockMode.Confined;
         Cursor.visible = true;
         previousMousePosition = Input.mousePosition;
-        view.Show(initial);
+        view.Show(initial, locked, Guiding);
         return true;
     }
 
-    bool IsAvailable(BackpackItem item) => item != BackpackItem.Libreta || (quick != null && quick.book != null);
+    bool EnsureView()
+    {
+        if (view != null) return true;
+        var prefab = Resources.Load<BackpackPresentation>(PresentationPath);
+        if (prefab == null) return false;
+        view = Instantiate(prefab, new Vector3(0f, -12000f, 0f), Quaternion.identity);
+        return true;
+    }
+
+    bool IsAvailable(BackpackItem item) => !locked[(int)item] && (item != BackpackItem.Libreta || (quick != null && quick.book != null));
 
     void MoveFocus(int direction)
     {
-        var next = (BackpackItem)(((int)focus + direction + 4) % 4);
-        if (!IsAvailable(next)) next = (BackpackItem)(((int)next + direction + 4) % 4);
+        var next = focus;
+        do next = (BackpackItem)(((int)next + direction + 4) % 4);
+        while (next != focus && !IsAvailable(next));
         Focus(next);
     }
 
@@ -193,6 +211,8 @@ public sealed class GraffitiBackpack : MonoBehaviour
     void FinishClose(bool applySelection)
     {
         active = null;
+        GuideCut = Guiding && !applySelection;
+        Guiding = false;
         closedFrame = Time.frameCount;
         view.Hide();
         Cursor.lockState = previousLock;
@@ -216,22 +236,17 @@ public sealed class GraffitiBackpack : MonoBehaviour
     void Equip(BackpackItem item, bool selectFreePaint)
     {
         if (selectFreePaint) quick?.SetQuickMode(false);
+        // Sólo se ve al pintar: la crea y la guarda GraffitiContactPainter en modo graffiti.
         Equipped = item;
-        if (heldTool != null) Destroy(heldTool);
-        heldTool = null;
-        if (SprayEquipped) return;
-        heldTool = view.CreateHeld(item, player.animator);
     }
 
     void OnDisable()
     {
         if (IsOpen) FinishClose(false);
-        if (heldTool != null) heldTool.SetActive(false);
     }
 
     void OnDestroy()
     {
         if (view != null) Destroy(view.gameObject);
-        if (heldTool != null) Destroy(heldTool);
     }
 }

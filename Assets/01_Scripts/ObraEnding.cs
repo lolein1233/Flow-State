@@ -4,10 +4,11 @@ using System.Collections.Generic;
 
 internal sealed partial class ObraSequence
 {
-    bool large, exposed, detected, evening;
+    bool large, exposed, detected;
     int ending, painted;
     StealthPatrol model;
-    Transform block, municipal, roller, handle, reader, skater;
+    Transform block, municipal, roller, handle, reader, skater, note, arm, forearm, hand;
+    Quaternion readerRest;
     RectTransform ticket;
     TMP_Text dialogue;
     AudioSource bgm;
@@ -15,7 +16,7 @@ internal sealed partial class ObraSequence
     bool rolling;
     Vector3 right, skateOrigin;
     Quaternion skateHeading;
-    Transform court;
+    Transform court, towerView;
     Collider sign;
     GraffitiSurfaceCanvas primer;
     Material paint, blue;
@@ -57,6 +58,7 @@ internal sealed partial class ObraSequence
         blue=Finish(new Color32(25,118,127,255));
         paint=Finish(new Color32(242,230,197,255));
         court=scene.cancha;
+        towerView=scene.vistaTorre;
         reader=scene.lector;
         skater=scene.patinador;
         // La portada sólo sale en el plano animado, nunca colgada de Lucho.
@@ -113,41 +115,58 @@ internal sealed partial class ObraSequence
         handle.gameObject.SetActive(false);
     }
 
-    public void StartEnding(bool crew,Collider target)
+    // Una sola toma: la brigada tapa la firma mientras la crew comenta, y Lucho entrega la nota.
+    public void StartEnding(Collider target)
     {
-        ending=crew?2:1;
+        ending=1;
         sign=target;
         paused=rolling=false;
         secondShot=false;
         shutter.color=Color.black;
         LockShot();
-        if(!crew)
-        {
-            var free=player.GetComponent<Pintando>();
-            GraffitiSurfaceCanvas.BeginArtworkLayer(sign.transform);
-            if(free) primer=GraffitiSurfaceCanvas.GetOrCreate(sign.transform,free.StampMaterial);
-            municipal.gameObject.SetActive(true);
-            roller.gameObject.SetActive(true);
-            handle.gameObject.SetActive(true);
-            Wash(0);
-            if(address) sound.PlayOneShot(address,.115f);
-            bgm=GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
-            if (bgm) oldVolume=bgm.volume;
-        }
-        else
-        {
-            SecondEdition();
-            ticket=Stripe(screen,0,-900,658,248,new Color32(249,231,169,255));
-            Label(ticket,0,50,612,94,print,64,Ink).text="RADIO SUR";
-            Label(ticket,0,-37,605,59,print,40,Ink).text="PASAJE LA RADIO 94    /    20 H";
-            Label(ticket,0,-91,605,39,print,25,Ink).text="TRÁETE LA LIBRETA";
-        }
+        var free=player.GetComponent<Pintando>();
+        GraffitiSurfaceCanvas.BeginArtworkLayer(sign.transform);
+        if(free) primer=GraffitiSurfaceCanvas.GetOrCreate(sign.transform,free.StampMaterial);
+        municipal.gameObject.SetActive(true);
+        roller.gameObject.SetActive(true);
+        handle.gameObject.SetActive(true);
+        Wash(0);
+        if(address) sound.PlayOneShot(address,.115f);
+        bgm=GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
+        if (bgm) oldVolume=bgm.volume;
+
+        readerRest=reader.rotation;
+        reader.rotation=court.rotation*Quaternion.Euler(0,-35,0);
+        foreach(var bone in reader.GetComponentsInChildren<Transform>())
+            if(bone.name.EndsWith(":RightArm")) arm=bone;
+            else if(bone.name.EndsWith(":RightForeArm")) forearm=bone;
+            else if(bone.name.EndsWith(":RightHand")) hand=bone;
+        note=Prop("Nota",Vector3.zero,new(.34f,.22f,.012f),Finish(NotePaper));
+        note.gameObject.SetActive(false);
+        BuildNote();
+
         dialogue=Label(screen,0,-486,1550,76,print,39,Color.white);
         dialogue.fontStyle=FontStyles.Bold;
         dialogue.outlineWidth=.25f;
         dialogue.outlineColor=Color.black;
         dialogue.text="";
         shutter.transform.SetAsLastSibling();
+    }
+
+    static readonly Color32 NotePaper=new(249,231,169,255);
+
+    void BuildNote()
+    {
+        ticket=Panel("Nota",screen,0,0,760,450);
+        Stripe(ticket,9,-11,760,450,new Color32(12,8,20,150));
+        Stripe(ticket,0,0,760,450,NotePaper);
+        for(int i=0;i<6;i++) Stripe(ticket,0,118-58*i,760,2,new Color32(112,160,206,130));
+        Stripe(ticket,-304,0,3,450,new Color32(214,72,66,170));
+        void Line(string copy,float y,float h,float size) => Label(ticket,24,y,600,h,print,size,Ink).text=copy;
+        Line("TORRE PARDEL",150,104,82);
+        Line("Nos vemos en la azotea",7,64,48);
+        Line("20 h",-134,84,66);
+        ticket.gameObject.SetActive(false);
     }
 
     const int Rows=28, Passes=10;
@@ -178,16 +197,60 @@ internal sealed partial class ObraSequence
         handle.localScale=new Vector3(.09f,.09f,(end-hand).magnitude);
     }
 
+    const float CrewSeconds=18.8f, WashStart=.4f, WashEnd=9, CrewCut=9.4f, HandCut=11.6f, NoteAt=13.4f, TowerAt=15.7f;
+
     void EndingShot()
     {
-        if (ending==2) { CrewShot(); return; }
-        if(bgm) bgm.volume=oldVolume*(1-.95f*Ease(time/2.2f)+.95f*Ease((time-8.1f)/1.6f));
-        if(time<2.4f)
+        if (ending==3) { MarkShot(); return; }
+        if (ending==4) { SiteShotNow(); return; }
+        if (ending==5) { ArrestShot(); return; }
+        if (ending==6) { InviteShot(); return; }
+        if (ending==7) { MeetShot(); return; }
+        if(bgm) bgm.volume=oldVolume*(1-.85f*Ease(time/1.2f)+.85f*Ease((time-CrewCut)/1.6f));
+        Talk();
+        if(time<CrewCut) { CoverMural(); return; }
+        if(painted<Rows*Passes) CoverMural();
+        // Alturas desde el suelo de la calle.
+        Vector3 At(float x,float y,float z) => court.TransformPoint(new Vector3(x,y,z));
+        if(time<HandCut)
         {
-            var eye=player.transform.position+Vector3.up*3.4f+new Vector3(-5,0,2);
-            Shot(eye,wall,Mathf.Lerp(33,14,Ease(time/2.4f)),0);
+            Shot(At(.6f,2.3f,3.6f),At(-.4f,1.6f,-1),Mathf.Lerp(42,39,Ease((time-CrewCut)/2.2f)),0);
             return;
         }
+        Shot(At(1.2f,2,1.15f),At(-1.55f,1.8f,-.82f),Mathf.Lerp(36,28,Ease((time-HandCut)/1.8f)),0);
+        HandOver(At(-1.55f,1.75f,-.82f));
+        if(towerView && time>TowerAt) TowerShot(time-TowerAt);
+    }
+
+    // Un latigazo del papel a la Torre Pardel: gira hacia ella, corta en pleno giro y cae encima con el lente cerrándose.
+    void TowerShot(float t)
+    {
+        const float swing=.16f, land=.42f;
+        if(!moon)
+        {
+            MoonLight(block,214);
+            moon.intensity=0;
+            if(rustle) sound.PlayOneShot(rustle,.55f);
+            lamps=Object.FindFirstObjectByType<FarolesNocturnos>();
+            if(lamps) { lampReach=lamps.Alcance; lamps.Alcance=330; }
+        }
+        ticket.anchoredPosition+=Vector2.down*1100*Ease(t/.2f);
+        bool whip=motion>.5f;
+        if(whip && t<swing)
+        {
+            camera.transform.rotation=Quaternion.Slerp(camera.transform.rotation,towerView.rotation,.5f*t/swing*(t/swing));
+            camera.fieldOfView=Mathf.Lerp(camera.fieldOfView,66,t/swing);
+            return;
+        }
+        moon.intensity=.9f;
+        float fall=whip ? 1-Mathf.Pow(1-Mathf.Clamp01((t-swing)/land),3) : 1;
+        // Sigue el mismo giro: entra desde el lado y se clava en la torre.
+        camera.transform.SetPositionAndRotation(towerView.position,towerView.rotation*Quaternion.Euler(9*(1-fall),-46*(1-fall),0));
+        camera.fieldOfView=Mathf.Lerp(66,40,fall)-3*Ease((t-swing-land)/2.4f);
+    }
+
+    void CoverMural()
+    {
         if(!rolling)
         {
             sound.clip=Resources.Load<AudioClip>("Graffiti/FriccionRodillo");
@@ -196,31 +259,53 @@ internal sealed partial class ObraSequence
             if(sound.clip) sound.Play();
             rolling=true;
         }
-        var u=Mathf.Clamp01((time-2.4f)/6.3f);
+        float u=Mathf.Clamp01((time-WashStart)/(WashEnd-WashStart));
         Wash(u);
-        if (u>=1 && sound.loop) { sound.Stop(); sound.loop=false; sound.volume=1; if(rustle)sound.PlayOneShot(rustle,.37f); }
-        var slide=Ease(u);
-        Shot(wall+normal*(16+6*slide)+right*(-8+13*slide)+Vector3.up*(2+slide),
-            wall+right*Mathf.Lerp(-5,0,slide)-Vector3.up,42,-2*motion*(1-slide));
+        if (u>=1 && sound.loop) { sound.Stop(); sound.loop=false; sound.volume=1; }
+        if(time<5)
+        {
+            // De cerca: a un lado ya está blanco, al otro sigue la firma.
+            float x=Mathf.Lerp(-7.42f,7.42f,u);
+            Shot(wall+normal*9+right*(x+1.6f)+Vector3.up*.2f,wall+right*(x+1)-Vector3.up*.6f,46,0);
+            return;
+        }
+        float slide=Ease((time-5)/4.4f);
+        Shot(wall+normal*(16+4*slide)+right*Mathf.Lerp(-4,3,slide)+Vector3.up*(2+slide),wall-Vector3.up*.8f,42,0);
     }
 
-    void CrewShot()
+    void Talk()
     {
-        FrontPage((time-3.95f)*1.28f);
-        Vector3 At(float x,float y,float z) => court.TransformPoint(new Vector3(x,y+2,z));
-        if(time<4.7f)
-            Shot(At(2.65f,1.6f,6-3*Ease(time/4.7f)),At(0,0,-2),46,0);
-        else if(time<9.3f)
-            Shot(At(-.2f,.23f,1.75f),reader.position+Vector3.up*1.94f,36,0);
-        else Shot(At(-.6f,.6f,4),At(1,0,0),42,0);
-        dialogue.text=time<.48f ? "" : time<3.5f ? "¿Viste lo que pintaron arriba de la obra?" :
-            time<5.8f ? "Dicen que fue un cabro solo." :
-            time<8.45f ? (detected ? "Le sacaron hasta una foto." : "Y ni los pacos lo vieron.") :
-            time<11.3f ? "¿Tú eres el de la máscara?" :
-            "Pásate por la radio esta noche.";
-        var handoff=Ease((time-11.3f)/.57f);
-        ticket.anchoredPosition=new Vector2(78*(1-handoff),Mathf.Lerp(-890,-135,handoff));
-        ticket.localRotation=Quaternion.Euler(0,0,6+12*motion*(1-handoff));
+        const string fena="<color=#FF6B5E>FEÑA</color>   ", tono="<color=#6FB7FF>TOÑO</color>   ";
+        dialogue.text=time<.5f ? "" : time<2.7f ? fena+"Ya están tapando el de la obra." :
+            time<5 ? tono+"Duró menos que el diario." :
+            time<7.3f ? fena+"Dicen que fue un cabro solo." :
+            time<CrewCut ? tono+(detected ? "Le sacaron hasta una foto." : "Y ni los de Ciudad Clara lo vieron.") :
+            time<HandCut ? fena+"¿Tú eres el de la máscara?" :
+            time<NoteAt+.3f ? tono+"Toma. La Feña te lo anotó." :
+            fena+"Te esperamos en la Torre Pardel.";
+    }
+
+    // Lucho estira el brazo; al llegar, el papel pasa a primer plano para leerlo.
+    void HandOver(Vector3 reach)
+    {
+        float stretch=Ease((time-HandCut-.2f)/.8f)*(1-Ease((time-NoteAt-.4f)/.7f));
+        foreach(var bone in new[]{arm,forearm})
+            if(bone && hand) bone.rotation=Quaternion.Slerp(Quaternion.identity,
+                Quaternion.FromToRotation(hand.position-bone.position,reach-bone.position),stretch)*bone.rotation;
+        bool held=time<NoteAt;
+        if(note.gameObject.activeSelf!=held) note.gameObject.SetActive(held);
+        if(held && hand) note.SetPositionAndRotation(hand.position+(reach-hand.position).normalized*.13f,
+            Quaternion.LookRotation(camera.transform.forward+Vector3.down*.35f)*Quaternion.Euler(0,0,-8));
+        if(held) return;
+        if(!ticket.gameObject.activeSelf)
+        {
+            ticket.gameObject.SetActive(true);
+            if(rustle) sound.PlayOneShot(rustle,.4f);
+        }
+        float open=Ease((time-NoteAt)/.5f);
+        ticket.localScale=Vector3.one*Mathf.Lerp(.15f,1,open);
+        ticket.anchoredPosition=new Vector2(0,Mathf.Lerp(-20,20,open));
+        ticket.localRotation=Quaternion.Euler(0,0,Mathf.Lerp(8,-3,open));
     }
 
     void FinishEnding()
@@ -232,13 +317,22 @@ internal sealed partial class ObraSequence
             municipal.gameObject.SetActive(false);
             roller.gameObject.SetActive(false);
             handle.gameObject.SetActive(false);
+            reader.rotation=readerRest;
+            if(note) Object.Destroy(note.gameObject);
+            if(lamps) lamps.Alcance=lampReach;
+            lamps=null;
+            if(moon) Object.Destroy(moon.gameObject);
         }
         sound.loop=false;
         sound.volume=1;
         sound.clip=null;
         if(dialogue) Object.Destroy(dialogue.gameObject);
         if(ticket) Object.Destroy(ticket.gameObject);
+        FinishSite();
+        FinishArrest();
+        FinishEncounter();
         ending=0;
+        Mark=null;
     }
 
     void DisposeBlock()

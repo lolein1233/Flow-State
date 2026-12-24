@@ -18,11 +18,14 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     [Range(0.01f, 0.5f)] public float sizeChangePerStep = 0.12f;
     [SerializeField] float selectedSizeMultiplier = 1f;
     [Min(1)] public int maximumPieces = 128;
+    [Tooltip("Metros que recorre la lata sobre la pared por cada paso del mouse mientras se pinta.")]
+    [SerializeField, Min(0f)] float handTravel = .1f;
     public int selectedIndex;
     GraffitiMenuDrawer drawer;
     QuickGraffitiPiece preview;
     QuickGraffitiEntry previewEntry;
     QuickGraffitiPiece currentPiece;
+    GraffitiRemate remate;
     int pieceCount;
     int menuClosedFrame = -1;
     int selectedFrame = -1;
@@ -30,6 +33,8 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
 
     public bool IsQuickMode { get; private set; }
     public bool StrokeActive { get; private set; }
+    // Ya eligió un diseño y falta entrar a pintar.
+    public bool HasPreparedArtwork => pendingNotebookArtwork;
     public bool MenuClosedThisFrame => menuClosedFrame == Time.frameCount;
     public bool BookOpen => book != null && book.IsOpen;
     public QuickGraffitiPiece CurrentPiece => currentPiece;
@@ -187,11 +192,13 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     public bool Advance(float seconds)
     {
         if (!StrokeActive || currentPiece == null) return false;
-        currentPiece.Advance(seconds);
+        // La mano guía la lata; si se queda quieta, la lata sigue sola por lo que falta.
+        currentPiece.Advance(seconds, new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * (handTravel * Mathf.Max(1f, currentPiece.SizeMultiplier)));
         if (painter != null && painter.sprayCan != null)
-            painter.sprayCan.SetQuickPaintGesture(QuickGraffitiPiece.SweepUV(currentPiece.Progress) * 2f - Vector2.one, true);
+            painter.sprayCan.SetQuickPaintGesture(new Vector2(1f - 2f * currentPiece.Nozzle.x, 2f * currentPiece.Nozzle.y - 1f), true);
         if (!currentPiece.IsComplete) return false;
         StrokeActive = false;
+        remate = GraffitiRemate.Play(currentPiece);
         ReputationSystem.AddCityImpact(5f);
         return true;
     }
@@ -220,7 +227,14 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         {
             HidePreview();
             if (modeLabel != null) modeLabel.text = "GRAFFITI RÁPIDO  /  " + Selected.title.ToUpperInvariant() +
-                "  ·  " + Mathf.RoundToInt(currentPiece.Progress * 100f) + "%\nSUELTA EL CLIC PARA PAUSAR";
+                "  ·  " + Mathf.RoundToInt(currentPiece.Progress * 100f) + "%\nMUEVE EL MOUSE PARA GUIAR LA LATA   ·   SUELTA EL CLIC PARA PAUSAR";
+            return;
+        }
+        if (remate)
+        {
+            // Recién terminada se mira sola, sin la próxima encima.
+            if (modeLabel != null) modeLabel.text = "¡PIEZA LISTA!  /  " + currentPiece.Entry.title.ToUpperInvariant() + "\n[ESC] GUARDA LA LATA";
+            HidePreview();
             return;
         }
         Ray ray = painter.GetSprayRay();
@@ -231,7 +245,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             "  ·  " + Mathf.RoundToInt(selectedSizeMultiplier * 100f) + "%" +
             "\n[" + (player.Backpack != null ? player.Backpack.OpenKey.ToString() : "I") +
             "] MOCHILA   ·   RUEDA: TAMAÑO   ·   " + (valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
-        if (!hitWall) { HidePreview(); return; }
+        if (!hitWall || currentPiece != null && currentPiece.Settling) { HidePreview(); return; }
         if (preview == null || previewEntry != Selected)
         {
             if (preview != null) Destroy(preview.gameObject);

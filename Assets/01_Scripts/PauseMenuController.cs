@@ -678,7 +678,8 @@ public sealed class PauseMenuController : MonoBehaviour
         string crouch = KeyLabel(fpsController != null ? fpsController.crouchKey : KeyCode.LeftControl);
         string listen = KeyLabel(fpsController != null ? fpsController.listenKey : KeyCode.X);
         AddControlRow(page, controlsPageLabel.font, 70f, -784f, "Stealth", crouch + " / " + listen,
-            "Agacharte / mantén " + listen + " para escuchar");
+            "Agacharte (SHIFT apura) / mantén " + listen + ": escuchar");
+        AddControlRow(page, controlsPageLabel.font, 760f, -784f, "Rastro", "V", "Marcar el rastro al objetivo");
     }
 
     private void Start()

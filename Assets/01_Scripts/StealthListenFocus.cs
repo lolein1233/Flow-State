@@ -1,3 +1,4 @@
+using FlowState.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -9,9 +10,11 @@ using UnityEngine.UI;
 public sealed class StealthListenFocus : MonoBehaviour
 {
     const float EnvironmentLevel = 0.28f;
-    const float FadeInSeconds = 0.2f;
-    const float FadeOutSeconds = 0.26f;
-    static readonly int Intensity = Shader.PropertyToID("_Intensity");
+    const float FadeInSeconds = 0.32f;
+    const float FadeOutSeconds = 0.24f;
+    // Cuánto queda del efecto de cómic mientras se está agachado.
+    const float PrintOpacity = 0.65f, CrouchSeconds = 0.25f;
+    static readonly int Intensity = Shader.PropertyToID("_Intensity"), Fall = Shader.PropertyToID("_Fall");
 
     static StealthListenFocus audioOwner;
     internal static float UnduckedVolume => audioOwner != null ? audioOwner.savedListenerVolume : AudioListener.volume;
@@ -22,7 +25,7 @@ public sealed class StealthListenFocus : MonoBehaviour
     Canvas vignette;
     Material halftone;
     float savedListenerVolume;
-    float weight;
+    float weight, fall, crouch;
 
     void Awake()
     {
@@ -35,8 +38,7 @@ public sealed class StealthListenFocus : MonoBehaviour
         focusVolume.weight = 0f;
 
         focusProfile = ScriptableObject.CreateInstance<VolumeProfile>();
-        var color = focusProfile.Add<ColorAdjustments>(false);
-        color.saturation.Override(-60f);
+        focusProfile.Add<FSSRSVolumeComponent>(false).opacity.Override(PrintOpacity);
         focusVolume.sharedProfile = focusProfile;
 
         // FPSController adds this component at runtime. Keep the shared material unchanged.
@@ -49,6 +51,7 @@ public sealed class StealthListenFocus : MonoBehaviour
 
         halftone = new Material(template);
         halftone.SetFloat(Intensity, 0f);
+        if (PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < .8f) halftone.SetFloat("_Reduced", 1f);
         var overlay = new GameObject("Semitono de escucha", typeof(Canvas));
         vignette = overlay.GetComponent<Canvas>();
         vignette.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -76,10 +79,17 @@ public sealed class StealthListenFocus : MonoBehaviour
 
         float target = listening ? 1f : 0f;
         float duration = listening ? FadeInSeconds : FadeOutSeconds;
-        if (weight != target)
+        // Agacharse suaviza la imagen; el borde es sólo para escuchar.
+        crouch = Mathf.MoveTowards(crouch, player.IsCrouched ? 1f : 0f, Time.unscaledDeltaTime / CrouchSeconds);
+        focusVolume.weight = Mathf.SmoothStep(0f, 1f, crouch);
+
+        // Los chorreos bajan cuando la pintura ya llegó, y son lo primero que se recoge.
+        float drip = listening && weight >= .8f ? 1f : 0f;
+        if (weight != target || fall != drip)
         {
             weight = Mathf.MoveTowards(weight, target, Time.unscaledDeltaTime / duration);
-            SetVisuals(Mathf.SmoothStep(0f, 1f, weight));
+            fall = Mathf.MoveTowards(fall, drip, Time.unscaledDeltaTime / (listening ? .9f : .12f));
+            SetVisuals(weight);
         }
 
         if (audioOwner == this)
@@ -92,9 +102,9 @@ public sealed class StealthListenFocus : MonoBehaviour
 
     void SetVisuals(float value)
     {
-        if (focusVolume) focusVolume.weight = value;
         if (!vignette) return;
         halftone.SetFloat(Intensity, value);
+        halftone.SetFloat(Fall, fall);
         vignette.enabled = value > 0f;
     }
 
@@ -105,7 +115,8 @@ public sealed class StealthListenFocus : MonoBehaviour
             AudioListener.volume = savedListenerVolume;
             audioOwner = null;
         }
-        weight = 0f;
+        weight = fall = crouch = 0f;
+        if (focusVolume) focusVolume.weight = 0f;
         SetVisuals(0f);
     }
 

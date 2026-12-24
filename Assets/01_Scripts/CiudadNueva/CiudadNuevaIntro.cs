@@ -27,6 +27,10 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     [SerializeField] CiudadNuevaWorldCue routeCue;
     [SerializeField] Transform[] aerosolRoute;
     [SerializeField] CiudadNuevaPaintSurface[] practiceWalls;
+    [Header("Ficha de la mochila")]
+    [SerializeField] TMPro.TMP_FontAsset rotulo;
+    [SerializeField, TextArea] string uso, diferencia;
+    [SerializeField] string teclas;
 
     readonly HashSet<string> localObjectives = new HashSet<string>();
     CharacterController body;
@@ -35,15 +39,18 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     Quaternion canRotation;
     bool revealing;
     BackpackInkImpact inkImpact;
+    ObraFicha card;
+    FichaTeclas keys;
     int routeIndex;
     float startupTime;
+    Vector3 firstCardAt;
     bool movementShown, sprintShown;
 
     bool CanInteract => Player.canMove && !Player.IsGraffitiMode() && !Player.IsClimbing() &&
         !Player.IsParkouring() && !PauseMenuController.GameplayInputBlocked && !GraffitiBackpack.InputBlocked;
 
     bool AtPickup => obra != null ? interactionCue.InPickupZone(body.bounds.center) : IsNear(sprayCan, 2.7f);
-    bool AtExit => obra != null ? interactionCue.InExitZone(body.bounds.center) : IsNear(exitSign.transform, 3.2f);
+    bool AtExit => IsNear(exitSign.transform, 3.2f);
 
     CiudadNuevaMission Mission => world != null ? world.mission : null;
     FPSController Player => obra != null ? obra.Player : world.player;
@@ -72,6 +79,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     void OnDestroy()
     {
         inkImpact?.Release();
+        card?.Dispose();
+        keys?.Dispose();
         GraffitiSurfaceCanvas.StampApplied -= ObservePractice;
         if (Mission != null)
         {
@@ -92,6 +101,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         if (presentation != null && presentation.IsPresenting && Player.IsGraffitiMode())
             presentation.Close();
         UpdateMovementTutorial();
+        // En la obra no hay que confirmar: al guardar la lata tras el primer tag empieza el camino.
+        if (obra != null && TryContinue()) return;
         if (!CanInteract || !Input.GetKeyDown(KeyCode.E)) return;
 
         if (TryCollect()) return;
@@ -106,10 +117,18 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         if (!movementShown && startupTime >= 0.7f)
         {
             movementShown = true;
-            presentation.ShowMovement();
+            // El segundo aviso cuenta desde aquí, empiece donde empiece el jugador.
+            firstCardAt = Player.transform.position;
+            if (obra != null)
+            {
+                // En la obra, moverse, mirar, correr y saltar van juntos en una sola tarjeta.
+                sprintShown = true;
+                keys = obra.KeyCard("MUÉVETE","[W A S D]  Camina     [MOUSE]  Mira     [SHIFT]  Corre     [ESPACIO]  Salta",ObraFicha.Paper,7.5f);
+            }
+            else presentation.ShowMovement();
         }
         else if (movementShown && !sprintShown && !presentation.IsPresenting &&
-                 Vector3.ProjectOnPlane(Player.transform.position - entrance.position, Vector3.up).sqrMagnitude >= 49f)
+                 Vector3.ProjectOnPlane(Player.transform.position - firstCardAt, Vector3.up).sqrMagnitude >= 49f)
         {
             sprintShown = true;
             presentation.ShowSprintAndJump();
@@ -129,10 +148,10 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             return true;
         }
 
-        if (HasObjective(WallPainted) && AtExit)
+        if (obra == null && HasObjective(WallPainted) && AtExit)
         {
             marker = exitSign.transform.position;
-            action = obra != null ? "Ir a la obra" : "Ir al taller";
+            action = "Ir al taller";
             return true;
         }
 
@@ -142,6 +161,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     void LateUpdate()
     {
         if (obra != null) obra.PracticeNearby = false;
+        if (HasObjective(CanCollected)) { keys?.Dispose(); keys = null; }
+        if (keys != null && !keys.Tick(PauseMenuController.GameplayInputBlocked)) keys = obra.TrailCard();
         if (!IsActive || PauseMenuController.GameplayInputBlocked)
         {
             paintCue.Hide(true);
@@ -169,18 +190,9 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         else
             paintCue.Hide(cinematic);
 
-        if (obra != null && needsPractice && !Player.IsGraffitiMode() && !cinematic)
+        if (obra != null && needsPractice && !Player.IsGraffitiMode() && !revealing)
         {
             routeCue.ShowWaypoint(view, body, practiceSign.transform);
-            return;
-        }
-
-        if (obra != null && HasObjective(WallPainted) && !Player.IsGraffitiMode() && !cinematic)
-        {
-            if (AtExit)
-                routeCue.Hide();
-            else
-                routeCue.ShowWaypoint(view, body, exitSign.transform);
             return;
         }
 
@@ -232,7 +244,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
 
     public bool TryContinue()
     {
-        if (!IsActive || !CanInteract || !HasObjective(WallPainted) || !AtExit ||
+        if (!IsActive || !CanInteract || !HasObjective(WallPainted) || obra == null && !AtExit ||
             !SignalObjective(Completed))
             return false;
 
@@ -326,7 +338,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     IEnumerator CollectBackpack()
     {
         const float contact = 0.78f;
-        const float duration = 2.85f;
+        const float stowing = .6f;
+        const float duration = contact + ObraFicha.Reading + stowing;
         Transform bag = backpack.transform;
         Vector3 origin = bag.position;
         Vector3 scale = bag.localScale;
@@ -341,8 +354,11 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         if (towardPlayer.sqrMagnitude < .01f) towardPlayer = -bag.up;
         Vector3 tiltAxis = Vector3.Cross(Vector3.up, towardPlayer);
         Vector3 right = -tiltAxis;
-        // Lift clear of the player's silhouette on the same side as the pickup.
-        float side = Mathf.Sign(Vector3.Dot(origin - View.transform.position, View.transform.right));
+        // Hold it up to the lens, in front of the mural that opens on contact.
+        float half = ObraHerramienta.Depth * Mathf.Tan(View.fieldOfView * .5f * Mathf.Deg2Rad) * ObraFicha.Fit(View);
+        float fit = half * .6f / height;
+        Player.SetTeleportTransition(true);
+        card = new ObraFicha(View, BackpackItem.Aerosol, "MOCHILA", uso, diferencia, teclas, rotulo, obra.CardFont);
         var roller = new ToolKick(bag, "Modelo Rodillo", (Vector3.up * .26f - right * .28f + towardPlayer * .26f) * height, towardPlayer, 29f, 0f);
         var marker = new ToolKick(bag, "Modelo Plumón", (Vector3.up * .39f + right * .32f) * height, towardPlayer, -42f, .05f);
         var book = new ToolKick(bag, "Modelo Libreta", (Vector3.up * .12f - right * .41f + towardPlayer * .24f) * height, towardPlayer, 19f, .10f);
@@ -358,9 +374,11 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             if (paused)
             {
                 inkImpact?.Present(time - contact, true);
+                card.Hide();
                 yield return null;
                 continue;
             }
+            if (card.Closing(time - contact)) time = contact + ObraFicha.Reading;
             float windup = Mathf.Sin(Mathf.PI * Mathf.Clamp01(time / .16f));
             float toss = Mathf.Clamp01((time - .12f) / (contact - .12f));
             float swing = Mathf.Sin(toss * Mathf.PI);
@@ -378,33 +396,39 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             float pop = Mathf.SmoothStep(0, 1, (beat - .12f) / .25f);
             float settle = Mathf.SmoothStep(0, 1, (beat - .43f) / .72f);
             float recoil = pop - settle;
-            float stow = Mathf.Clamp01((beat - 1.48f) / (duration - contact - 1.48f));
+            float stow = Mathf.Clamp01((beat - ObraFicha.Reading) / stowing);
             stow *= stow;
-            Vector3 raised = origin + (Vector3.up * (.64f + .17f * recoil * motion) +
-                towardPlayer * .42f + right * (.59f * side)) * height;
+            Vector3 raised = View.transform.position + View.transform.rotation * new Vector3((BackpackInkImpact.Focus.x + .06f) * half,
+                (BackpackInkImpact.Focus.y - .42f + .08f * recoil * motion) * half, ObraHerramienta.Depth);
             Vector3 shoulder = body.bounds.center + View.transform.right * 0.48f - Vector3.up * 0.38f;
             Vector3 position = Vector3.Lerp(Vector3.Lerp(origin, raised, lift), shoulder, stow);
             float tilt = (-5f * windup + 13f * recoil + 5f * lift - 34f * stow) * motion;
             float twist = (-10f * lift + 22f * pop - 15f * settle) * motion;
             bag.SetPositionAndRotation(position, Quaternion.AngleAxis(twist, Vector3.up) * Quaternion.AngleAxis(tilt, tiltAxis) * rest);
-            bag.localScale = scale * ((1f + .15f * lift + .12f * recoil * motion) * Mathf.Lerp(1f, .28f, stow));
+            bag.localScale = scale * ((1f + .15f * lift + .12f * recoil * motion) * Mathf.Lerp(1f, fit, lift) * Mathf.Lerp(1f, .28f, stow));
             if (beat >= 0f && inkImpact == null)
             {
-                inkImpact = new BackpackInkImpact(bag, height * 1.15f, towardPlayer, pickupSpray, reduced);
+                inkImpact = new BackpackInkImpact(bag, height * fit * 1.15f, towardPlayer, pickupSpray, reduced,
+                    BackpackItem.Aerosol, ObraFicha.Reading + .3f);
             }
             inkImpact?.Present(beat, false);
+            card.Show(beat, reduced ? 0f : 1f);
             yield return null;
             if (!PauseMenuController.GameplayInputBlocked) time += Time.deltaTime;
         }
 
         inkImpact?.Release();
         inkImpact = null;
+        card.Dispose();
+        card = null;
         revealing = false;
+        Player.SetTeleportTransition(false);
         Refresh();
         bag.SetPositionAndRotation(origin, rest);
         bag.localScale = scale;
         sprayCan.SetLocalPositionAndRotation(localCan, localRotation);
-        if (presentation != null) presentation.ShowPickup();
+        if (obra != null)
+            for (int tries = 0; tries < 60 && !Player.Backpack.Guide(BackpackItem.Aerosol); tries++) yield return null;
     }
 
     IEnumerator RevealCan()
@@ -441,6 +465,11 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     void ResetPresentation()
     {
         StopAllCoroutines();
+        inkImpact?.Release();
+        inkImpact = null;
+        if (revealing && backpack != null) Player.SetTeleportTransition(false);
+        card?.Dispose();
+        card = null;
         revealing = false;
         sprayCan.SetPositionAndRotation(canPosition, canRotation);
         sprayCan.localScale = canScale;

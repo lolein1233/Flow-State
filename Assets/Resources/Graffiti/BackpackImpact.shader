@@ -6,18 +6,13 @@ Shader "FLOWSTATE/Graffiti/BackpackImpact"
         _Dye ("Dye", Color) = (1,1,1,1)
         _Beat ("Seconds after contact", Float) = 0
         _Reduced ("Reduced motion", Float) = 0
+        _Clear ("Seconds until the real finish returns", Float) = 1.03
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
-        Pass
-        {
-            Tags { "LightMode"="UniversalForwardOnly" }
-            ZWrite On ZTest LEqual Cull Back
-            HLSLPROGRAM
+        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Transparent+60" }
+        HLSLINCLUDE
             #pragma target 3.0
-            #pragma vertex Vert
-            #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_BaseMap);
@@ -25,8 +20,38 @@ Shader "FLOWSTATE/Graffiti/BackpackImpact"
             CBUFFER_START(UnityPerMaterial)
                 float4x4 _InkSpace;
                 float4 _Dye;
-                float _Beat, _Reduced;
+                float4 _Centre;
+                float _Beat, _Reduced, _Clear;
             CBUFFER_END
+        ENDHLSL
+
+        // Corte de sticker alrededor del objeto entero.
+        Pass
+        {
+            Tags { "LightMode"="SRPDefaultUnlit" }
+            ZWrite On ZTest LEqual Cull Front
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            float4 Vert(float3 positionOS : POSITION) : SV_POSITION
+            {
+                float3 world = TransformObjectToWorld(positionOS);
+                float3 away = world - _Centre.xyz;
+                world += away / max(length(away),.001) * _Centre.w * smoothstep(0,.12,_Beat);
+                return TransformWorldToHClip(world);
+            }
+
+            half4 Frag() : SV_Target { return half4(.008,.004,.014,1); }
+            ENDHLSL
+        }
+        Pass
+        {
+            Tags { "LightMode"="UniversalForwardOnly" }
+            ZWrite On ZTest LEqual Cull Back
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
 
             struct Varyings
             {
@@ -105,8 +130,27 @@ Shader "FLOWSTATE/Graffiti/BackpackImpact"
                 // One held negative exposure. Reduced motion goes straight to the print.
                 float3 negative = lerp(paper,black,step(.31,light+.65*value));
                 negative = lerp(negative,pink,step(facing,.29));
+
+                // Tres dibujos distintos antes de quedar en serigrafía. A 12 cuadros por segundo sólo
+                // algunos retazos se adelantan al siguiente: parece redibujado, sin parpadear entero.
+                float3 sketch = lerp(black,paper,step(frac((p.x+p.y)*11+.3*streak),.16+.3*step(light,.1)));
+                sketch = lerp(sketch,mint,step(facing,.3));
+                float3 stencil = lerp(black,paper,step(.2,light+.3*grain));
+                float3 throwup = lerp(pink,mint,step(.5,frac(p.x*1.7-p.y*2.3)));
+                throwup = lerp(throwup,black,step(light,-.1)*step(.4,dots+grain*.3));
+                // La mochila se queda impresa a dos tintas: su tela oscura no se leería sobre la portada.
+                if (_Clear > 50)
+                {
+                    float tone = light+.42*facing;
+                    float3 print = tone > .4 ? paper : tone > .2 ? lerp(paper,black,dots) : black;
+                    print = lerp(print,mint,step(facing,.24));
+                    shade = lerp(print,tool,step(min(_Dye.r,min(_Dye.g,_Dye.b)),.96));
+                }
+                float ahead = step(.76,hash(floor(p*5)+floor(t*12)*7))*(1-smoothstep(1.2,1.45,t));
+                float style = _Reduced > .5 ? 3 : min(3,floor(t/.36)+ahead);
+                shade = style < .5 ? sketch : style < 1.5 ? stencil : style < 2.5 ? throwup : shade;
                 float3 ink = lerp(shade,negative,hit);
-                float clear = smoothstep(1.03,1.67,t);
+                float clear = smoothstep(_Clear,_Clear+.64,t);
                 float reveal = smoothstep(.0,.14,clear*2.5 - p.y -.19*streak - .14);
                 float3 fabric = base * (.36 + .53*saturate(light)) + .015;
                 return half4(lerp(ink,fabric,reveal),1);

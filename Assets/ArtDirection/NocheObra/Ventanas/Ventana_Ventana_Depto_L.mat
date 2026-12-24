@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Ventana_Ventana_Depto_L
+  m_Shader: {fileID: 4800000, guid: c938ac85626cde045baee20302ca5c2c, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _PERSIANA_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _Cielo:
+        m_Texture: {fileID: 2800000, guid: 1d90ad99875b3cf4a8fadae6c7225db7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Fondo:
+        m_Texture: {fileID: 2800000, guid: 123306b02e5cc314186cc4b7b00cc05b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FondoB:
+        m_Texture: {fileID: 2800000, guid: e156cc7c25a806a4bb1f94743200be0d, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Marco:
+        m_Texture: {fileID: 2800000, guid: 358f64ca83d030648a4aaedd3f43822e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Muro:
+        m_Texture: {fileID: 2800000, guid: 387ff9235ad31654982560a28908b71d, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Piso:
+        m_Texture: {fileID: 2800000, guid: d278f7f4a857aa443810643642bd99e9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Brillo: 1
+    - _Persiana: 1
+    m_Colors:
+    - _Apagada: {r: 0.29999998, g: 0.36999997, b: 0.5, a: 1}
+    - _Calida: {r: 0.8, g: 0.6, b: 0.43, a: 1}
+    - _Reflejo: {r: 0.34999996, g: 0.41999996, b: 0.52, a: 1}
+    - _Tela: {r: 0.74, g: 0.68, b: 0.55, a: 1}
+    - _Tele: {r: 0.5, g: 0.53, b: 0.6399999, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

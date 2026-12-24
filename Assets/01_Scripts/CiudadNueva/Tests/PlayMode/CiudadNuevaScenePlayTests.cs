@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEditor.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 public sealed class CiudadNuevaScenePlayTests
 {
@@ -34,6 +35,29 @@ public sealed class CiudadNuevaScenePlayTests
             if (initialEvents != null) history.AddRange(initialEvents);
             type.GetField("state",Private).SetValue(mission,Activator.CreateInstance(Gameplay("CnMissionState"),new object[]{definition,history}));
         }
+
+    // La mochila se abre sola con el cerco sobre un útil: se elige y se cierra.
+    IEnumerator ChooseGuided(string item)
+    {
+        var bag = Get("Player").GetComponent(Gameplay("GraffitiBackpack"));
+        var type = bag.GetType();
+        bool Guiding() => (bool)type.GetProperty("Guiding", Private).GetValue(bag);
+        float deadline = Time.realtimeSinceStartup + 6;
+        while (!Guiding() && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.IsTrue(Guiding(), "La mochila se abre sola: " + item);
+        Assert.AreEqual(item, type.GetField("focus", Private).GetValue(bag).ToString());
+        yield return new WaitForSecondsRealtime(1);
+        Assert.IsNotNull(Get("Cerco del útil"), "El cerco señala el útil");
+        type.GetMethod("BeginClose", Private).Invoke(bag, new[] { type.GetField("focus", Private).GetValue(bag) });
+        while (Guiding() && Time.realtimeSinceStartup < deadline + 3) yield return null;
+        Assert.IsFalse(Guiding());
+        yield return null;
+        yield return null;
+    }
+
+    // Algunas pruebas adelantan el reloj.
+    [TearDown]
+    public void RealTime() => Time.timeScale = 1;
 
     [UnityTest]
     public IEnumerator PracticeAlleyUnlocksGraffitiOnPickupAndReturnsToTheWorkshop()
@@ -151,6 +175,24 @@ public sealed class CiudadNuevaScenePlayTests
             Is.LessThan(.35f), "Tramo bloqueado hacia " + target);
     }
 
+    // Walks the trail the player sees, so a long leg between two stops is a real test of the guide.
+    System.Collections.Generic.List<Vector3> Trail(CharacterController body, Vector3 target)
+    {
+        var trail = new System.Collections.Generic.List<Vector3>();
+        var call = new object[] { body.bounds.center + Vector3.down*body.bounds.extents.y, target, 400f, trail, false };
+        var trace = Array.Find(Gameplay("RastroRuta").GetMethods(), m => m.Name == "Trace" && m.GetParameters().Length == 5);
+        Assert.That(trace.Invoke(null, call), Is.True, "Sin rastro hacia " + target);
+        Assert.That(call[4], Is.True, "El rastro no llega a " + target);
+        return trail;
+    }
+
+    IEnumerator WalkTrail(CharacterController body, Vector3 target)
+    {
+        var trail = Trail(body, target);
+        for (int i = 4; i < trail.Count-6; i += 4) yield return WalkTo(body, trail[i]);
+        yield return WalkTo(body, target);
+    }
+
     // Cover and vault props stand on some straight lines. Go around them on foot, never through or over.
     static System.Collections.Generic.List<Vector3> Detour(CharacterController body, Vector3 target)
     {
@@ -236,31 +278,50 @@ public sealed class CiudadNuevaScenePlayTests
         var pickUp = introType.GetMethod("TryCollect");
         var continueToSite = introType.GetMethod("TryContinue");
 
-        Assert.That(player.transform.position.x, Is.EqualTo(237f).Within(0.5f));
-        Assert.That(player.transform.position.z, Is.EqualTo(At(0,0,-1390f).z).Within(0.5f));
+        // El punto exacto se ajusta a mano en la escena: basta con que sea la vereda de la entrada.
+        Assert.That(Vector3.Distance(player.transform.position, Get("Inicio · Barrio").transform.position), Is.LessThan(20f));
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Tutorial"));
         Assert.That(pickUp.Invoke(tutorial, null), Is.False);
         Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
 
         float deadline = Time.realtimeSinceStartup + 5f;
-        while (Get("MUÉVETE") == null && Time.realtimeSinceStartup < deadline) yield return null;
-        Assert.That(Get("MUÉVETE"), Is.Not.Null);
-        deadline = Time.realtimeSinceStartup + 5f;
-        while (Get("MUÉVETE") != null && Time.realtimeSinceStartup < deadline) yield return null;
-        Assert.That(Get("MUÉVETE"), Is.Null);
+        while (Get("Teclas · MUÉVETE") == null && Time.realtimeSinceStartup < deadline) yield return null;
+        // Moverse, mirar, correr y saltar, en una sola tarjeta que no detiene al jugador.
+        var card = Get("Teclas · MUÉVETE");
+        Assert.That(card, Is.Not.Null);
+        var labels = string.Join(" ", Array.ConvertAll(card.GetComponentsInChildren<MaskableGraphic>(), text => text.GetType().GetProperty("text")?.GetValue(text)));
+        foreach (string key in new[] { "W A S D", "MOUSE", "SHIFT", "ESPACIO", "Corre", "Salta" }) StringAssert.Contains(key, labels);
+        Assert.That(card.GetComponentInChildren<RawImage>().material.shader.isSupported, Is.True);
+        var sheet = card.GetComponentInChildren<RawImage>();
+        // El rectángulo trae aire para la pintura; el papel es lo que mide el material.
+        Assert.That(sheet.material.GetVector("_Size").x * sheet.rectTransform.localScale.x, Is.LessThan(740), "No tapa la pantalla");
+        deadline = Time.realtimeSinceStartup + 12f;
+        while (Get("Teclas · MUÉVETE") != null && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(Get("Teclas · MUÉVETE"), Is.Null);
+        yield return null;
+        Assert.That(Get("Teclas · RASTRO"), Is.Not.Null, "Después de los movimientos, cómo marcar el objetivo");
 
         var route = Get("Ruta peatonal hasta la mochila").transform;
         var bag = Get("Mochila_Oscura");
-        foreach (string item in new[] { "Modelo Rodillo", "Modelo Plumón", "Modelo Libreta", "Spray Test update (2)" })
+        foreach (string item in new[] { "Modelo Libreta", "Spray Test update (2)" })
             Assert.That(bag.transform.Find(item).gameObject.activeInHierarchy, Is.True, item);
+        // El rodillo y los lápices se encuentran más adelante.
+        foreach (string item in new[] { "Modelo Rodillo", "Modelo Plumón" })
+            Assert.That(bag.transform.Find(item).gameObject.activeInHierarchy, Is.False, item);
         var inventory = (Behaviour)player.GetComponent(Gameplay("GraffitiBackpack"));
         Assert.That(inventory.enabled, Is.False);
-        yield return WalkTo(body, route.GetChild(0).position);
+        // Un solo destino: se camina el mismo trazo que se pinta en el suelo.
+        Assert.That(route.childCount, Is.EqualTo(1));
+        var trail = new System.Collections.Generic.List<Vector3>();
+        Array.Find(Gameplay("RastroRuta").GetMethods(), m => m.Name == "Trace" && m.GetParameters().Length == 5).Invoke(null, new object[] { body.bounds.center + Vector3.down*body.bounds.extents.y, route.GetChild(0).position, 200f, trail, false });
+        Assert.That(trail.Count, Is.GreaterThan(100));
+        yield return WalkTo(body, trail[30]);
         yield return null;
-        Assert.That(Get("TOMA IMPULSO"), Is.Not.Null);
+        Assert.That(Get("TOMA IMPULSO"), Is.Null, "Ya no hay segunda tarjeta");
         Assert.That(fps.GetType().GetField("canMove").GetValue(fps), Is.True);
-        for (int i = 1; i < route.childCount; i++)
-            yield return WalkTo(body, route.GetChild(i).position);
+        for (int i = 40; i < trail.Count; i += 10)
+            yield return WalkTo(body, trail[i]);
+        yield return WalkTo(body, route.GetChild(0).position);
 
         var zone = Get("03 · Tomar mochila").GetComponent<BoxCollider>();
         Assert.That(zone.isTrigger, Is.True);
@@ -294,23 +355,30 @@ public sealed class CiudadNuevaScenePlayTests
                 Assert.That(mat.shader.name, Is.EqualTo("FLOWSTATE/Graffiti/BackpackImpact"), part.name);
         for (int i = 0; i < tools.Length; i++)
             Assert.That(bag.transform.Find(tools[i]).localPosition, Is.Not.EqualTo(resting[i]), tools[i]);
-        var rays = bag.transform.Find("Trazos de pintura");
-        Assert.That(rays, Is.Not.Null);
-        Assert.That(rays.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported, Is.True);
+        // La portada: el nombre detrás del objeto y todo a la vista en menos de un segundo.
+        var cover = Get("Portada · MOCHILA").GetComponent<Canvas>();
+        Assert.AreEqual(RenderMode.ScreenSpaceCamera, cover.renderMode);
+        Assert.That(cover.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1).Within(.01f));
+        Assert.That(Get("Texto · MOCHILA").GetComponent<CanvasGroup>().alpha, Is.EqualTo(1).Within(.05f));
+        Assert.That(Get("Mural de recogida").GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported, Is.True);
+        Assert.That(Get("Trazo de la ficha").GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported, Is.True, "El trazo líquido");
         Assert.That(bag.GetComponentInChildren<Canvas>(), Is.Null);
         Assert.That(pickup.gameObject.activeInHierarchy, Is.False);
         Assert.That(inventory.enabled, Is.False);
+        deadline = Time.realtimeSinceStartup + 15f;
         while (bag.activeInHierarchy && Time.realtimeSinceStartup < deadline) yield return null;
-        Assert.That(Time.time - pickupStart, Is.InRange(2.4f, 3.3f));
+        Assert.That(Time.time - pickupStart, Is.InRange(9.6f, 11.4f), "Da tiempo a leer la ficha");
         yield return null;
-        Assert.That(rays == null, Is.True);
+        Assert.That(cover == null, Is.True, "La portada se va con el objeto");
+        Assert.IsNull(Get("Trazo de la ficha"), "Y el trazo también");
         for (int i = 0; i < parts.Length; i++)
             CollectionAssert.AreEqual(materials[i], parts[i].sharedMaterials, parts[i].name);
         for (int i = 0; i < tools.Length; i++)
             Assert.That(bag.transform.Find(tools[i]).localPosition, Is.EqualTo(resting[i]), tools[i]);
         Assert.That(bag.activeInHierarchy, Is.False);
         Assert.That(inventory.enabled, Is.True);
-        Assert.That(pickup.gameObject.activeInHierarchy, Is.True);
+        Assert.That(pickup.gameObject.activeInHierarchy, Is.False);
+        yield return ChooseGuided("Aerosol");
         Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
 
         // The practice wall is the brick one beside the backpack.
@@ -324,20 +392,71 @@ public sealed class CiudadNuevaScenePlayTests
         paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[] { hit, 0.08f });
         fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
 
-        Assert.That(continueToSite.Invoke(tutorial, null), Is.False);
-        yield return WalkTo(body, Get("05 · Ir a la obra").transform.position);
+        // Al guardar la lata el objetivo cambia solo: sin volver al cartel ni apretar E.
         Vector3 positionBeforeContinuing = player.transform.position;
-        Assert.That(continueToSite.Invoke(tutorial, null), Is.True);
+        deadline = Time.realtimeSinceStartup + 3f;
+        while (phase.GetValue(mission).ToString() == "Tutorial" && Time.realtimeSinceStartup < deadline) yield return null;
         Assert.IsNull(Get("Primera marca · Recortes"), "La salida no debe abrir un editor de firmas.");
         Assert.That(Time.timeScale, Is.GreaterThan(0f));
-        Assert.That(player.transform.position, Is.EqualTo(positionBeforeContinuing));
+        Assert.That(Vector3.Distance(player.transform.position, positionBeforeContinuing), Is.LessThan(.5f));
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Approach"));
+
+        // La primera marca del callejón se presenta sola, una vez.
+        var film = mission.GetType().GetField("sequence", Private).GetValue(mission);
+        Transform Shown() => (Transform)film.GetType().GetProperty("Mark").GetValue(film);
+        var firstMark = ((Renderer[])mission.GetType().GetField("mascarasMuros", Private).GetValue(mission))[0].transform;
+        Assert.IsNull(Shown(), "Todavía lejos de la primera marca");
+        yield return WalkTo(body, firstMark.position - firstMark.forward * 5 + Vector3.back * 3);
+        deadline = Time.realtimeSinceStartup + 2f;
+        while (!Shown() && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.AreSame(firstMark, Shown());
+        yield return null;
+        Assert.IsTrue(firstMark.GetComponent<Renderer>().enabled, "La máscara se ve mientras se explica");
+        Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        film.GetType().GetField("time", Private).SetValue(film, 9.1f);
+        deadline = Time.realtimeSinceStartup + 2f;
+        while (Shown() && Time.realtimeSinceStartup < deadline) yield return null;
+        yield return null;
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        Assert.IsNull(Shown(), "Se explica una sola vez");
 
         var approach = (Transform[])mission.GetType().GetField("approach", Private).GetValue(mission);
         foreach (Transform waypoint in approach)
-            yield return WalkTo(body, waypoint.position);
+        {
+            yield return WalkTrail(body, waypoint.position);
+            yield return null;
+            if (waypoint != approach[0]) continue;
+            // Al salir del pasaje la cámara presenta la obra, una sola vez.
+            var shows = film.GetType().GetProperty("ShowsSite");
+            Assert.IsTrue((bool)shows.GetValue(film), "Vista de la obra");
+            yield return null;
+            var marks = (Renderer[])mission.GetType().GetField("mascarasMuros", Private).GetValue(mission);
+            for (int i = 0; i < marks.Length; i++) Assert.AreEqual(i >= 4 && i < 12, marks[i].enabled, "Se ven sólo las marcas de adentro: " + marks[i].name);
+            // Cartel, entrada y tres guardias. El resto son muros: ocho marcas, dos en la misma pared.
+            Assert.AreEqual(7 + 5, ((IList)film.GetType().GetField("siteShots", Private).GetValue(film)).Count);
+            // Mientras se ven los muros no hay texto; en el cartel y los guardias, sí.
+            var reel = film.GetType().GetField("time", Private);
+            string Caption() { var line = film.GetType().GetField("dialogue", Private).GetValue(film); return (string)line.GetType().GetProperty("text").GetValue(line); }
+            float Cut(string name) => (float)film.GetType().GetField(name, Private).GetValue(film);
+            foreach (var (at, words) in new[] { (2.5f, "firma"), ((Cut("signEnd") + Cut("wallsEnd")) / 2, ""), (Cut("wallsEnd") + 1, "Guardias") })
+            {
+                reel.SetValue(film, at);
+                yield return null;
+                yield return null;
+                if (words == "") Assert.AreEqual("", Caption());
+                else StringAssert.Contains(words, Caption());
+            }
+            film.GetType().GetField("time", Private).SetValue(film, 60f);
+            yield return null;
+            yield return null;
+            Assert.IsFalse((bool)shows.GetValue(film));
+            Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+            Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Approach"));
+        }
         yield return null;
         Assert.That(phase.GetValue(mission).ToString(), Is.EqualTo("Stealth"));
+        yield return null;
+        Assert.IsNotNull(Get("Teclas · SIGILO"), "La tarjeta de sigilo");
         var primers = (Collider[])mission.GetType().GetField("primerWalls", Private).GetValue(mission);
         foreach (var primer in primers)
         {
@@ -395,6 +514,8 @@ public sealed class CiudadNuevaScenePlayTests
         teleport.Invoke(fps, new object[]{At(250, 37.05f, -963), Quaternion.identity});
         yield return WalkTo(body, At(216.5f, 35.5f, -963));
         var interior = (Array)mission.GetType().GetField("interior", Private).GetValue(mission);
+        // This walk checks the route. The cameras have their own test and simulation.
+        mission.GetType().GetField("reprieve", Private).SetValue(mission, 9999f);
         int scaffoldGrips = 0;
         bool reachedRoof = false;
         foreach (object stop in interior)
@@ -406,7 +527,15 @@ public sealed class CiudadNuevaScenePlayTests
                 if (grip)
                 {
                     scaffoldGrips++;
-                    yield return WalkTo(body, grip.bounds.center - target.forward * 1.19f);
+                    // Con cajas delante del agarre se llega trepándolas, no a pie.
+                    var foot = grip.bounds.center - target.forward * 1.19f;
+                    Physics.SphereCast(new Vector3(foot.x, grip.bounds.max.y + .3f, foot.z), .5f, Vector3.down, out var under, 12, 1 | 1 << 8, QueryTriggerInteraction.Ignore);
+                    if (under.point.y > body.bounds.min.y + .8f && under.point.y < grip.bounds.max.y - 1) yield return Run(fps, body, under.point, 7);
+                    else
+                    {
+                        Physics.Raycast(new Vector3(foot.x, grip.bounds.min.y + 1, foot.z), Vector3.down, out var ground, 6, 1 | 1 << 8, QueryTriggerInteraction.Ignore);
+                        yield return WalkTrail(body, ground.point);
+                    }
                 }
                 Assert.AreEqual("Climb", phase.GetValue(mission).ToString());
                 var startClimb = fps.GetType().GetMethod("TryStartParkour", Private);
@@ -421,7 +550,7 @@ public sealed class CiudadNuevaScenePlayTests
                 deadline = Time.realtimeSinceStartup + 3f;
                 while (!body.enabled && Time.realtimeSinceStartup < deadline) yield return null;
             }
-            else yield return WalkTo(body, target.position);
+            else yield return WalkTrail(body, target.position);
             // Wait for the capsule to settle after landing.
             deadline = Time.realtimeSinceStartup + 2f;
             do { yield return new WaitForFixedUpdate(); }
@@ -440,6 +569,12 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.AreEqual(wallLayer, board.gameObject.layer);
         // The walkway is deeper than the arm: step up to the panel, as the marker asks.
         var spot = (Transform)mission.GetType().GetField("billboardMarker", Private).GetValue(mission);
+        yield return ChooseGuided("Libreta");
+        var quick = Get("Player").GetComponent(Gameplay("GraffitiQuickPainter"));
+        var notebook = quick.GetType().GetField("book").GetValue(quick);
+        Assert.IsTrue((bool)notebook.GetType().GetProperty("IsOpen").GetValue(notebook), "Elegirla abre la libreta");
+        notebook.GetType().GetMethod("Close").Invoke(notebook, null);
+        yield return new WaitForSecondsRealtime(.6f);
         yield return WalkTo(body, spot.position + board.transform.forward * 1.8f);
         fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
         for (int i = 0; i < 16; i++)
@@ -450,6 +585,15 @@ public sealed class CiudadNuevaScenePlayTests
             Assert.AreSame(board, mark.collider);
             paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[]{mark, .08f});
         }
+        yield return null;
+        Assert.IsFalse((bool)mission.GetType().GetField("billboardComplete", Private).GetValue(mission), "Con la lata suelta no basta: el cartel se hace con la libreta");
+        Assert.AreEqual("Libreta", backpack.GetType().GetProperty("Suggested", Private).GetValue(backpack).ToString(), "La mochila se abre en la libreta");
+        quick.GetType().GetMethod("SetQuickMode", Private, null, new[] { typeof(bool), typeof(bool) }, null).Invoke(quick, new object[] { true, false });
+        Assert.IsTrue(Physics.Raycast(body.bounds.center + Vector3.up * 1.1f, -board.transform.forward, out var place, 4, ~0, QueryTriggerInteraction.Ignore));
+        Assert.IsTrue((bool)quick.GetType().GetMethod("TryBegin").Invoke(quick, new object[] { place }), "Cabe en el cartel");
+        for (int i = 0; i < 400 && !(bool)quick.GetType().GetMethod("Advance").Invoke(quick, new object[] { .05f }); i++) { }
+        Assert.IsNotNull(UnityEngine.Object.FindAnyObjectByType(Gameplay("GraffitiRemate")), "Al 100 % la pintura rodea la pieza");
+        yield return null;
         yield return null;
         Assert.IsTrue((bool)mission.GetType().GetField("billboardComplete", Private).GetValue(mission));
         var palette = mission.GetType().GetField("palette", Private).GetValue(mission);
@@ -477,13 +621,15 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
         yield return GoBackDownAndEscape(mission, fps, body, interior, phase, Emotion);
         var exit = (Transform[])mission.GetType().GetField("returnRoute", Private).GetValue(mission);
-        foreach (var point in exit) yield return WalkTo(body, point.position);
+        foreach (var point in exit) yield return WalkTrail(body, point.position);
+        Assert.That(body.transform.position.x, Is.LessThan(190), "Se sale por el portón derecho");
         yield return null;
         yield return null;
         Assert.AreEqual("Explore", phase.GetValue(mission).ToString());
-        var district = (Transform[])mission.GetType().GetField("district", Private).GetValue(mission);
-        foreach (var point in district) yield return WalkTo(body, point.position);
-        yield return null;
+        // La película de Ciudad Clara parte al cruzar el portón, sin buscar la fachada.
+        deadline = Time.realtimeSinceStartup + 3f;
+        while ((bool)fps.GetType().GetField("canMove").GetValue(fps) && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.That(body.transform.position.x, Is.GreaterThan(172), "Sigue junto al portón");
         Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
         var mural = (Material)sequence.GetType().GetField("mural", Private).GetValue(sequence);
         Assert.AreSame(poster, notice.GetComponentInChildren<Canvas>());
@@ -520,45 +666,1508 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.AreEqual(0f, mural.GetFloat("_Cross"));
         Assert.AreEqual(0f, mural.GetFloat("_Reveal"));
 
-        var chase = mission.GetType().GetField("chase", Private).GetValue(mission);
-        var escape = (Transform[])chase.GetType().GetField("route").GetValue(chase);
-        mission.GetType().GetField("routeIndex", Private).SetValue(mission, escape.Length - 1);
+        var district = mission.GetType().GetField("barrio", Private).GetValue(mission);
+        var escape = (Transform[])district.GetType().GetField("recorrido").GetValue(district);
+        foreach (string gone in new[] { "Reflector 1", "Reflector 2", "Reflector 3", "Reflector 4", "Interruptor de la calle", "Valla" }) Assert.IsNull(Get(gone), "El pasaje queda libre: " + gone);
+        Assert.AreEqual(2, ((System.Collections.ICollection)mission.GetType().GetField("street", Private).GetValue(mission)).Count, "Las cámaras de la calle siguen");
+        // Terminado el último techo se va directo a hablar con los dos personajes.
+        var teleportTo = fps.GetType().GetMethod("TeleportTo");
+        teleportTo.Invoke(fps, new object[] { escape[9].position + Vector3.up * 1.8f, Quaternion.identity });
+        mission.GetType().GetField("fallPeak", Private).SetValue(mission, escape[9].position.y + 1.8f);
+        yield return new WaitForSeconds(.5f);
+        mission.GetType().GetField("routeIndex", Private).SetValue(mission, 10);
         mission.GetType().GetMethod("NextBlock", Private).Invoke(mission, null);
-        Assert.AreEqual("Lookout", phase.GetValue(mission).ToString());
-        var barrio = mission.GetType().GetField("barrio", Private).GetValue(mission);
-        var paper = (Behaviour)barrio.GetType().GetField("diario").GetValue(barrio);
-        Assert.IsFalse(paper && paper.isActiveAndEnabled);
-        var useBlock = mission.GetType().GetMethod("UseBlock", Private);
-        var placeOnGround = fps.GetType().GetMethod("TryTeleportToGround", new[] { typeof(Transform) });
-        foreach (string place in new[] { "stairs", "court" })
-        {
-            var marker = mission.GetType().GetField(place, Private).GetValue(mission);
-            Assert.IsTrue((bool)placeOnGround.Invoke(fps, new[] { marker }));
-            useBlock.Invoke(mission, null);
-            Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
-            if (place == "court")
-            {
-                clock.SetValue(sequence, 6f);
-                yield return null;
-                yield return null;
-                Assert.IsFalse(paper && paper.isActiveAndEnabled);
-                Assert.IsNotNull(Get("La Calle · Pliegos"));
-                var second = (RenderTexture)sequence.GetType().GetField("front", Private).GetValue(sequence);
-                Assert.IsTrue(second && second.IsCreated() && second != front);
-            }
-            clock.SetValue(sequence, 16f);
-            yield return null;
-            yield return null;
-            if (place == "stairs")
-            {
-                Assert.AreEqual("Court", phase.GetValue(mission).ToString());
-                Assert.AreEqual(280, sequence.GetType().GetField("painted", Private).GetValue(sequence));
-                useBlock.Invoke(mission, null);
-            }
-        }
-        Assert.AreEqual("FreePractice", phase.GetValue(mission).ToString());
+        Assert.AreEqual("Court", phase.GetValue(mission).ToString());
+        var court = (Transform)mission.GetType().GetField("court", Private).GetValue(mission);
+        // Saltar de la marquesina a la calle es parte del camino: no devuelve arriba.
+        yield return Run(fps, body, new Vector3(79.5f, court.position.y, body.transform.position.z), 7);
+        yield return new WaitForSeconds(.4f);
+        Assert.That(body.bounds.min.y, Is.EqualTo(court.position.y).Within(.5f), "Se baja a la calle de un salto");
+        yield return WalkTrail(body, court.position + court.forward * 3);
+        mission.GetType().GetMethod("TalkToCrew", Private).Invoke(mission, null);
+        Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        string Line() { var line = sequence.GetType().GetField("dialogue", Private).GetValue(sequence); return (string)line.GetType().GetProperty("text").GetValue(line); }
+        int Painted() => (int)sequence.GetType().GetField("painted", Private).GetValue(sequence);
+        clock.SetValue(sequence, 4f);
+        yield return null;
+        yield return null;
+        StringAssert.Contains("TOÑO", Line(), "Conversan mientras tapan el mural");
+        Assert.That(Painted(), Is.InRange(60, 200), "La brigada va a medio camino");
+        clock.SetValue(sequence, 13f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(280, Painted(), "El mural queda tapado antes de ver a la crew");
+        Assert.IsTrue(((Transform)sequence.GetType().GetField("note", Private).GetValue(sequence)).gameObject.activeInHierarchy, "Lucho tiene el papel en la mano");
+        clock.SetValue(sequence, 15f);
+        yield return null;
+        yield return null;
+        Assert.IsTrue(((RectTransform)sequence.GetType().GetField("ticket", Private).GetValue(sequence)).gameObject.activeInHierarchy, "La nota se lee en pantalla");
+        clock.SetValue(sequence, 30f);
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Car", phase.GetValue(mission).ToString());
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+
+        // Por la calzada no vale: hay que pasar por el paso nivel.
+        int Leg() => (int)mission.GetType().GetField("routeIndex", Private).GetValue(mission);
+        var bridge = (Transform)mission.GetType().GetField("pasarela", Private).GetValue(mission);
+        var roof = (BoxCollider)mission.GetType().GetField("techoAuto", Private).GetValue(mission);
+        teleportTo.Invoke(fps, new object[] { new Vector3(bridge.position.x, 36.8f, bridge.position.z), Quaternion.identity });
+        yield return new WaitForSeconds(.4f);
+        Assert.AreEqual(0, Leg(), "Debajo de la pasarela no cuenta");
+        Assert.IsTrue((bool)fps.GetType().GetMethod("TryTeleportToGround", new[] { typeof(Transform) }).Invoke(fps, new object[] { court }));
+        yield return null;
+        yield return WalkTrail(body, bridge.position);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(1, Leg());
+        yield return WalkTrail(body, roof.transform.position);
+        yield return null;
+        Assert.AreEqual("Car", phase.GetValue(mission).ToString(), "Falta subirse");
+        yield return Run(fps, body, new Vector3(roof.bounds.center.x, 38.9f, roof.bounds.center.z - .6f), 5);
+        // Arriba del auto se ve la detención del otro grafitero.
+        deadline = Time.realtimeSinceStartup + 3f;
+        while ((bool)fps.GetType().GetField("canMove").GetValue(fps) && Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        GameObject stranger = Get("Grafitero de otra crew"), agent = Get("Ciudad Clara 1");
+        Assert.IsNotNull(stranger);
+        Assert.IsNull(agent, "Los agentes todavía no llegan");
+        Transform Hips(GameObject actor) => Array.Find(actor.GetComponentsInChildren<Transform>(), bone => bone.name.EndsWith(":Hips"));
+        float street = stranger.transform.position.y;
+        Assert.That(Hips(stranger).position.y - street, Is.GreaterThan(1f), "Pinta de pie");
+        clock.SetValue(sequence, 11f);
+        yield return null;
+        yield return null;
+        Assert.That(Hips(stranger).position.y - street, Is.LessThan(.6f), "Lo tienen contra el suelo");
+        Assert.IsNotNull(Get("Ciudad Clara 1"));
+        Assert.IsNotNull(Get("Ciudad Clara 2"));
+        clock.SetValue(sequence, 15f);
+        yield return null;
+        float before = stranger.transform.position.x;
+        yield return new WaitForSeconds(.4f);
+        Assert.That(stranger.transform.position.x, Is.LessThan(before - .5f), "Se lo llevan hacia el auto azul");
+        clock.SetValue(sequence, 60f);
+        yield return null;
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Alley", phase.GetValue(mission).ToString());
+        Assert.IsNull(Get("Ciudad Clara 1"));
+        Assert.IsNull(Get("Grafitero de otra crew"));
+        Assert.IsNotNull(Get("Pieza inconclusa"), "La pieza queda a medias en el muro");
+        Assert.IsNotNull(Get("Lata del callejón"));
+        // El muro de ladrillo se pasa desde el techo; después, el callejón hacia el este.
+        var alley = (Transform[])mission.GetType().GetField("callejon", Private).GetValue(mission);
+        var hop = new System.Collections.Generic.List<Vector3>();
+        var hopCall = new object[] { body.bounds.center + Vector3.down * body.bounds.extents.y, alley[0].position, 220f, hop, false };
+        Array.Find(Gameplay("RastroRuta").GetMethods(), m => m.Name == "Trace" && m.GetParameters().Length == 5).Invoke(null, hopCall);
+        Assert.That(hop.Count, Is.InRange(2, 30), "El rastro sube al muro: no da la vuelta a la manzana");
+        yield return Run(fps, body, alley[1].position, 5);
+        yield return null;
+        yield return null;
+        Assert.AreEqual(2, Leg());
+        Assert.That(alley[2].position.x, Is.GreaterThan(alley[1].position.x + 40), "En contra de los agentes");
+        yield return WalkTrail(body, alley[2].position);
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Ledge", phase.GetValue(mission).ToString(), "El callejón termina al pie de las cornisas");
+        var climbPoints = (Transform[])mission.GetType().GetField("subida", Private).GetValue(mission);
+        teleportTo.Invoke(fps, new object[] { climbPoints[^1].position + Vector3.up * 1.7f, Quaternion.identity });
+        mission.GetType().GetField("fallPeak", Private).SetValue(mission, climbPoints[^1].position.y + 1.7f);
+        yield return new WaitForSeconds(.6f);
+        Assert.AreEqual("Roof", phase.GetValue(mission).ToString());
         Assert.AreEqual("Neutral", Emotion(), "La alerta termina antes de volver a la calle");
         Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+    }
+
+    [UnityTest]
+    public IEnumerator SpawningAndPaintingUseTheNeutralLook()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(.5f);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var palette = mission.GetType().GetField("palette", Private).GetValue(mission);
+        Assert.AreEqual("Neutral", palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString(), "Al aparecer en el mapa");
+        var mood = mission.GetType().GetMethod("Mood", Private);
+        var step = mission.GetType().GetField("<CurrentStep>k__BackingField", Private);
+        // Sin la mochila todavía no se puede pintar.
+        fps.GetType().GetProperty("GraffitiAvailable").SetValue(fps, true);
+        fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+        Assert.IsTrue((bool)fps.GetType().GetMethod("IsGraffitiMode").Invoke(fps, null));
+        mission.GetType().GetField("adrenaline", Private).SetValue(mission, 1f);
+        var original = step.GetValue(mission);
+        foreach (var value in Enum.GetValues(step.FieldType))
+        {
+            step.SetValue(mission, value);
+            Assert.AreEqual(value.ToString() == "Sign" ? "CreativeFlow" : "Neutral", mood.Invoke(mission, null).ToString(), "Pintando en " + value);
+        }
+        step.SetValue(mission, original);
+    }
+
+    [UnityTest]
+    public IEnumerator FreeWallsAreReachableAndCountAsTags()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var body = Get("Player").GetComponent<CharacterController>();
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        mission.GetType().GetField("recordProgress", Private).SetValue(mission, false);
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        fps.GetType().GetProperty("GraffitiAvailable").SetValue(fps, true);
+        mission.GetType().GetField("reprieve", Private).SetValue(mission, 9999f);
+        mission.GetType().GetField("maskExplained", Private).SetValue(mission, true);
+        void Go(string step) => mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(mission.GetType().GetNestedType("Step"), step) });
+        var paint = Get("Player").GetComponent(Gameplay("Pintando"));
+        var walls = (Collider[])Read("murosLibres");
+        var masks = (Renderer[])Read("mascarasMuros");
+        int onTheWay = (int)Read("marcasDelCamino");
+        Assert.That(walls.Length, Is.EqualTo(20));
+        Assert.That(masks.Length, Is.EqualTo(20));
+        // Ninguna derecha, no todas hacia el mismo lado, y enteras sobre su pared.
+        var flat = mission.GetType().GetMethod("LiesFlat", BindingFlags.Static | BindingFlags.NonPublic);
+        var turns = Array.ConvertAll(masks, mask => Mathf.DeltaAngle(0, mask.transform.eulerAngles.z));
+        for (int i = 0; i < masks.Length; i++)
+        {
+            Assert.That(Mathf.Abs(turns[i]), Is.InRange(6.5f, 21.5f), masks[i].name);
+            Assert.IsTrue((bool)flat.Invoke(null, new object[] { masks[i].transform, walls[i] }), "Cortada: " + masks[i].name);
+        }
+        Assert.That(new System.Collections.Generic.HashSet<int>(Array.ConvertAll(turns, turn => Mathf.RoundToInt(turn * 10))).Count, Is.GreaterThan(12));
+        // Las cuatro últimas son los carteles, que se pintan colgado y tienen su propia prueba.
+        const int standing = 16;
+        Go("Approach");
+        for (int i = 0; i < standing; i++)
+        {
+            var wall = walls[i];
+            Assert.That(wall.CompareTag("Wall") && wall.gameObject.layer == LayerMask.NameToLayer("Wall"), wall.name);
+            if (i == onTheWay) Go("Climb");
+            if (i == 12) Go("Car");
+            var face = -masks[i].transform.forward;
+            var desk = masks[i].transform.position + face * 1.9f;
+            mission.GetType().GetField("fallPeak", Private).SetValue(mission, desk.y);
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { desk, Quaternion.LookRotation(-face) });
+            float limit = Time.time + 3;
+            do yield return null; while (!body.isGrounded && Time.time < limit);
+            Assert.That(Vector3.ProjectOnPlane(body.transform.position - desk, Vector3.up).magnitude, Is.LessThan(.5f), "Sin sitio ante " + wall.name);
+            fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            for (int k = 0; k < 16; k++)
+            {
+                var from = body.bounds.center + Vector3.up;
+                Assert.IsTrue(Physics.Raycast(from, -face + Vector3.Cross(Vector3.up, face) * ((k - 7) * .1f), out var mark, 4, ~0, QueryTriggerInteraction.Ignore));
+                // En los bordes del abanico puede haber un pilar.
+                if (mark.collider != wall) continue;
+                paint.GetType().GetMethod("PaintStroke", Private).Invoke(paint, new object[] { mark, .08f });
+            }
+            yield return null;
+            yield return null;
+            Assert.That(((bool[])Read("tagged"))[i], Is.True, "No contó el tag de " + masks[i].name);
+            Assert.That(masks[i].enabled, Is.False);
+            if (i+1 < walls.Length) Assert.That(((bool[])Read("tagged"))[i+1], Is.False, "Cada marca cuenta por separado");
+            fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return null;
+        }
+        Assert.That(Array.FindAll((bool[])Read("tagged"), done => done).Length, Is.EqualTo(standing));
+        Assert.That(mission.GetType().GetProperty("CurrentStep").GetValue(mission).ToString(), Is.EqualTo("Car"), "Los muros libres no cambian el paso");
+    }
+
+    [UnityTest]
+    public IEnumerator MasksShowAndFadeWithTheTrail()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        var masks = (Renderer[])Read("mascarasMuros");
+        int Shown() => Array.FindAll(masks, mask => mask.enabled).Length;
+        Assert.AreEqual(0, Shown(), "En el tutorial no hay marcas");
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        mission.GetType().GetField("maskExplained", Private).SetValue(mission, true);
+        mission.GetType().GetField("reprieve", Private).SetValue(mission, 9999f);
+        ((bool[])Read("tagged"))[4] = true;
+        foreach (var (step, expected) in new[] { ("Approach", 4), ("Climb", 7), ("Car", 4) })
+        {
+            mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(mission.GetType().GetNestedType("Step"), step) });
+            yield return null;
+            var cue = Read("wayfinder");
+            var age = cue.GetType().GetProperty("PulseAge", Private);
+            bool on = false, off = false;
+            Time.timeScale = 5;
+            for (float end = Time.time + 42; Time.time < end;)
+            {
+                bool pulse = (float)age.GetValue(cue) >= 0;
+                Assert.AreEqual(pulse ? expected : 0, Shown(), step);
+                on |= pulse; off |= !pulse;
+                yield return null;
+            }
+            Assert.IsTrue(on && off, "En dieciséis segundos se encienden y se apagan");
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator RollerOnlyShowsWhilePainting()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var backpack = (Behaviour)Get("Player").GetComponent(Gameplay("GraffitiBackpack"));
+        backpack.enabled = true;
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        fps.GetType().GetProperty("GraffitiAvailable").SetValue(fps, true);
+        // Frente al muro de la planta baja: el rodillo se dibuja al apuntar.
+        fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(259.2f, 37.05f, -1670.7f), Quaternion.identity });
+        yield return new WaitForSeconds(1);
+        int Rollers()
+        {
+            int shown = 0;
+            foreach (var part in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (part.name.StartsWith("Rodillo", StringComparison.OrdinalIgnoreCase) && (part.name.EndsWith("equipado") || part.name.EndsWith("primer plano"))) shown++;
+            return shown;
+        }
+        // Se saca de la mochila como en el juego: abrir, elegir y cerrar.
+        var item = backpack.GetType().GetProperty("Equipped").PropertyType;
+        backpack.GetType().GetMethod("Unlock", Private).Invoke(backpack, new object[] { Enum.Parse(item, "Rodillo") });
+        Assert.That(backpack.GetType().GetMethod("TryOpen", Private).Invoke(backpack, new object[] { Enum.Parse(item, "Rodillo"), null }), Is.True);
+        yield return new WaitForSeconds(.8f);
+        backpack.GetType().GetMethod("BeginClose", Private).Invoke(backpack, new object[] { Enum.Parse(item, "Rodillo") });
+        yield return new WaitForSeconds(.8f);
+        Assert.AreEqual("Rodillo", backpack.GetType().GetProperty("Equipped").GetValue(backpack).ToString());
+        Assert.AreEqual(0, Rollers(), "Fuera del modo graffiti no hay rodillo en la mano");
+        for (int i = 0; i < 2; i++)
+        {
+            fps.GetType().GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(.6f);
+            Assert.AreEqual(1, Rollers(), "Al pintar aparece");
+            fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(.6f);
+            Assert.AreEqual(0, Rollers(), "Al salir desaparece");
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator ToolsAreFoundOnTheWayAndUnlockTheBackpack()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var backpack = (Behaviour)Get("Player").GetComponent(Gameplay("GraffitiBackpack"));
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        var steps = mission.GetType().GetNestedType("Step");
+        void Go(string step) => mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(steps, step) });
+        string Step() => mission.GetType().GetProperty("CurrentStep").GetValue(mission).ToString();
+        var type = backpack.GetType();
+        string Equipped() => type.GetProperty("Equipped").GetValue(backpack).ToString();
+        var focus = type.GetField("focus", Private);
+        // Lo que la mochila deja elegir, dando la vuelta completa.
+        string Reachable()
+        {
+            var seen = new System.Collections.Generic.List<string>();
+            focus.SetValue(backpack, Enum.Parse(focus.FieldType, "Aerosol"));
+            for (int i = 0; i < 4; i++)
+            {
+                type.GetMethod("MoveFocus", Private).Invoke(backpack, new object[] { 1 });
+                string at = focus.GetValue(backpack).ToString();
+                if (!seen.Contains(at)) seen.Add(at);
+            }
+            seen.Sort();
+            return string.Join(" ", seen);
+        }
+        void Stand(Component tool)
+        {
+            var at = tool.transform.position + new Vector3(-1.4f, 1.7f, -1.4f);
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { at, Quaternion.Euler(0, 45, 0) });
+            mission.GetType().GetField("fallPeak", Private).SetValue(mission, at.y);
+        }
+        bool Take(Component tool) => (bool)tool.GetType().GetMethod("TryTake").Invoke(tool, null);
+        IEnumerator ReadCard(Component tool)
+        {
+            var busy = tool.GetType().GetProperty("Presenting");
+            Assert.IsTrue((bool)busy.GetValue(tool));
+            Assert.IsFalse((bool)fps.GetType().GetField("canMove").GetValue(fps), "Se lee con el jugador quieto");
+            yield return new WaitForSeconds(1);
+            Assert.IsNotNull(Get("Mural de recogida"));
+            float limit = Time.time + 13;
+            while ((bool)busy.GetValue(tool) && Time.time < limit) yield return null;
+            yield return null;
+            Assert.IsNull(Get("Mural de recogida"));
+            Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+            Assert.IsTrue((bool)fps.GetType().GetProperty("GraffitiAvailable").GetValue(fps));
+        }
+
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        fps.GetType().GetProperty("GraffitiAvailable").SetValue(fps, true);
+        backpack.enabled = true;
+        // La vista de la mochila hace falta para mover el foco.
+        type.GetMethod("EnsureView", Private).Invoke(backpack, null);
+        // Aquí sólo importan los útiles: sin las películas del camino.
+        foreach (string film in new[] { "maskExplained", "siteShown" }) mission.GetType().GetField(film, Private).SetValue(mission, true);
+        var pencils = (Component)Read("lapices");
+        var roller = (Component)Read("rodillo");
+        Assert.AreEqual("Aerosol Libreta", Reachable());
+        Stand(pencils);
+        yield return new WaitForSeconds(.5f);
+        Assert.IsFalse(Take(pencils), "Antes del primer tag no se recoge nada");
+        Go("Approach");
+        Assert.IsFalse(Take(roller), "Lejos del rodillo");
+        Assert.IsTrue(Take(pencils));
+        yield return ReadCard(pencils);
+        yield return ChooseGuided("Plumon");
+        Assert.AreEqual("Plumon", Equipped());
+        Assert.AreEqual("Aerosol Libreta Plumon", Reachable());
+        Assert.IsFalse(Take(pencils), "Es único");
+
+        // Tomar el rodillo cierra el sigilo aunque se haya llegado de pie.
+        Go("Stealth");
+        Stand(roller);
+        yield return new WaitForSeconds(.5f);
+        Assert.IsTrue(Take(roller));
+        Assert.AreEqual("Prime", Step());
+        yield return ReadCard(roller);
+        yield return ChooseGuided("Rodillo");
+        Assert.AreEqual("Rodillo", Equipped());
+        Assert.AreEqual("Aerosol Libreta Plumon Rodillo", Reachable());
+        Assert.That((float)Read("exposure"), Is.LessThan(.5f));
+        Assert.AreEqual("Prime", Step());
+    }
+
+    // Colgarse, deslizarse, saltar las dos cajas y llegar al balcón con las teclas del jugador.
+    [UnityTest]
+    public IEnumerator LedgesLeadFromTheDumpsterToTheBalcony()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var player = fps.transform;
+        object Read(string name) => type.GetField(name, Private).GetValue(fps);
+        void Drive(Vector2 input, bool jump = false, bool drop = false) => type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { input, jump, drop, false, Time.deltaTime });
+        bool Hanging() => (bool)type.GetProperty("IsOnLedge").GetValue(fps);
+        string Hint() => (string)type.GetProperty("LedgeHint").GetValue(fps);
+        Assert.IsFalse((bool)Read("permitirSkate"), "La tabla queda fuera de esta versión");
+        type.GetField("canMove").SetValue(fps, true);
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(132.6f, 39.3f, -1851.6f), Quaternion.Euler(0, 180, 0) });
+        yield return new WaitForSeconds(.6f);
+        IEnumerator Leap()
+        {
+            type.GetField("verticalVelocity", Private).SetValue(fps, 8.5f);
+            type.GetField("lastJumpStartedTime", Private).SetValue(fps, Time.time);
+            float limit = Time.time + 1.2f;
+            while (!Hanging() && Time.time < limit)
+            {
+                type.GetMethod("TryGrabLedge", Private).Invoke(fps, new object[] { Vector3.back });
+                yield return null;
+            }
+            yield return new WaitForSeconds(.35f);
+        }
+        IEnumerator Slide(float side, float seconds)
+        {
+            for (float end = Time.time + seconds; Time.time < end && Hanging();) { Drive(new Vector2(side, 0)); yield return null; }
+            yield return new WaitForSeconds(.1f);
+        }
+        IEnumerator Act(Vector2 input, bool jump)
+        {
+            Drive(input, jump);
+            yield return new WaitForSeconds(.9f);
+        }
+        yield return Leap();
+        Assert.IsTrue(Hanging(), "Se agarra al saltar hacia el borde");
+        Assert.IsTrue((bool)type.GetMethod("IsClimbing").Invoke(fps, null));
+        // Soltarse y volver a agarrarse.
+        Drive(Vector2.zero, false, true);
+        yield return new WaitForSeconds(1);
+        Assert.IsFalse(Hanging());
+        Assert.IsTrue(((CharacterController)player.GetComponent<CharacterController>()).isGrounded, "Cae de pie sobre el basurero");
+        yield return Leap();
+        float height = player.position.y;
+        yield return Act(Vector2.up, false);
+        Assert.That(player.position.y, Is.GreaterThan(height + 2), "Pasa a la moldura de arriba");
+        yield return Slide(-1, 2);
+        Assert.That(player.position.x, Is.LessThan(133.8f), "La caja corta el paso");
+        Assert.AreEqual("[A] + [ESPACIO]", Hint());
+        yield return Act(Vector2.left, true);
+        Assert.That(player.position.x, Is.GreaterThan(135.4f), "Se salta por encima");
+        yield return Slide(-1, .7f);
+        height = player.position.y;
+        yield return Act(Vector2.up, false);
+        yield return Act(Vector2.up, false);
+        Assert.That(player.position.y, Is.GreaterThan(height + 4), "Dos bordes más arriba");
+        yield return Slide(1, 3.4f);
+        Assert.AreEqual("[D] + [ESPACIO]", Hint());
+        yield return Act(Vector2.right, true);
+        yield return Slide(1, 2);
+        yield return Act(Vector2.right, true);
+        Assert.IsTrue(Hanging());
+        Assert.That(player.position.x, Is.LessThan(126.8f), "Salto largo hasta el balcón");
+        yield return Act(Vector2.up, false);
+        yield return new WaitForSeconds(1.2f);
+        Assert.IsFalse(Hanging());
+        Assert.That(player.position.y, Is.GreaterThan(52), "De pie sobre el antepecho");
+        Assert.That(player.position.y - 35, Is.GreaterThan(16), "Mucho más alto que la calle");
+    }
+
+    // Subir una escalera de corrido, caminando y corriendo: antes quedaba trabado en un peldaño.
+    // Pararse en la luz de una cámara siempre cuenta, aunque sólo toque los pies; y el primer muro se marca llegando por cualquier lado.
+    [UnityTest]
+    public IEnumerator StandingInTheLightIsSeenAndTheFirstWallCountsFromAnySide()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var type = mission.GetType();
+        type.GetField("recordProgress", Private).SetValue(mission, false);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        void Go(string step) => type.GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(type.GetNestedType("Step"), step) });
+        void Stand(Vector3 at)
+        {
+            Assert.IsTrue(Physics.Raycast(at + Vector3.up * 4, Vector3.down, out var floor, 9, 1 | 1 << 8, QueryTriggerInteraction.Ignore));
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { floor.point + Vector3.up * 1.7f, Quaternion.identity });
+            type.GetField("fallPeak", Private).SetValue(mission, floor.point.y + 1.7f);
+        }
+        var district = type.GetField("barrio", Private).GetValue(mission);
+        var wall = ((Collider[])district.GetType().GetField("muros").GetValue(district))[0].transform;
+        foreach (float side in new[] { -4f, 0f, 4f })
+        {
+            Go("Escape");
+            Stand(wall.position + wall.forward * 6 + wall.right * side);
+            yield return new WaitForSeconds(.4f);
+            Assert.AreEqual(3, type.GetField("routeIndex", Private).GetValue(mission), "Frente al muro, lado " + side);
+        }
+        ((Behaviour)mission).enabled = false;
+        var body = Get("Player").GetComponent<CharacterController>();
+        foreach (string list in new[] { "cameras", "street" })
+            foreach (var camera in (IEnumerable)type.GetField(list, Private).GetValue(mission))
+            {
+                var watch = camera.GetType();
+                float radius = (float)watch.GetField("Radius", BindingFlags.NonPublic | BindingFlags.Static).GetRawConstantValue();
+                var head = ((Transform)watch.GetField("pivot", Private).GetValue(camera)).position;
+                int seen = 0, tried = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    watch.GetMethod("Reset").Invoke(camera, null);
+                    var spot = (Vector3)watch.GetField("spot", Private).GetValue(camera);
+                    var foot = spot + Quaternion.Euler(0, i * 30, 0) * Vector3.forward * radius * .85f;
+                    // Sólo cuentan los sitios donde cabe el jugador y que la cámara tiene a la vista.
+                    if (Physics.CheckCapsule(foot + Vector3.up * .9f, foot + Vector3.up * 2.2f, .7f, 1 | 1 << 3 | 1 << 8, QueryTriggerInteraction.Ignore)) continue;
+                    if (Physics.Linecast(head, foot + Vector3.up * .3f, 1 | 1 << 3 | 1 << 8, QueryTriggerInteraction.Ignore)) continue;
+                    tried++;
+                    if ((float)watch.GetMethod("Tick").Invoke(camera, new object[] { fps, new Bounds(foot + Vector3.up * 1.55f, new Vector3(1.5f, 3, 1.5f)), .02f, false }) > 0) seen++;
+                }
+                Assert.AreEqual(tried, seen, "Parado en la luz de la cámara en " + head);
+            }
+    }
+
+    // Agacharse suaviza la imagen sin quitarle el color, el borde es sólo para escuchar, y al amanecer no hay nadie pegado a la fachada.
+    [UnityTest]
+    public IEnumerator StealthKeepsTheNeutralLookAndNobodyFloatsAtDawn()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var type = mission.GetType();
+        type.GetField("recordProgress", Private).SetValue(mission, false);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var focus = Get("Player").GetComponent(Gameplay("StealthListenFocus"));
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        foreach (var worker in (Array)type.GetField("workers", Private).GetValue(mission)) ((Behaviour)worker).enabled = false;
+        var gate = ((Transform[])type.GetField("infiltration", Private).GetValue(mission))[0];
+        fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { gate.position + Vector3.up * 1.7f, Quaternion.identity });
+        type.GetField("fallPeak", Private).SetValue(mission, gate.position.y + 1.7f);
+        void Go(string step) => type.GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(type.GetNestedType("Step"), step) });
+        Go("Stealth");
+        yield return new WaitForSeconds(.5f);
+        var palette = type.GetField("palette", Private).GetValue(mission);
+        var volume = focus.GetType().GetField("focusVolume", Private).GetValue(focus);
+        float Weight() => (float)volume.GetType().GetField("weight").GetValue(volume);
+        var border = (Canvas)focus.GetType().GetField("vignette", Private).GetValue(focus);
+        var held = fps.GetType().GetField("listeningHeld", Private);
+        var crouch = fps.GetType().GetMethod("TrySetCrouched", Private);
+        Assert.AreEqual(0, Weight());
+        Assert.IsTrue((bool)crouch.Invoke(fps, new object[] { true }));
+        yield return new WaitForSecondsRealtime(.5f);
+        Assert.AreEqual("Neutral", palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString(), "Agachado se ve a color");
+        Assert.AreEqual(1, Weight(), "Agachado, la impresión pierde fuerza");
+        Assert.IsFalse(border.enabled, "Sin escuchar no hay borde");
+        for (float end = Time.realtimeSinceStartup + .6f; Time.realtimeSinceStartup < end;) { yield return null; held.SetValue(fps, true); }
+        Assert.IsTrue(border.enabled);
+        Assert.AreEqual("Neutral", palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString(), "Escuchando también");
+        yield return new WaitForSecondsRealtime(.6f);
+        Assert.IsFalse(border.enabled, "El borde se va al soltar");
+        crouch.Invoke(fps, new object[] { false });
+        yield return new WaitForSecondsRealtime(.5f);
+        Assert.AreEqual(0, Weight());
+        ((Behaviour)mission).enabled = false;
+        type.GetField("dawn", Private).SetValue(mission, 1f);
+        type.GetMethod("PaintMorning", Private).Invoke(mission, null);
+        Assert.AreEqual(0, Get("Primera micro · 06 AM").GetComponentsInChildren<Animator>(true).Length);
+    }
+
+    // La pasarela del cartel mide casi 19 m: en cualquier punto la mochila se abre sola con el cerco en la libreta.
+    [UnityTest]
+    public IEnumerator TheSignWalkwayOpensTheNotebookFromAnyPoint()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var type = mission.GetType();
+        type.GetField("recordProgress", Private).SetValue(mission, false);
+        type.GetField("maskExplained", Private).SetValue(mission, true);
+        type.GetField("siteShown", Private).SetValue(mission, true);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var bag = Get("Player").GetComponent(Gameplay("GraffitiBackpack"));
+        ((Behaviour)bag).enabled = true;
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        foreach (var guide in UnityEngine.Object.FindObjectsByType(Gameplay("CiudadNuevaTutorialPresentation"), FindObjectsSortMode.None)) guide.GetType().GetMethod("Close").Invoke(guide, null);
+        var phase = type.GetProperty("CurrentStep");
+        var board = (Collider)type.GetField("billboard", Private).GetValue(mission);
+        var spot = (Transform)type.GetField("billboardMarker", Private).GetValue(mission);
+        foreach (float side in new[] { -5.5f, 0f, 5.5f })
+        {
+            type.GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(phase.PropertyType, "Climb") });
+            type.GetField("notebookIn", Private).SetValue(mission, .2f);
+            var at = spot.position + board.transform.right * side + board.transform.forward * 1.6f;
+            Assert.IsTrue(Physics.Raycast(at, Vector3.down, out var floor, 8, 1 | 1 << 3 | 1 << 8, QueryTriggerInteraction.Ignore));
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { floor.point + Vector3.up * 1.7f, Quaternion.LookRotation(-board.transform.forward) });
+            type.GetField("fallPeak", Private).SetValue(mission, floor.point.y + 1.7f);
+            // Una pausa la corta: tiene que volver.
+            float deadline = Time.realtimeSinceStartup + 5;
+            while (!(bool)bag.GetType().GetProperty("IsOpen").GetValue(bag) && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.AreEqual("Sign", phase.GetValue(mission).ToString(), "Lado " + side);
+            bag.GetType().GetMethod("FinishClose", Private).Invoke(bag, new object[] { false });
+            yield return ChooseGuided("Libreta");
+            var quick = Get("Player").GetComponent(Gameplay("GraffitiQuickPainter"));
+            var notebook = quick.GetType().GetField("book").GetValue(quick);
+            notebook.GetType().GetMethod("Close").Invoke(notebook, null);
+            yield return new WaitForSecondsRealtime(.6f);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StairsAreClimbedWithoutGettingStuck()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        ((Behaviour)Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"))).enabled = false;
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        Type type = fps.GetType();
+        type.GetField("canMove").SetValue(fps, true);
+        Time.captureDeltaTime = 1f / 60;
+        foreach (var (foot, goal, rise) in new[] {
+            (new Vector3(234, 46.6f, -1630), new Vector3(218, 0, -1630), 5.8f),
+            (new Vector3(218, 52, -1630), new Vector3(218, 0, -1645), 4.2f),
+            (new Vector3(89.5f, 36.9f, -1784), new Vector3(75.5f, 0, -1784), 6.6f),
+            (new Vector3(89.5f, 36.9f, -1732.9f), new Vector3(75.5f, 0, -1732.9f), 6.6f) })
+            foreach (bool run in new[] { false, true })
+            {
+                var way = Vector3.ProjectOnPlane(goal - foot, Vector3.up);
+                float yaw = Quaternion.LookRotation(way).eulerAngles.y;
+                type.GetMethod("TeleportTo").Invoke(fps, new object[] { foot, Quaternion.Euler(0, yaw, 0) });
+                foreach (string look in new[] { "orbitYaw", "cameraYaw" }) type.GetField(look, Private).SetValue(fps, yaw);
+                yield return new WaitForSeconds(.4f);
+                fps.enabled = false;
+                var from = fps.transform.position;
+                float limit = Time.time + way.magnitude / (run ? 8.5f : 5) + 1.2f;
+                while (Time.time < limit && Vector3.Dot(fps.transform.position - from, way.normalized) < way.magnitude)
+                {
+                    type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, run, false, Time.deltaTime });
+                    yield return null;
+                }
+                Assert.That(Time.time, Is.LessThan(limit), "Se traba subiendo desde " + foot + (run ? " corriendo" : " caminando") + " en " + fps.transform.position);
+                Assert.That(fps.transform.position.y - from.y, Is.GreaterThan(rise));
+                fps.enabled = true;
+            }
+        Time.captureDeltaTime = 0;
+    }
+
+    // La caseta verde se agarra desde el suelo por cualquiera de sus tres lados libres, y arriba cuenta como punto de la huida.
+    [UnityTest]
+    public IEnumerator KioskIsGrabbedFromEverySide()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        ((Behaviour)Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"))).enabled = false;
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        Type type = fps.GetType();
+        type.GetField("canMove").SetValue(fps, true);
+        bool State(string name) => (bool)type.GetMethod(name).Invoke(fps, null);
+        Time.captureDeltaTime = 1f / 60;
+        foreach (var (at, yaw) in new[] { (new Vector3(77, 36.9f, -1666.8f), -90f), (new Vector3(77.6f, 36.9f, -1663), -70f), (new Vector3(73.6f, 36.9f, -1669.4f), 0f), (new Vector3(74.4f, 36.9f, -1659.9f), 200f) })
+        {
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { at, Quaternion.Euler(0, yaw, 0) });
+            foreach (string look in new[] { "orbitYaw", "cameraYaw" }) type.GetField(look, Private).SetValue(fps, yaw);
+            yield return new WaitForSeconds(.4f);
+            fps.enabled = false;
+            type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, false, true, Time.deltaTime });
+            Assert.IsTrue(State("IsClimbing"), "Un solo ESPACIO desde " + at);
+            for (float end = Time.time + 3; Time.time < end && State("IsClimbing");)
+            {
+                type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { Vector2.up, false, false, false, Time.deltaTime });
+                yield return null;
+            }
+            fps.enabled = true;
+            yield return new WaitForSeconds(2);
+            Assert.That(fps.transform.position.y, Is.GreaterThan(40.9f), "De pie en el techo desde " + at);
+        }
+        Time.captureDeltaTime = 0;
+        // El graffiti principal quedó en la cara diagonal, a la vista y con sitio delante.
+        var barrio = UnityEngine.Object.FindAnyObjectByType(Gameplay("ObraBarrio"));
+        var wall = ((Collider[])barrio.GetType().GetField("muros").GetValue(barrio))[0];
+        var stop = ((Transform[])barrio.GetType().GetField("recorrido").GetValue(barrio))[3];
+        Assert.IsTrue(Physics.Raycast(stop.position - stop.forward * 3, stop.forward, out var hit, 5, ~0, QueryTriggerInteraction.Ignore));
+        Assert.AreSame(wall, hit.collider);
+    }
+
+    // El parkour completo: quiosco, toldo, fachada, balcón alto y último techo, donde está el graffiti que cierra la huida.
+    [UnityTest]
+    public IEnumerator FacadeLeadsFromTheKioskToTheGallery()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        Type type = fps.GetType(), job = mission.GetType();
+        var player = fps.transform;
+        var barrio = job.GetField("barrio", Private).GetValue(mission);
+        var route = (Transform[])barrio.GetType().GetField("recorrido").GetValue(barrio);
+        job.GetField("recordProgress", Private).SetValue(mission, false);
+        var film = job.GetField("sequence", Private).GetValue(mission);
+        film.GetType().GetMethod("ConfigureStory").Invoke(film, new object[] { ((Array)job.GetField("workers", Private).GetValue(mission)).GetValue(0), false, false });
+        job.GetField("<CurrentStep>k__BackingField", Private).SetValue(mission, Enum.Parse(job.GetNestedType("Step"), "Escape"));
+        var leg = job.GetField("routeIndex", Private);
+        leg.SetValue(mission, 7);
+        type.GetField("canMove").SetValue(fps, true);
+        bool Hanging() => (bool)type.GetProperty("IsOnLedge").GetValue(fps);
+        void Move(Vector2 input, bool sprint, bool jump) => type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { input, sprint, jump, Time.deltaTime });
+        void Ledge(Vector2 input, bool jump) => type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { input, jump, false, false, Time.deltaTime });
+        void Face(float y) { foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, y); }
+        IEnumerator Slide(float seconds) { for (float end = Time.time + seconds; Time.time < end && Hanging();) { Ledge(Vector2.right, false); yield return null; } yield return new WaitForSeconds(.1f); }
+        IEnumerator Act(Vector2 input, bool jump) { Assert.IsTrue(Hanging()); Ledge(input, jump); yield return new WaitForSeconds(.85f); }
+
+        // Carrera y salto desde el techo del quiosco hasta la marquesina.
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { route[6].position + Vector3.up * .8f, Quaternion.identity });
+        job.GetField("fallPeak", Private).SetValue(mission, route[6].position.y + 1);
+        Face(0);
+        yield return new WaitForSeconds(.5f);
+        fps.enabled = false;
+        bool jumped = false;
+        for (float end = Time.time + 3; Time.time < end && player.position.z < -1656;)
+        {
+            bool leap = !jumped && player.position.z > -1662.6f;
+            jumped |= leap;
+            Move(Vector2.up, true, leap);
+            yield return null;
+        }
+        fps.enabled = true;
+        yield return new WaitForSeconds(.5f);
+        Assert.AreEqual(8, leg.GetValue(mission), "La marquesina cuenta");
+        float last = Get("Marquesina · Galería").transform.position.z;
+        Assert.That(Mathf.Abs(route[10].position.z - last), Is.LessThan(3), "El graffiti queda sobre el último techo");
+        // Lejos del muro no se ofrece; mirándolo de cerca, sí.
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(74.9f, 42.1f, -1653), Quaternion.Euler(0, -90, 0) });
+        yield return new WaitForSeconds(.4f);
+        Assert.IsFalse((bool)type.GetProperty("LedgeInReach").GetValue(fps));
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(72.6f, 42.1f, -1653), Quaternion.Euler(0, -90, 0) });
+        Face(-90);
+        yield return new WaitForSeconds(.4f);
+        Assert.IsTrue((bool)type.GetProperty("LedgeInReach").GetValue(fps));
+        Move(Vector2.zero, false, true);
+        yield return new WaitForSeconds(.6f);
+        Assert.IsTrue(Hanging(), "Un solo ESPACIO, sin acertar el momento");
+        yield return Slide(2);
+        yield return Act(Vector2.right, true);
+        yield return Slide(1.2f);
+        yield return Act(Vector2.up, false);
+        yield return Act(Vector2.up, false);
+        Assert.That(player.position.y, Is.GreaterThan(47), "En la cornisa alta");
+        yield return Slide(1.6f);
+        yield return Act(Vector2.right, true);
+        yield return Slide(1.8f);
+        yield return Act(Vector2.right, true);
+        Assert.That(player.position.z, Is.GreaterThan(-1640), "Colgado del puente");
+        // Del puente sólo se cuelga: arriba no hay dónde pararse.
+        yield return Act(Vector2.up, false);
+        yield return Slide(5);
+        yield return Act(Vector2.right, true);
+        yield return Slide(.5f);
+        yield return Act(Vector2.up, false);
+        yield return new WaitForSeconds(1.2f);
+        Assert.IsFalse(Hanging());
+        Assert.That(player.position.y, Is.GreaterThan(48), "De pie en el balcón alto");
+        Assert.AreEqual(9, leg.GetValue(mission), "El balcón alto es el punto seguro");
+        Face(55);
+        fps.enabled = false;
+        Move(Vector2.up, false, true);
+        for (float end = Time.time + .9f; Time.time < end;) { yield return null; Move(Vector2.up, false, false); }
+        fps.enabled = true;
+        yield return new WaitForSeconds(1);
+        Assert.That(player.position.y, Is.InRange(42, 45), "Cae en el último toldo");
+        Assert.That(player.position.z, Is.GreaterThan(last - 6.4f));
+        Assert.AreEqual(10, leg.GetValue(mission), "Arriba espera el graffiti");
+        // Bajarse a la calle sin pintar devuelve al techo.
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(80, 37, -1620), Quaternion.identity });
+        job.GetField("fallPeak", Private).SetValue(mission, 37f);
+        for (float end = Time.time + 3; Time.time < end && player.position.y < 42;) yield return null;
+        Assert.That(player.position.y, Is.GreaterThan(42), "Vuelve al último punto alcanzado");
+        var wall = ((Collider[])barrio.GetType().GetField("muros").GetValue(barrio))[1];
+        var painter = fps.GetComponent(Gameplay("GraffitiPainter"));
+        type.GetProperty("GraffitiAvailable").SetValue(fps, true);
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(73, 43.6f, route[10].position.z), Quaternion.Euler(0, -90, 0) });
+        Face(-90);
+        yield return new WaitForSeconds(.5f);
+        type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+        yield return new WaitForSeconds(1.5f);
+        var ui = painter.GetType().GetField("raycastUI").GetValue(painter);
+        // La válvula necesita tiempo real por cuadro: a cientos de cuadros por segundo no alcanza a salir pintura.
+        Time.captureDeltaTime = 1f / 60;
+        for (int k = 0; k < 90; k++)
+        {
+            type.GetMethod("ApplyGraffitiLookDelta").Invoke(fps, new object[] { Mathf.Sin(k * .12f) * 1.7f, Mathf.Cos(k * .21f) * 1.2f });
+            yield return null;
+            if (k == 20) Assert.AreEqual(wall, ((RaycastHit)ui.GetType().GetMethod("GetHit").Invoke(ui, null)).collider, "La lata apunta al muro");
+            painter.GetType().GetMethod("StartPainting", Private).Invoke(painter, null);
+            painter.GetType().GetMethod("StopPainting", Private).Invoke(painter, null);
+        }
+        type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+        yield return new WaitForSeconds(.3f);
+        Assert.AreEqual("Court", job.GetProperty("CurrentStep").GetValue(mission).ToString(), "Pintado el muro, a hablar con Feña y Toño");
+    }
+
+    // Del callejón a la azotea obedeciendo sólo lo que dice el cartel de objetivo.
+    [UnityTest]
+    public IEnumerator TheObjectiveCardLeadsAllTheWayToTheRoof()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        Time.captureDeltaTime = 1f / 60;
+        try
+        {
+            yield return new WaitForSeconds(1);
+            var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+            var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+            Type type = fps.GetType(), job = mission.GetType();
+            job.GetField("recordProgress", Private).SetValue(mission, false);
+            job.GetField("<CurrentStep>k__BackingField", Private).SetValue(mission, Enum.Parse(job.GetNestedType("Step"), "Ledge"));
+            var points = (Transform[])job.GetField("subida", Private).GetValue(mission);
+            var index = job.GetField("routeIndex", Private);
+            var hint = type.GetMethod("LedgeHintTo");
+            string Step() => job.GetProperty("CurrentStep").GetValue(mission).ToString();
+            bool Hanging() => (Component)type.GetProperty("Ledge").GetValue(fps);
+            type.GetField("canMove").SetValue(fps, true);
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(132.6f, 39.3f, -1851.6f), Quaternion.Euler(0, 180, 0) });
+            job.GetField("fallPeak", Private).SetValue(mission, 39f);
+            foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, 180f);
+            yield return new WaitForSeconds(.5f);
+            type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, false, true, Time.deltaTime });
+            float begun = Time.time, commit = 0, moved = Time.time;
+            int last = -1;
+            bool fell = false;
+            Vector2 way = default;
+            while (Step() == "Ledge" && Time.time < begun + 150)
+            {
+                int at = (int)index.GetValue(mission);
+                if (at != last) { last = at; moved = Time.time; }
+                var goal = points[Mathf.Min(at, points.Length - 1)];
+                Assert.That(Time.time - moved, Is.LessThan(9), $"Atascado camino a {goal.name} {goal.position}, en {fps.transform.position}");
+                if (Hanging())
+                {
+                    bool jump = false;
+                    if (Time.time >= commit)
+                    {
+                        string say = (string)hint.Invoke(fps, new object[] { goal.position });
+                        var turn = new Vector2(say.StartsWith("[D]") ? 1 : say.StartsWith("[A]") ? -1 : 0, say.StartsWith("[W]") ? 1 : 0);
+                        jump = say.Contains("ESPACIO");
+                        if (turn.x != 0 && turn.x != way.x) commit = Time.time + .35f;
+                        way = turn;
+                    }
+                    // A media subida se suelta: vuelve al último borde guardado, no a la calle.
+                    if (!fell && at > 35)
+                    {
+                        fell = true;
+                        float height = fps.transform.position.y;
+                        type.GetMethod("ExitClimb", Private).Invoke(fps, new object[] { true });
+                        type.GetField("ledgeReleasedAt", Private).SetValue(fps, Time.time + 30);
+                        while (!(bool)type.GetProperty("IsOnLedge").GetValue(fps)) yield return null;
+                        yield return new WaitForSeconds(.2f);
+                        Assert.That(fps.transform.position.y, Is.GreaterThan(height - 8), "La caída no cuesta la subida entera");
+                        type.GetField("ledgeReleasedAt", Private).SetValue(fps, -999f);
+                        moved = Time.time;
+                        continue;
+                    }
+                    type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { way, jump, false, false, Time.deltaTime });
+                }
+                else if (!(bool)type.GetMethod("IsClimbing").Invoke(fps, null) && !(bool)type.GetMethod("IsParkouring").Invoke(fps, null))
+                    type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, false, false, Time.deltaTime });
+                yield return null;
+            }
+            Debug.Log($"AZOTEA en {Time.time - begun:0} s, {points.Length} puntos");
+            Assert.IsTrue(fell);
+            Assert.AreEqual("Roof", Step(), "En la azotea siguen los tres carteles");
+            Assert.That(fps.transform.position.y, Is.GreaterThan(159));
+        }
+        finally { Time.captureDeltaTime = 0; }
+    }
+
+    // El auto rojo: un ESPACIO por cualquier lado, o caminando por el capó, y el techo sin tropiezos.
+    [UnityTest]
+    public IEnumerator RedVanIsEasyToClimbFromEverySide()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        Time.captureDeltaTime = 1f / 60;
+        try
+        {
+            yield return new WaitForSeconds(1);
+            var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+            var body = fps.GetComponent<CharacterController>();
+            var type = fps.GetType();
+            type.GetField("canMove").SetValue(fps, true);
+            bool On(string name) => (bool)type.GetMethod(name).Invoke(fps, null);
+            void Move(bool jump) => type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, false, jump, Time.deltaTime });
+            void Face(float y) { foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, y); }
+            foreach (var (side, from, yaw) in new[] { ("este", new Vector3(86.4f, 37, -1839.4f), -90f), ("oeste", new Vector3(79.1f, 37, -1839.4f), 90f), ("capó", new Vector3(82.8f, 37, -1830.6f), 180f) })
+            {
+                type.GetMethod("TeleportTo").Invoke(fps, new object[] { from, Quaternion.Euler(0, yaw, 0) });
+                Face(yaw);
+                yield return new WaitForSeconds(.5f);
+                fps.enabled = false;
+                float begun = Time.time;
+                bool pressed = false;
+                while (Time.time < begun + 6 && !(body.isGrounded && body.bounds.min.y > 38.8f && !On("IsParkouring")))
+                {
+                    if (On("IsClimbing")) type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { Vector2.up, false, false, false, Time.deltaTime });
+                    else if (!On("IsParkouring"))
+                    {
+                        bool leap = !pressed && (side != "capó" || fps.transform.position.z < -1831.9f);
+                        pressed |= leap;
+                        Move(leap);
+                    }
+                    yield return null;
+                }
+                fps.enabled = true;
+                Debug.Log($"AUTO por {side}: {Time.time - begun:0.00} s, {fps.transform.position}");
+                Assert.That(body.bounds.min.y, Is.GreaterThan(38.8f), "Llega al techo por " + side);
+                Assert.That(Time.time - begun, Is.LessThan(3.6f), "Sin forcejeo por " + side);
+            }
+            // De punta a punta por el techo: ni saltitos ni frenazos.
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(82.8f, 40.6f, -1840.6f), Quaternion.identity });
+            Face(0);
+            yield return new WaitForSeconds(.4f);
+            fps.enabled = false;
+            float low = 99, high = -99, slowest = 99;
+            for (float begun = Time.time; Time.time < begun + .5f;)
+            {
+                var was = fps.transform.position;
+                Move(false);
+                yield return null;
+                if (Time.time < begun + .25f) continue;
+                low = Mathf.Min(low, body.bounds.min.y);
+                high = Mathf.Max(high, body.bounds.min.y);
+                slowest = Mathf.Min(slowest, (fps.transform.position - was).z / Time.deltaTime);
+            }
+            fps.enabled = true;
+            Debug.Log($"AUTO techo: sube y baja {high - low:0.000} m, velocidad mínima {slowest:0.0}");
+            Assert.That(high - low, Is.LessThan(.06f));
+            Assert.That(slowest, Is.GreaterThan(3));
+        }
+        finally { Time.captureDeltaTime = 0; }
+    }
+
+    // Los cuatro carteles se pintan sin soltarse, y el cartel de objetivo tiene todas sus letras.
+    // Pararse, avanzar pegado al muro, doblar la esquina, volver a colgarse. Y pintar desde cualquier borde sin caer.
+    [UnityTest]
+    public IEnumerator StandingOnCornicesNeverDropsThePlayer()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        Time.captureDeltaTime = 1f / 60;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        Type type = fps.GetType(), job = mission.GetType();
+        job.GetField("recordProgress", Private).SetValue(mission, false);
+        job.GetField("<CurrentStep>k__BackingField", Private).SetValue(mission, Enum.Parse(job.GetNestedType("Step"), "FreePractice"));
+        type.GetField("canMove").SetValue(fps, true);
+        type.GetProperty("GraffitiAvailable").SetValue(fps, true);
+        bool On(string name) => (bool)type.GetProperty(name).GetValue(fps);
+        void Step(Vector2 input, bool jump = false, bool drop = false) => type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { input, jump, drop, false, Time.deltaTime });
+        var ledges = Array.ConvertAll(UnityEngine.Object.FindObjectsByType(Gameplay("Cornisa"), FindObjectsSortMode.None), found => (Component)found);
+        Component Named(string part) => Array.Find(ledges, ledge => ledge.name.Contains(part));
+        IEnumerator Hang(Component ledge, float at)
+        {
+            type.GetMethod("HangOn").Invoke(fps, new object[] { ledge, at });
+            job.GetField("fallPeak", Private).SetValue(mission, fps.transform.position.y);
+            yield return new WaitForSeconds(.3f);
+        }
+        foreach (string prop in new[] { "Tubería", "Rejilla", "Aire", "Ducto", "Agarre", "Baca" })
+            foreach (var ledge in ledges)
+                if (ledge.name.Contains(prop) && !ledge.name.Contains("Puente")) Assert.IsNull(ledge.transform.Find("Canto amarillo"), "Sin amarillo en " + ledge.name);
+
+        var cornice = Array.Find(ledges, ledge => ledge.name.StartsWith("28 ·"));
+        yield return Hang(cornice, 2.6f);
+        float hanging = fps.transform.position.y;
+        Step(Vector2.zero, true);
+        yield return new WaitForSeconds(1.6f);
+        Assert.IsTrue(On("IsStandingOnLedge"), "ESPACIO lo para");
+        Assert.That(fps.transform.position.y - hanging, Is.InRange(2.5f, 3.2f));
+        float from = fps.transform.position.z;
+        for (float end = Time.time + 1; Time.time < end;) { Step(Vector2.right); yield return null; }
+        Assert.That(Mathf.Abs(fps.transform.position.z - from), Is.InRange(1.2f, 2.2f), "Avanza de lado, despacio");
+        // Hasta la punta y más allá: dobla la esquina del edificio o se queda, pero no se cae.
+        for (float end = Time.time + 9; Time.time < end && On("IsOnLedge");) { Step(Vector2.right); yield return null; }
+        Assert.IsTrue(On("IsStandingOnLedge"), "En la punta no se cae");
+        Step(Vector2.zero, false, true);
+        yield return new WaitForSeconds(.7f);
+        Assert.IsTrue(On("IsOnLedge") && !On("IsStandingOnLedge"), "Con S vuelve a colgarse");
+
+        foreach (string where in new[] { "Tubería", "Rejilla", "Aire acondicionado", "Costado", "Cornisa este", "Ducto" })
+        {
+            yield return Hang(Named(where), 0);
+            type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(1.8f);
+            Assert.IsTrue(On("IsOnLedge") && On("PaintingOnLedge"), "Q no lo suelta de " + where);
+            type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(.2f);
+            Assert.IsTrue(On("IsOnLedge"), "ESC tampoco: " + where);
+        }
+        float model = ((Animator)type.GetField("animator").GetValue(fps)).transform.localPosition.y;
+        for (int i = 0; i < 3; i++) yield return Hang(cornice, 2.6f);
+        Assert.That(((Animator)type.GetField("animator").GetValue(fps)).transform.localPosition.y, Is.EqualTo(model).Within(.001f), "Volver a un borde no hunde el cuerpo");
+        // Y si se suelta a propósito, en práctica libre también vuelve a su borde.
+        type.GetMethod("ExitClimb", Private).Invoke(fps, new object[] { true });
+        type.GetField("ledgeReleasedAt", Private).SetValue(fps, Time.time + 30);
+        for (float end = Time.time + 6; Time.time < end && !On("IsOnLedge");) yield return null;
+        Assert.IsTrue(On("IsOnLedge"), "Vuelve al borde");
+    }
+
+    [UnityTearDown]
+    public IEnumerator RealTimeAgain() { Time.captureDeltaTime = 0; yield break; }
+
+    [UnityTest]
+    public IEnumerator BillboardsArePaintedWhileHanging()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var painter = Get("Player").GetComponent(Gameplay("GraffitiPainter"));
+        Type type = fps.GetType(), job = mission.GetType();
+        foreach (string font in new[] { "letraTitulos", "letraContenido" })
+        {
+            var asset = job.GetField(font, Private).GetValue(mission);
+            var has = Array.Find(asset.GetType().GetMethods(), m => m.Name == "HasCharacter" && m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == typeof(char));
+            foreach (char letter in "ÁÉÍÓÚÑáéíóúñABCXYZabcxyz0123456789") Assert.IsTrue((bool)has.Invoke(asset, new object[] { letter, false, false }), font + " sin " + letter);
+            foreach (char sign in "[]+·%¡!:,.") Assert.IsTrue((bool)has.Invoke(asset, new object[] { sign, true, false }), font + " sin respaldo para " + sign);
+        }
+        job.GetField("recordProgress", Private).SetValue(mission, false);
+        job.GetField("<CurrentStep>k__BackingField", Private).SetValue(mission, Enum.Parse(job.GetNestedType("Step"), "Ledge"));
+        type.GetField("canMove").SetValue(fps, true);
+        type.GetProperty("GraffitiAvailable").SetValue(fps, true);
+        var tagged = (bool[])job.GetField("tagged", Private).GetValue(mission);
+        var boards = new System.Collections.Generic.List<(Component ledge, Collider board)>();
+        foreach (var ledge in UnityEngine.Object.FindObjectsByType(Gameplay("Cornisa"), FindObjectsSortMode.None))
+        {
+            var board = (Collider)Gameplay("Cornisa").GetProperty("Board", Private).GetValue(ledge);
+            if (board) boards.Add(((Component)ledge, board));
+        }
+        Assert.AreEqual(4, boards.Count);
+        var ui = painter.GetType().GetField("raycastUI").GetValue(painter);
+        Time.captureDeltaTime = 1f / 60;
+        foreach (var (ledge, board) in boards)
+        {
+            type.GetMethod("HangOn").Invoke(fps, new object[] { ledge, 0f });
+            job.GetField("fallPeak", Private).SetValue(mission, fps.transform.position.y);
+            yield return new WaitForSeconds(.3f);
+            Assert.IsTrue((bool)type.GetProperty("CanPaintFromLedge").GetValue(fps), ledge.name);
+            Assert.IsTrue((bool)type.GetProperty("CanUseBackpack").GetValue(fps), "La mochila se abre colgado de " + ledge.name);
+            // La misma Q la escuchan dos componentes: la segunda llamada tampoco puede soltarlo.
+            type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(1.8f);
+            Assert.IsTrue((bool)type.GetProperty("IsStandingOnLedge").GetValue(fps), "Pinta de pie en la pasarela");
+            Assert.IsTrue((bool)type.GetProperty("PaintingOnLedge").GetValue(fps), ledge.name);
+            for (int i = 0; i < 70; i++)
+            {
+                type.GetMethod("ApplyGraffitiLookDelta").Invoke(fps, new object[] { Mathf.Sin(i * .12f) * 1.7f, Mathf.Cos(i * .21f) * 1.2f });
+                yield return null;
+                if (i == 20) Assert.AreEqual(board, ((RaycastHit)ui.GetType().GetMethod("GetHit").Invoke(ui, null)).collider, "La lata apunta al cartel");
+                painter.GetType().GetMethod("StartPainting", Private).Invoke(painter, null);
+                painter.GetType().GetMethod("StopPainting", Private).Invoke(painter, null);
+            }
+            var bag = type.GetProperty("Backpack").GetValue(fps);
+            var brush = painter.GetType().GetProperty("ContactPainter").GetValue(painter);
+            foreach (string tool in new[] { "Rodillo", "Plumon", "Aerosol" })
+            {
+                bag.GetType().GetMethod("Equip", Private).Invoke(bag, new object[] { Enum.Parse(Gameplay("BackpackItem"), tool), true });
+                yield return null;
+                yield return null;
+                if (tool == "Aerosol") continue;
+                var hit = ui.GetType().GetMethod("GetHit").Invoke(ui, null);
+                Assert.AreEqual(board, ((RaycastHit)hit).collider, tool + " apunta al cartel");
+                Assert.IsTrue((bool)brush.GetType().GetMethod("ApplyStroke", Private).Invoke(brush, new[] { hit }), tool + " pinta " + ledge.name);
+            }
+            yield return null;
+            Assert.IsTrue((bool)type.GetProperty("IsOnLedge").GetValue(fps), "Pintar no lo suelta");
+            type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(.3f);
+            Assert.IsTrue((bool)type.GetProperty("IsOnLedge").GetValue(fps), "Al guardar la lata sigue colgado");
+        }
+        Time.captureDeltaTime = 0;
+        for (int i = tagged.Length - 4; i < tagged.Length; i++) Assert.IsTrue(tagged[i], "Cartel " + i);
+    }
+
+    // La azotea completa: escala, pasarela y pintura de cada cartel, en orden, y la película que cierra el tutorial.
+    [UnityTest]
+    public IEnumerator RoofBoardsInOrderEndTheTutorial()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        Time.captureDeltaTime = 1f / 60;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        var painter = fps.GetComponent(Gameplay("GraffitiPainter"));
+        var body = fps.GetComponent<CharacterController>();
+        Type type = fps.GetType(), job = mission.GetType();
+        var ui = painter.GetType().GetField("raycastUI").GetValue(painter);
+        job.GetField("recordProgress", Private).SetValue(mission, false);
+        type.GetField("canMove").SetValue(fps, true);
+        type.GetProperty("GraffitiAvailable").SetValue(fps, true);
+        var boards = (Collider[])job.GetField("cartelesAzotea", Private).GetValue(mission);
+        var ladders = (Transform[])job.GetField("escalasAzotea", Private).GetValue(mission);
+        var index = job.GetField("routeIndex", Private);
+        string Step() => job.GetProperty("CurrentStep").GetValue(mission).ToString();
+        bool Now(string name) => (bool)type.GetMethod(name).Invoke(fps, null);
+        void Put(Vector3 at, float yaw)
+        {
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { at, Quaternion.Euler(0, yaw, 0) });
+            foreach (string turn in new[] { "orbitYaw", "cameraYaw" }) type.GetField(turn, Private).SetValue(fps, yaw);
+            job.GetField("fallPeak", Private).SetValue(mission, at.y);
+        }
+        IEnumerator Climb(int i)
+        {
+            Put(ladders[i].position - ladders[i].forward * 1.6f + Vector3.up * 1.7f, ladders[i].eulerAngles.y);
+            yield return new WaitForSeconds(.5f);
+            bool jump = true;
+            fps.enabled = false;
+            for (float end = Time.time + 8; Time.time < end && body.bounds.min.y < boards[i].bounds.min.y - .6f;)
+            {
+                if (Now("IsClimbing")) type.GetMethod("StepClimbing", Private).Invoke(fps, new object[] { Vector2.up, false, Time.deltaTime });
+                else if (!Now("IsParkouring")) type.GetMethod("StepMovement", Private).Invoke(fps, new object[] { Vector2.up, false, jump && Time.frameCount % 20 == 0, Time.deltaTime });
+                yield return null;
+            }
+            fps.enabled = true;
+            yield return new WaitForSeconds(1);
+            Assert.That(body.bounds.min.y, Is.EqualTo(boards[i].bounds.min.y - .36f).Within(.25f), "La escala llega a la pasarela " + i);
+        }
+        IEnumerator Paint(int i)
+        {
+            var out1 = boards[i].transform.forward;
+            float yaw = Quaternion.LookRotation(-out1).eulerAngles.y;
+            // Con la pasarela ancha hay sitio para retroceder dos metros y medio del panel.
+            Put(boards[i].transform.position + out1 * 2.5f - Vector3.up * 1.1f, yaw);
+            yield return new WaitForSeconds(.5f);
+            Assert.That(body.bounds.min.y, Is.EqualTo(boards[i].bounds.min.y - .36f).Within(.25f), "De pie en la pasarela");
+            type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(1.5f);
+            for (int k = 0; k < 70; k++)
+            {
+                type.GetMethod("ApplyGraffitiLookDelta").Invoke(fps, new object[] { Mathf.Sin(k * .12f) * 1.7f, Mathf.Cos(k * .21f) * 1.2f });
+                yield return null;
+                if (k == 20) Assert.AreEqual(boards[i], ((RaycastHit)ui.GetType().GetMethod("GetHit").Invoke(ui, null)).collider, "La lata apunta al cartel");
+                painter.GetType().GetMethod("StartPainting", Private).Invoke(painter, null);
+                painter.GetType().GetMethod("StopPainting", Private).Invoke(painter, null);
+            }
+        }
+
+        Assert.AreEqual(3, boards.Length);
+        // Entrando a la azotea de cara al fondo: derecha, izquierda y el segundo de la derecha.
+        Assert.That(boards[0].transform.position.z, Is.GreaterThan(-1870));
+        Assert.That(boards[1].transform.position.z, Is.LessThan(-1880));
+        Assert.That(boards[2].transform.position.z, Is.GreaterThan(-1870));
+        Assert.That(boards[2].transform.position.x, Is.LessThan(boards[0].transform.position.x - 20));
+        Put(new Vector3(136, 160.6f, -1873), 270);
+        job.GetMethod("ReachRoof", Private).Invoke(mission, null);
+        yield return new WaitForSeconds(.5f);
+        Assert.AreEqual("Roof", Step());
+
+        // Fuera de orden no cuenta.
+        yield return Paint(1);
+        type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+        yield return new WaitForSeconds(.3f);
+        Assert.AreEqual(0, (int)index.GetValue(mission), "Primero va el de la derecha");
+
+        // Tirarse a la calle devuelve a la azotea.
+        Put(new Vector3(145, 150, -1873), 90);
+        for (float end = Time.time + 6; Time.time < end && fps.transform.position.y < 158;) yield return null;
+        Assert.That(fps.transform.position.y, Is.GreaterThan(158), "Caerse no cuesta la subida");
+
+        var sequence = job.GetField("sequence", Private).GetValue(mission);
+        var film = sequence.GetType();
+        bool Playing() => (bool)film.GetProperty("Playing").GetValue(sequence);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual(i, (int)index.GetValue(mission));
+            yield return Climb(i);
+            yield return Paint(i);
+            yield return new WaitForSeconds(.3f);
+            Assert.IsFalse(Playing());
+            Assert.AreEqual(i, (int)index.GetValue(mission), "El cartel se entrega al guardar la lata");
+            type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+            yield return new WaitForSeconds(.2f);
+        }
+        Assert.IsTrue(Playing(), "Con el tercero empieza la película");
+        var stage = Get("Invitación en la azotea").transform;
+        foreach (string who in new[] { "Maikol", "Feña", "Toño" }) Assert.IsNotNull(stage.Find(who), who);
+        var clock = film.GetField("time", Private);
+        clock.SetValue(sequence, 26f);
+        yield return new WaitForSeconds(.2f);
+        Assert.IsFalse(stage.Find("Feña").gameObject.activeSelf, "Se queda solo en la baranda");
+        Transform hips = Array.Find(stage.Find("Maikol").GetComponentsInChildren<Transform>(), bone => bone.name.EndsWith(":Hips"));
+        Assert.That(hips.position.y - stage.position.y, Is.InRange(2.2f, 2.6f), "Sentado sobre el pasamanos");
+        clock.SetValue(sequence, 28.7f);
+        yield return new WaitForSeconds(.6f);
+        clock.SetValue(sequence, 34f);
+        yield return new WaitForSeconds(.1f);
+        Assert.That(Camera.main.transform.position.x, Is.LessThan(-60), "En cinco segundos ya cruzó el Mapocho");
+        clock.SetValue(sequence, 41.6f);
+        yield return new WaitForSeconds(.2f);
+        int marks = Get("Final · Orbes").transform.childCount, drawn = 0;
+        foreach (var line in Get("Rastro de la ciudad").GetComponentsInChildren<MeshRenderer>()) if (line.name == "Trazo" && line.enabled) drawn++;
+        Assert.That(marks, Is.GreaterThan(40));
+        Assert.AreEqual(marks, drawn, "Todas las marcas llegan antes del fundido");
+        clock.SetValue(sequence, 45.5f);
+        for (float end = Time.time + 2; Time.time < end && !(bool)job.GetProperty("Finished").GetValue(mission);) yield return null;
+        Assert.IsTrue((bool)job.GetProperty("Finished").GetValue(mission), "Termina en negro");
+        Assert.That(((UnityEngine.UI.Image)film.GetField("shutter", Private).GetValue(sequence)).color, Is.EqualTo(Color.black));
+        yield return null;
+        Assert.IsNull(Get("Rastro de la ciudad"), "Los orbes se limpian");
+        for (float end = Time.realtimeSinceStartup + 20; Time.realtimeSinceStartup < end && SceneManager.GetActiveScene().name != "MainMenu_FlowState";) yield return null;
+        Assert.AreEqual("MainMenu_FlowState", SceneManager.GetActiveScene().name, "Del negro se vuelve al menú");
+    }
+
+    // Con una escena que no trae cornisas la misión termina igual.
+    [UnityTest]
+    public IEnumerator MissingLedgesDoNotBreakTheMission()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(.5f);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var job = mission.GetType();
+        job.GetField("recordProgress", Private).SetValue(mission, false);
+        job.GetField("subida", Private).SetValue(mission, Array.Empty<Transform>());
+        job.GetField("<CurrentStep>k__BackingField", Private).SetValue(mission, Enum.Parse(job.GetNestedType("Step"), "Alley"));
+        job.GetField("routeIndex", Private).SetValue(mission, 2);
+        var alley = (Transform[])job.GetField("callejon", Private).GetValue(mission);
+        fps.GetType().GetMethod("TryTeleportToGround", new[] { typeof(Transform) }).Invoke(fps, new object[] { alley[2] });
+        yield return new WaitForSeconds(.6f);
+        Assert.AreEqual("FreePractice", job.GetProperty("CurrentStep").GetValue(mission).ToString());
+    }
+
+    // Pies y velocidad: se mide el juego, no los ajustes.
+    [UnityTest]
+    public IEnumerator FeetKeepUpWithTheBody()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var player = fps.transform;
+        type.GetField("canMove").SetValue(fps, true);
+        var bones = ((Animator)type.GetField("animator").GetValue(fps)).GetComponentsInChildren<Transform>();
+        Transform left = Array.Find(bones, b => b.name.EndsWith(":LeftToeBase")), right = Array.Find(bones, b => b.name.EndsWith(":RightToeBase"));
+        var stride = type.GetField("velocidadDeLosClips", Private);
+        var measured = stride.GetValue(fps);
+        var step = type.GetMethod("StepMovement", Private);
+        var pose = type.GetMethod("UpdateAnimator", Private);
+        // Fracción de la velocidad del cuerpo con que se mueve el pie apoyado: cero es un pie quieto.
+        IEnumerator Slip(bool sprint, Action<float> done)
+        {
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(168, 36.7f, -1700), Quaternion.identity });
+            foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, 0f);
+            yield return null;
+            fps.enabled = false;
+            var samples = new System.Collections.Generic.List<(float height, float slip)>();
+            Vector3 l = default, r = default;
+            float begun = Time.time;
+            while (Time.time < begun + 2.6f)
+            {
+                // La pose ya evaluada del cuadro anterior, con el tiempo de ese mismo cuadro.
+                bool low = left.position.y < right.position.y;
+                float speed = ((Vector3)type.GetField("currentPlanarVelocity", Private).GetValue(fps)).magnitude;
+                if (Time.time > begun + 1.1f && speed > 1 && Time.deltaTime > 0)
+                    samples.Add(((low ? left : right).position.y, (low ? left.position - l : right.position - r).z / Time.deltaTime / speed));
+                l = left.position; r = right.position;
+                step.Invoke(fps, new object[] { Vector2.up, sprint, false, Time.deltaTime });
+                pose.Invoke(fps, null);
+                yield return null;
+            }
+            fps.enabled = true;
+            // Sólo el pie de verdad apoyado: corriendo hay momentos con los dos en el aire.
+            samples.Sort((a, b) => a.height.CompareTo(b.height));
+            var planted = samples.GetRange(0, samples.Count / 3);
+            planted.Sort((a, b) => a.slip.CompareTo(b.slip));
+            done(planted[planted.Count / 2].slip);
+        }
+        foreach (bool sprint in new[] { false, true })
+        {
+            float now = 0, before = 0;
+            stride.SetValue(fps, Vector2.zero);
+            yield return Slip(sprint, value => before = value);
+            stride.SetValue(fps, measured);
+            yield return Slip(sprint, value => now = value);
+            Debug.Log($"PATINAZO {(sprint ? "corriendo" : "caminando")}: antes {before:P0}, ahora {now:P0}");
+            Assert.That(Mathf.Abs(now), Is.LessThan(Mathf.Max(.12f, Mathf.Abs(before) * .75f)), "El pie apoyado se queda en su sitio");
+        }
+    }
+
+    // Las poses por código: la cadera pasa por encima de la valla, y ningún cambio de acción da un tirón.
+    [UnityTest]
+    public IEnumerator TheBodyClearsTheHurdleWithoutSnapping()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        Time.captureDeltaTime = 1f / 60;
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var player = fps.transform;
+        type.GetField("canMove").SetValue(fps, true);
+        var bones = ((Animator)type.GetField("animator").GetValue(fps)).GetComponentsInChildren<Transform>();
+        Transform Bone(string id) => Array.Find(bones, b => b.name.EndsWith(":" + id));
+        Transform hips = Bone("Hips"), chest = Bone("Spine2"), left = Bone("LeftHand");
+        var step = type.GetMethod("StepMovement", Private);
+        var skip = type.GetField("resumeInputBlockFrames", Private);
+        var start = new Vector3(168, 36.7f, -1700);
+        float ground = start.y - 1.5f;
+        foreach (float height in new[] { .85f, 1.1f })
+        {
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { start, Quaternion.identity });
+            foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, 0f);
+            var hurdle = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            hurdle.layer = 8;
+            hurdle.transform.position = new Vector3(start.x, ground + height * .5f, start.z + 12);
+            hurdle.transform.localScale = new Vector3(5, height, .6f);
+            Physics.SyncTransforms();
+            float lowest = 99, palm = 99, worst = 0;
+            var last = Quaternion.identity;
+            bool vaulted = false;
+            for (float end = Time.time + 4; Time.time < end && player.position.z < start.z + 17;)
+            {
+                // El controlador sigue vivo, con su cuerpo; sólo se le da la entrada desde aquí.
+                skip.SetValue(fps, 1);
+                bool busy = (bool)type.GetMethod("IsParkouring").Invoke(fps, null);
+                vaulted |= busy;
+                if (busy && Mathf.Abs(hips.position.z - hurdle.transform.position.z) < .3f) lowest = Mathf.Min(lowest, hips.position.y - ground - height);
+                if (busy) palm = Mathf.Min(palm, Vector3.Distance(left.position, new Vector3(left.position.x, ground + height + .12f, hurdle.transform.position.z)));
+                var torso = Quaternion.Inverse(player.rotation) * chest.rotation;
+                if (vaulted) worst = Mathf.Max(worst, Quaternion.Angle(torso, last));
+                last = torso;
+                if (!busy) step.Invoke(fps, new object[] { Vector2.up, true, hurdle.transform.position.z - player.position.z < 2.1f && !vaulted, Time.deltaTime });
+                type.GetMethod("UpdateAnimator", Private).Invoke(fps, null);
+                yield return null;
+            }
+            Debug.Log($"VALLA {height}: cadera {lowest:0.00} m sobre el canto, palma a {palm:0.00} m, torso {worst:0} grados por cuadro");
+            Assert.IsTrue(vaulted);
+            Assert.That(lowest, Is.InRange(.2f, 1.2f), "La cadera pasa por encima del canto");
+            Assert.That(palm, Is.LessThan(.2f), "La mano se apoya en el canto");
+            Assert.That(worst, Is.LessThan(30), "Sin tirones");
+            UnityEngine.Object.Destroy(hurdle);
+            yield return null;
+        }
+    }
+
+    // Trepando, el rastro va de agarre en agarre por fuera del edificio.
+    [UnityTest]
+    public IEnumerator TheTrailFollowsTheClimbOutsideTheWalls()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var climb = Gameplay("RastroRuta").GetMethod("Climb");
+        var grips = (Transform[])mission.GetType().GetField("subida", Private).GetValue(mission);
+        var line = new System.Collections.Generic.List<Vector3>();
+        int inside = 0, all = 0;
+        for (int i = 2; i < grips.Length; i++)
+        {
+            Assert.IsTrue((bool)climb.Invoke(null, new object[] { grips[i - 1].position, grips, i, grips.Length - 1, 14f, line }));
+            float near = 99;
+            foreach (var point in line)
+            {
+                near = Mathf.Min(near, Vector3.Distance(point, grips[i].position));
+                all++;
+                if (Physics.CheckSphere(point, .05f, 1 | 1 << 3, QueryTriggerInteraction.Ignore)) inside++;
+            }
+            Assert.That(near, Is.LessThan(1.2f), "Pasa por " + grips[i].name);
+            float ahead = Vector3.Distance(line[line.Count - 1], grips[i - 1].position);
+            if (i < grips.Length - 6) Assert.That(ahead, Is.GreaterThan(3), "Muestra más que el agarre siguiente");
+        }
+        Debug.Log($"RASTRO TREPANDO: {inside} de {all} puntos tapados");
+        Assert.That(inside, Is.LessThan(all * .06f), "Por fuera de los muros");
+    }
+
+    [UnityTest]
+    public IEnumerator VaultsAndWallsKeepTheFlow()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = (Behaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var player = fps.transform;
+        type.GetField("canMove").SetValue(fps, true);
+        var velocity = type.GetField("currentPlanarVelocity", Private);
+        var step = type.GetMethod("StepMovement", Private);
+        var start = new Vector3(168, 36.7f, -1700);
+        void Place() { type.GetMethod("TeleportTo").Invoke(fps, new object[] { start, Quaternion.identity }); foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, 0f); }
+        GameObject Block(Vector3 centre, Vector3 size) { var box = GameObject.CreatePrimitive(PrimitiveType.Cube); box.layer = 8; box.transform.position = centre; box.transform.localScale = size; return box; }
+        Place();
+        yield return null;
+        float ground = start.y - 1.5f;
+        var hurdle = Block(new Vector3(start.x, ground + .35f, start.z + 12), new Vector3(5, .8f, .5f));
+        Physics.SyncTransforms();
+        fps.enabled = false;
+        bool vaulted = false;
+        for (float end = Time.time + 4; Time.time < end;)
+        {
+            bool busy = (bool)type.GetMethod("IsParkouring").Invoke(fps, null);
+            vaulted |= busy;
+            if (vaulted && !busy) break;
+            bool near = hurdle.transform.position.z - player.position.z < 1.9f;
+            if (!busy) step.Invoke(fps, new object[] { Vector2.up, true, near, Time.deltaTime });
+            yield return null;
+        }
+        Assert.IsTrue(vaulted, "Salta la valla");
+        Assert.That(player.position.z, Is.GreaterThan(hurdle.transform.position.z), "Queda al otro lado");
+        float after = ((Vector3)velocity.GetValue(fps)).magnitude;
+        Debug.Log($"IMPULSO tras la valla {after:0.0} m/s");
+        Assert.That(after, Is.GreaterThan(5), "Sale corriendo, no parado");
+        UnityEngine.Object.Destroy(hurdle);
+
+        // Empujar una pared de lado: se resbala por ella y no se acumula velocidad contra el muro.
+        Place();
+        yield return null;
+        var wall = Block(new Vector3(start.x, ground + 3, start.z + 6), new Vector3(8, 6, .5f));
+        wall.layer = 0;
+        Physics.SyncTransforms();
+        for (float end = Time.time + 1.6f; Time.time < end;) { step.Invoke(fps, new object[] { Vector2.up, true, false, Time.deltaTime }); yield return null; }
+        Assert.That(((Vector3)velocity.GetValue(fps)).z, Is.LessThan(1.5f), "Contra el muro no guarda carrera");
+        fps.enabled = true;
+    }
+
+    [UnityTest]
+    public IEnumerator StayingInSightOfTheWorkersSendsYouBackToTheGate()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        foreach (var stop in (Array)Read("interior"))
+            Assert.That(((string)stop.GetType().GetField("instruction").GetValue(stop)).Length, Is.InRange(1, 20), "El cartel se lee de reojo");
+        var gate = ((Transform[])Read("approach"))[^1];
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(mission.GetType().GetNestedType("Step"), "Stealth") });
+        mission.GetType().GetField("recovery", Private).SetValue(mission, gate);
+        var player = Get("Player").transform;
+        // Desde la vereda no te ven, aunque tengan al jugador justo al otro lado del portón.
+        var worker = (Component)((Array)Read("workers")).GetValue(0);
+        var post = worker.transform.position;
+        var alerted = worker.GetType().GetProperty("IsAlerted");
+        IEnumerator Face(float z, bool expected, string why)
+        {
+            worker.transform.SetPositionAndRotation(new Vector3(216.5f, 35, -1722), Quaternion.Euler(0, 180, 0));
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(216.5f, 36.7f, z), Quaternion.identity });
+            mission.GetType().GetField("fallPeak", Private).SetValue(mission, 36.7f);
+            yield return null;
+            worker.GetType().GetMethod("CheckAwareness", Private).Invoke(worker, new object[] { Time.time });
+            Assert.AreEqual(expected, (bool)alerted.GetValue(worker), why);
+        }
+        yield return Face(-1728f, false, "En la vereda no hay sigilo");
+        yield return Face(-1725f, true, "Pasado el portón, sí");
+        yield return Face(-1728f, false, "Al salir te olvidan");
+        worker.transform.position = post;
+        fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(222, 36.7f, -1722.8f), Quaternion.identity });
+        mission.GetType().GetField("fallPeak", Private).SetValue(mission, 36.7f);
+        float started = Time.time;
+        while (player.position.z > gate.position.z + 2 && Time.time < started + 25) yield return null;
+        Assert.That(Vector3.ProjectOnPlane(player.position - gate.position, Vector3.up).magnitude, Is.LessThan(2.5f), "Quien se queda a la vista vuelve al portón");
+        Assert.That(Time.time - started, Is.GreaterThan(2.4f), "Una mirada suelta se perdona");
+        Assert.That((float)Read("sneakGrace"), Is.GreaterThan(1));
+    }
+
+    [UnityTest]
+    public IEnumerator TrailIsBriefAndReturnsOnRequest()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        GameObject guide = null;
+        float limit = Time.time + 5;
+        while (!(guide = Get("Guía · Aerosol en el aire")) && Time.time < limit) yield return null;
+        Assert.IsNotNull(guide);
+        var ink = guide.GetComponent<MeshRenderer>();
+        float begun = Time.time;
+        Assert.IsTrue(ink.enabled, "Primer pulso inmediato");
+        Time.captureDeltaTime = 1f / 60;
+        while (ink.enabled && Time.time < begun + 28) yield return null;
+        Assert.That(Time.time - begun, Is.InRange(1.9f, 2.1f), "Dos segundos en pantalla y se borra solo");
+        Time.timeScale = 5;
+        while (!ink.enabled && Time.time < begun + 33) yield return null;
+        Assert.That(Time.time - begun, Is.InRange(29.5f, 31), "Vuelve a los treinta");
+        while (ink.enabled && Time.time < begun + 56) yield return null;
+        Time.timeScale = 1;
+        Time.captureDeltaTime = 0;
+        Assert.IsFalse(ink.enabled);
+        // La tecla V llega como el último argumento de Draw.
+        var cue = guide.GetComponentInParent(Gameplay("CiudadNuevaWorldCue"));
+        var trail = cue.GetType().GetField("trail", Private).GetValue(cue);
+        var target = (Transform)trail.GetType().GetField("target", Private).GetValue(trail);
+        var body = Get("Player").GetComponent<CharacterController>();
+        trail.GetType().GetMethod("Draw").Invoke(trail, new object[] { Camera.main, body.bounds, target, target.position, 1f, .75f, true, null, 0, 0, false });
+        Assert.IsTrue(ink.enabled, "V dispara el pulso");
+        yield return new WaitForSeconds(.5f);
+        Assert.IsTrue(ink.enabled);
+    }
+
+    [UnityTest]
+    public IEnumerator TrailRunsStraightBesideTheSkateparkAndNeverCutsThroughWalls()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var trace = Array.Find(Gameplay("RastroRuta").GetMethods(), m => m.Name == "Trace" && m.GetParameters().Length == 5);
+        var stops = Get("Ruta peatonal hasta la mochila").transform;
+        Vector3 from = Get("Player").transform.position;
+        // La mochila y, al final, el primer tablón del andamio.
+        for (int i = 0; i <= stops.childCount; i++)
+        {
+            bool climb = i == stops.childCount;
+            if (climb) from = new Vector3(214.5f, 36.6f, -1656);
+            Vector3 to = climb ? new Vector3(218.8f, 39.1f, -1657.8f) : stops.GetChild(i).position;
+            Physics.Raycast(from, Vector3.down, out var floor, 6, 1 | 1 << 8, QueryTriggerInteraction.Ignore);
+            var route = new System.Collections.Generic.List<Vector3>();
+            var call = new object[] { floor.point, to, 200f, route, false };
+            Assert.That(trace.Invoke(null, call), Is.True, "Sin camino al hito " + i);
+            Assert.That(call[4], Is.True, "El rastro no llega al hito " + i);
+            if (!climb)
+            {
+                Assert.That(route.Exists(p => p.x > 228.5f && p.x < 244.7f && p.z > -2076 && p.z < -2033), Is.False, "La ruta inicial no debe entrar al skatepark");
+                // Recta hasta la esquina y una sola curva, siempre hacia el mismo lado.
+                float turned = 0, back = 0;
+                for (int k = 8; k < route.Count-8; k += 4)
+                {
+                    float turn = Vector3.SignedAngle(Vector3.ProjectOnPlane(route[k]-route[k-4], Vector3.up), Vector3.ProjectOnPlane(route[k+4]-route[k], Vector3.up), Vector3.up);
+                    turned += turn; back += Mathf.Max(0, turn);
+                }
+                Assert.That(turned, Is.InRange(-60f, -10f), "Giro total hacia la mochila");
+                Assert.That(back, Is.LessThan(6), "El rastro inicial serpentea");
+            }
+            float length = 0;
+            for (int k = 1; k < route.Count; k++)
+            {
+                length += Vector3.Distance(route[k-1], route[k]);
+                if (k < route.Count-1)
+                    Assert.That(Physics.Linecast(route[k-1] + Vector3.up*.6f, route[k] + Vector3.up*.6f, out var wall,
+                        1 | 1 << 2 | 1 << 3 | 1 << 8, QueryTriggerInteraction.Ignore) && !wall.collider.CompareTag("Player"), Is.False, "El rastro atraviesa " + (wall.collider ? wall.collider.name : ""));
+            }
+            Assert.That(length, Is.LessThan(Vector3.Distance(floor.point, to)*1.4f + 4), "Rodeo hasta el hito " + i);
+            from = to;
+        }
     }
 
     [UnityTest]
@@ -584,28 +2193,44 @@ public sealed class CiudadNuevaScenePlayTests
     }
 
     // The way down is the climbed one until floor 4. There the guards cut it, and only the side scaffold is left.
-    static IEnumerator GoBackDownAndEscape(Component mission, Component fps, CharacterController body, Array interior, PropertyInfo phase, Func<string> emotion)
+    IEnumerator GoBackDownAndEscape(Component mission, Component fps, CharacterController body, Array interior, PropertyInfo phase, Func<string> emotion)
     {
         T Field<T>(string name) => (T)mission.GetType().GetField(name, Private).GetValue(mission);
         Transform Stop(int i) => (Transform)interior.GetValue(i).GetType().GetField("target").GetValue(interior.GetValue(i));
         string Phase() => phase.GetValue(mission).ToString();
         int watched = Field<int>("pisoVigilado");
-        // Off the walkway: over the low rail, onto the trestle and down to the roof.
+        // Off the walkway: over the low rail and down to the roof, with or without a trestle below.
         var rail = Field<Transform>("bajadaCartel");
         yield return Run(fps, body, rail.position, 7);
-        yield return Run(fps, body, rail.position + rail.forward * 2.7f, 7);
+        yield return Run(fps, body, rail.position + rail.forward * 2.7f, 7, () => body.isGrounded && body.bounds.min.y < rail.position.y - 2);
         yield return Run(fps, body, Stop(interior.Length - 2).position, 7);
         Assert.That(body.bounds.min.y, Is.EqualTo(Stop(interior.Length - 2).position.y).Within(.4f), "Del cartel se baja a la azotea");
         for (int i = interior.Length - 2; i > watched && Phase() == "Leave"; i--)
         {
             Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
             // Same floor: around the props on foot. Floor change: over the edge.
-            if (Mathf.Abs(Stop(i).position.y - body.bounds.min.y) < .9f) yield return WalkTo(body, Stop(i).position);
+            if (Mathf.Abs(Stop(i).position.y - body.bounds.min.y) < .9f) yield return WalkTrail(body, Stop(i).position);
             else yield return Run(fps, body, Stop(i).position, 7);
         }
-        // Whoever keeps walking down is always seen before leaving the floor.
-        if (Phase() == "Leave") yield return Run(fps, body, Stop(watched).position, 7, () => Phase() != "Leave");
-        if (Phase() == "Leave") yield return Run(fps, body, Stop(watched - 1).position, 7, () => Phase() != "Leave");
+        // El pasillo está libre: los guardias esperan a la vuelta de la esquina, antes del hueco al piso 3.
+        var film = Field<object>("sequence");
+        bool Filming() => (bool)film.GetType().GetProperty("Playing").GetValue(film);
+        yield return WalkTrail(body, Stop(watched).position);
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Leave", Phase(), "En el pasillo todavía no lo ven");
+        Assert.IsFalse(Filming());
+        Assert.AreEqual(Stop(watched - 1), mission.GetType().GetMethod("CurrentMarker", Private).Invoke(mission, null), "La meta es el hueco que baja al piso 3");
+        var corner = Field<Transform>("encuentro").position;
+        var trail = Trail(body, corner);
+        for (int i = 4; i < trail.Count && !Filming(); i += 4) yield return Run(fps, body, trail[i], 7, Filming);
+        float soon = Time.time + 2;
+        while (!Filming() && Time.time < soon) yield return null;
+        Assert.IsTrue(Filming(), "Al doblar la esquina se topan");
+        Assert.That(Vector3.ProjectOnPlane(body.transform.position - corner, Vector3.up).magnitude, Is.LessThan(6), "Junto a la esquina, no antes");
+        while (Filming()) yield return null;
+        Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        Assert.That(Vector3.ProjectOnPlane(body.transform.position - Field<Transform>("arranque").position, Vector3.up).magnitude, Is.LessThan(2.5f), "Retoma el control ya en carrera");
         Assert.AreEqual("Evade", Phase());
         Assert.That(body.bounds.min.y, Is.EqualTo(Stop(watched).position.y).Within(2f), "La alarma salta en el piso 4");
         yield return null;
@@ -688,6 +2313,8 @@ public sealed class CiudadNuevaScenePlayTests
             world=Get("00_LevelSystems").GetComponent(Gameplay("CiudadNuevaWorld"));
             Assert.AreEqual("Offer",Act);
             var player=Get("Player");var body=player.GetComponent<CharacterController>();
+            // Recién cargada la escena puede tardar unos cuadros en apoyarse.
+            for(float limit=Time.time+1;!body.isGrounded&&Time.time<limit;)yield return null;
             Assert.That(body.isGrounded,Is.True);
             var lata=Get("CN_A01_LataInteraction").GetComponent(Gameplay("CiudadNuevaPoint"));
             var use=world.GetType().GetMethod("Use");

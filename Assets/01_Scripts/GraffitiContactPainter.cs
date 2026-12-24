@@ -42,7 +42,8 @@ public sealed class GraffitiContactPainter : MonoBehaviour
     bool wasPainting;
 
     bool Roller => painter.fps.Backpack.Equipped == BackpackItem.Rodillo;
-    float Reach => Roller ? rollerReach : markerReach;
+    // En una cornisa la cámara queda echada hacia atrás: se llega hasta donde llega la lata.
+    float Reach => Mathf.Max(Roller ? rollerReach : markerReach, painter.fps.PaintingOnLedge ? painter.MaximumPaintDistance : 0);
 
     void Awake()
     {
@@ -350,7 +351,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         string action = full ? "SUPERFICIE LLENA" : blockedFootprint ? "APUNTA AL INTERIOR DE LA SUPERFICIE" :
             inReach ? "[CLIC] " + (Roller ? "CUBRIR" : "DIBUJAR") :
             hasWall ? "ACÉRCATE A LA PARED" : "APUNTA A UNA SUPERFICIE PINTABLE";
-        string message = Roller ? "RODILLO   ·   " + action : "PLUMÓN   ·   " + action +
+        string message = Roller ? "RODILLO   ·   " + action : "LÁPICES   ·   " + action +
             "   ·   [Q] COLOR   ·   RUEDA: " + Mathf.RoundToInt(markerWidth * 1000f) + " mm";
         if (message != lastMessage) instructions.text = lastMessage = message;
     }

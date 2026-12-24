@@ -77,15 +77,31 @@ public sealed class QuickGraffitiTests
         Assert.IsTrue(quick.TryBegin(hit));
         Assert.That(quick.CurrentPiece, Is.SameAs(piece));
         quick.Advance(0.5f);
-        Assert.That(piece.Progress, Is.EqualTo(partial * 2f).Within(0.001f));
+        Assert.That(piece.Progress, Is.GreaterThan(partial).And.LessThan(1f));
+    }
+
+    // La mano manda: se pinta donde se lleva la lata. Quieta, sigue sola y termina a tiempo.
+    [Test] public void TheCanPaintsWhereTheHandGoesAndFinishesOnItsOwn()
+    {
+        var entry = QuickGraffitiBookBuilder.LoadCatalog()[2];
+        var piece = Create("Guided spray test").AddComponent<QuickGraffitiPiece>();
+        piece.Initialize(entry, Material, Wall());
+        Vector2 before = piece.Nozzle;
+        piece.Advance(0.1f, new Vector2(-0.5f, -0.3f));
+        Assert.That(piece.Nozzle.x, Is.EqualTo(before.x + 0.5f / piece.Size.x).Within(0.001f), "La derecha del jugador es la izquierda de la pieza");
+        Assert.That(piece.Nozzle.y, Is.LessThan(before.y));
+        float seconds = 0.1f;
+        while (!piece.IsComplete && seconds < 10f) { piece.Advance(1f / 60f); seconds += 1f / 60f; }
+        Assert.That(seconds, Is.InRange(entry.paintSeconds * 0.6f, entry.paintSeconds * 1.2f));
     }
 
     [Test] public void SprayPathAlternatesDirectionsAcrossTheArtwork()
     {
         Vector2 firstStart = QuickGraffitiPiece.SweepUV(0f);
-        Vector2 firstEnd = QuickGraffitiPiece.SweepUV(0.124f);
-        Vector2 secondStart = QuickGraffitiPiece.SweepUV(0.126f);
-        Vector2 secondEnd = QuickGraffitiPiece.SweepUV(0.249f);
+        const float pass = 1f / QuickGraffitiPiece.Rows;
+        Vector2 firstEnd = QuickGraffitiPiece.SweepUV(0.99f * pass);
+        Vector2 secondStart = QuickGraffitiPiece.SweepUV(1.01f * pass);
+        Vector2 secondEnd = QuickGraffitiPiece.SweepUV(1.99f * pass);
         Assert.That(firstEnd.x, Is.GreaterThan(firstStart.x));
         Assert.That(secondEnd.x, Is.LessThan(secondStart.x));
         Assert.That(secondStart.y, Is.LessThan(firstStart.y));

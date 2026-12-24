@@ -13,9 +13,6 @@ public sealed class BackpackPresentation : MonoBehaviour
         public string label;
         public GameObject model;
         public RawImage cutout;
-        public Vector3 gripEuler;
-        public Vector3 gripOffset;
-        public float gripScale = 0.5f;
         [NonSerialized] public BackpackOutline cutoutOutline;
         [NonSerialized] public Vector3 restScale;
         [NonSerialized] public Vector3 restPosition;
@@ -30,21 +27,21 @@ public sealed class BackpackPresentation : MonoBehaviour
     [SerializeField] MeshCollider bagCollider;
     [SerializeField] SkinnedMeshRenderer fabric;
     [SerializeField] Slot[] slots;
-    [SerializeField] TMP_FontAsset headlineFont;
+    [Tooltip("Letra del nombre del útil, la del título y la de leer.")]
+    [SerializeField] TMP_FontAsset headlineFont, titleFont, textFont;
     [SerializeField] Texture2D notebookAtlas;
     [SerializeField] Texture2D graffitiAtlas;
     [SerializeField] AudioClip clasp;
 
-    static readonly Color Paper = new Color32(255, 247, 223, 255);
-    static readonly Color[] Paint =
-    {
-        new Color32(202, 255, 41, 255), new Color32(255, 127, 50, 255),
-        new Color32(255, 83, 169, 255), new Color32(51, 253, 209, 255)
-    };
+    // Cada útil trae su pintura: cuerpo, brillo y borde. El rosa queda sólo para "elige esto".
+    static readonly Color[] Body = { new Color32(20, 128, 107, 255), new Color32(168, 57, 28, 255), new Color32(91, 50, 184, 255), new Color32(31, 95, 168, 255) };
+    static readonly Color[] Paint = { new Color32(78, 234, 196, 255), new Color32(255, 122, 69, 255), new Color32(169, 133, 255, 255), new Color32(98, 189, 255, 255) };
+    static readonly Color[] Edge = { new Color32(10, 79, 69, 255), new Color32(74, 20, 12, 255), new Color32(36, 16, 79, 255), new Color32(12, 42, 85, 255) };
+    static readonly Color32 Ink = new Color32(22, 12, 32, 255), Pink = new Color32(244, 46, 112, 255), Bone = new Color32(246, 236, 210, 255);
     static readonly string[] Uses =
     {
-        "Traza, rellena y sombrea a pulso.", "Cubre el muro con pintura blanca.",
-        "Firma y perfila con tinta.", "Elige un graffiti de tu colección."
+        "Traza, rellena y sombrea a pulso.", "Trazo grueso para cubrir espacios grandes.",
+        "Trazo fino y control para tus tags.", "Elige un graffiti de tu colección."
     };
     static readonly Vector2 LayoutSize = new Vector2(1920f, 1080f);
     static readonly int OutlineSeconds = Shader.PropertyToID("_BackpackOutlineSeconds");
@@ -53,11 +50,17 @@ public sealed class BackpackPresentation : MonoBehaviour
     RawImage composition;
     RectTransform layout;
     TMP_Text toolName, toolShadow, description;
-    RectTransform heading, selection;
-    Material backdrop, denim, flickInk;
-    RectTransform flicks;
+    RectTransform heading, selection, usage, pick;
+    CanvasGroup headingFace, usageFace, pickFace;
+    Material backdrop, denim, cutline;
+    // El cerco de pintura sobre el útil que toca elegir.
+    RectTransform ring;
+    Material ringInk;
+    BackpackItem? guide;
+    float ringAge;
     Vector2 lean;
-    float motion, changeAge;
+    float motion, changeAge, clock, fall;
+    int poured = -1;
     RenderTexture renderTarget;
     AudioSource sound;
     Vector3 bagRest;
@@ -121,7 +124,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         fabric.sharedMaterial = denim;
     }
 
-    public void Show(BackpackItem initial)
+    public void Show(BackpackItem initial, bool[] locked, bool guided = false)
     {
         if (renderTarget == null)
         {
@@ -137,7 +140,13 @@ public sealed class BackpackPresentation : MonoBehaviour
         motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
         lean = Vector2.zero;
         shownFocus = null;
+        guide = guided ? initial : null;
+        ringAge = fall = 0f;
+        poured = -1;
+        if (ring) ring.gameObject.SetActive(guided);
         SetFocus(initial);
+        // Al abrir, el nombre espera a que la pintura llegue; no es un cambio de útil.
+        changeAge = 1f;
         outlineElapsed = 0f;
         fabricCycle = 0f;
         screen.gameObject.SetActive(true);
@@ -146,6 +155,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         foreach (var slot in slots)
         {
             if (slot.cutout == null) continue;
+            slot.cutout.gameObject.SetActive(!locked[(int)slot.item]);
             slot.focusProgress = 0f;
             DrawFocus(slot);
         }
@@ -164,17 +174,22 @@ public sealed class BackpackPresentation : MonoBehaviour
     {
         if (shownFocus == focus) return;
         shownFocus = focus;
-        if (flicks) flicks.gameObject.SetActive(focus.HasValue);
         if (!focus.HasValue) return;
 
         int index = (int)focus.Value;
         changeAge = 0f;
         toolName.text = toolShadow.text = slots[index].label;
-        toolShadow.color = Paint[index];
         description.text = Uses[index];
-        if (backdrop) backdrop.SetColor("_Paint", Paint[index]);
-        if (flickInk) flickInk.SetColor("_Paint", Paint[index]);
         if (denim) denim.SetColor("_Paint", Paint[index]);
+        if (!backdrop) return;
+        int before = poured < 0 ? index : poured;
+        backdrop.SetColor("_Body2", Body[before]);
+        backdrop.SetColor("_Light2", Paint[before]);
+        backdrop.SetColor("_Edge2", Edge[before]);
+        backdrop.SetColor("_Body", Body[index]);
+        backdrop.SetColor("_Light", Paint[index]);
+        backdrop.SetColor("_Edge", Edge[index]);
+        poured = index;
     }
 
     public void Present(float value, float deltaTime)
@@ -182,6 +197,8 @@ public sealed class BackpackPresentation : MonoBehaviour
         outlineElapsed = Mathf.Repeat(outlineElapsed + deltaTime * motion, 1.25f);
         Shader.SetGlobalFloat(OutlineSeconds, outlineElapsed);
         changeAge = Mathf.Min(1f, changeAge + deltaTime);
+        clock += deltaTime * motion;
+        fall = motion < .8f ? 1f : Mathf.MoveTowards(fall, value > .9f ? 1f : 0f, deltaTime / (value > .9f ? 1f : .12f));
         AnimateOpening(value, deltaTime);
         AnimateFabric(value, deltaTime);
         for (int i = 0; i < slots.Length; i++)
@@ -197,32 +214,44 @@ public sealed class BackpackPresentation : MonoBehaviour
                 DrawFocus(slot);
             }
             Lift(slot, i, value);
-            if (selected && flicks) AnimateFlicks(slot, value);
+            if (selected && backdrop) Spout(slot);
+            if (slot.item == guide && ring) AnimateRing(slot, value, deltaTime);
         }
     }
 
-    // Follow the tip on the actual pocket plane, including the bag's tilt and recoil.
-    void AnimateFlicks(Slot slot, float value)
+    // El cerco se pinta mientras la mochila se abre, y sigue al útil, que se mueve con ella.
+    void AnimateRing(Slot slot, float value, float deltaTime)
     {
-        Vector2 point;
-        float angle;
-        switch (slot.item)
+        if (value > .3f) ringAge += deltaTime;
+        slot.cutout.rectTransform.GetWorldCorners(corners);
+        Vector2 low = Vector2.one * float.MaxValue, high = -low;
+        foreach (var corner in corners)
         {
-            case BackpackItem.Rodillo: point = new Vector2(.90f, .67f); angle = 18f; break;
-            case BackpackItem.Plumon: point = new Vector2(.81f, .91f); angle = 54f; break;
-            case BackpackItem.Libreta: point = new Vector2(.14f, .90f); angle = 137f; break;
-            default: point = new Vector2(.44f, .92f); angle = 129f; break;
+            Vector2 at = UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, stageCamera.WorldToViewportPoint(corner));
+            low = Vector2.Min(low, at);
+            high = Vector2.Max(high, at);
         }
+        // Un círculo que pasa cerca de las puntas. El rodillo es tan alto que se rodea por la mitad.
+        Vector2 hug = Vector2.Max((high - low) * (slot.item == BackpackItem.Rodillo ? .46f : .58f), Vector2.one * 105f), half = hug * 1.35f + Vector2.one * 70f;
+        ring.anchoredPosition = composition.rectTransform.anchoredPosition + (low + high) * .5f;
+        ring.sizeDelta = half * 2f;
+        ringInk.SetVector("_Size", new Vector4(half.x, half.y, hug.x, hug.y));
+        ringInk.SetFloat("_Beat", ringAge);
+        ringInk.SetFloat("_Leave", 1f - Mathf.InverseLerp(.1f, .4f, value));
+        ring.localScale = Vector3.one * (1f + motion * .02f * Mathf.Sin(ringAge * 4.2f));
+    }
+
+    static readonly Vector3[] corners = new Vector3[4];
+
+    // La boca del útil, de donde brota su color.
+    Vector4 spout = new Vector4(300f, 100f, 1f, 0f);
+    void Spout(Slot slot)
+    {
         var cutout = slot.cutout.rectTransform;
-        var tip = cutout.TransformPoint(UnityEngine.Rect.NormalizedToPoint(cutout.rect, point));
-        Vector2 uv = stageCamera.WorldToViewportPoint(tip);
-        flicks.anchoredPosition = composition.rectTransform.anchoredPosition +
-            UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, uv);
-        float phase = Mathf.InverseLerp(0.52f, 1f, value);
-        float pulse = Mathf.Sin(Mathf.Clamp01(changeAge * 3.4f) * Mathf.PI);
-        float pop = pulse * motion * phase;
-        flicks.localScale = Vector3.one * (phase * .80f + pop * .35f);
-        flicks.localRotation = Quaternion.Euler(0f, 0f, angle - 11f * pop);
+        Vector2 uv = stageCamera.WorldToViewportPoint(cutout.TransformPoint(UnityEngine.Rect.NormalizedToPoint(cutout.rect, new Vector2(.5f, .8f))));
+        Vector2 at = composition.rectTransform.anchoredPosition + UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, uv);
+        spout.x = at.x;
+        spout.y = at.y;
     }
 
     void AnimateFabric(float value, float deltaTime)
@@ -259,16 +288,30 @@ public sealed class BackpackPresentation : MonoBehaviour
         bag.localRotation = bagRestRotation * Quaternion.Euler(-14f * tilt + 4f * lean.y,
             13f * tilt - 8f * lean.x, 15f * tilt + 0.6f * sway + 0.95f * kick);
 
-        float settle = motion * Mathf.Pow(1f - Mathf.InverseLerp(0.16f, 0.92f, value), 3f);
-        heading.anchoredPosition = new Vector2(-580f - 160f * travel, 329f + 18f * rebound);
-        selection.anchoredPosition = new Vector2(-548f - 210f * settle - 44f * kick, -44f - 10f * kick);
-        selection.localRotation = Quaternion.Euler(0f, 0f, 4f - 5f * kick);
-        toolShadow.rectTransform.anchoredPosition = toolName.rectTransform.anchoredPosition +
-            new Vector2(6f + 22f * kick, -6f - 6f * kick);
+        // El título se timbra; la lengua de pintura corre y descubre el nombre letra por letra; al final caen el uso y la tecla.
+        bool still = motion < .8f;
+        float stamp = still ? 1f : Mathf.InverseLerp(.26f, .5f, value), tongue = still ? 1f : Mathf.InverseLerp(.42f, 1f, value);
+        float swap = still ? 1f : Mathf.Clamp01(changeAge / .32f);
+        heading.localScale = Vector3.one * (1f + .14f * (1f - stamp) * (1f - stamp) - .03f * Mathf.Sin(stamp * Mathf.PI));
+        headingFace.alpha = Mathf.Clamp01(stamp * 4f);
+        int letters = toolName.text.Length, shown = Mathf.RoundToInt(letters * Mathf.Min(Mathf.InverseLerp(.3f, .95f, tongue), Mathf.InverseLerp(.12f, .72f, swap)));
+        toolName.maxVisibleCharacters = toolShadow.maxVisibleCharacters = shown;
+        selection.anchoredPosition = new Vector2(-545f - 14f * kick, 116f);
+        selection.localRotation = Quaternion.Euler(0f, 0f, 4f - 2f * kick);
+        toolShadow.rectTransform.anchoredPosition = toolName.rectTransform.anchoredPosition + new Vector2(8f + 8f * kick, -8f);
+        float line = Mathf.Min(Mathf.InverseLerp(.84f, 1f, value), Mathf.InverseLerp(.45f, .95f, swap)), key = Mathf.InverseLerp(.9f, 1f, value);
+        usageFace.alpha = line;
+        usage.anchoredPosition = new Vector2(-545f - 26f * motion * (1f - line), -72f);
+        pickFace.alpha = key;
+        pick.localScale = Vector3.one * (1f + .16f * motion * (1f - key));
         if (backdrop)
         {
-            backdrop.SetFloat("_Open", value);
-            backdrop.SetFloat("_Kick", kick);
+            backdrop.SetFloat("_Pour", still ? 1f : Mathf.InverseLerp(0f, .78f, value));
+            backdrop.SetFloat("_Tongue", tongue);
+            backdrop.SetFloat("_Fall", fall);
+            backdrop.SetFloat("_Clock", clock);
+            spout.z = still ? 1f : 1f - (1f - swap) * (1f - swap);
+            backdrop.SetVector("_Spout", spout);
             backdrop.SetVector("_Scale", new Vector4(Mathf.Max(1f, Screen.width * 9f / (16f * Screen.height)),
                 Mathf.Max(1f, Screen.height * 16f / (9f * Screen.width)), lean.x, lean.y));
         }
@@ -344,28 +387,6 @@ public sealed class BackpackPresentation : MonoBehaviour
         return picked;
     }
 
-    public GameObject CreateHeld(BackpackItem item, Animator animator)
-    {
-        if (animator == null) return null;
-        Transform hand = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
-        if (hand == null)
-            foreach (Transform bone in animator.GetComponentsInChildren<Transform>(true))
-            {
-                if (!bone.name.EndsWith("RightHand", StringComparison.Ordinal)) continue;
-                hand = bone;
-                break;
-            }
-        if (hand == null) return null;
-
-        Slot slot = slots[(int)item];
-        GameObject prop = Instantiate(slot.model, hand, false);
-        prop.name = slot.label + " equipado";
-        prop.transform.SetLocalPositionAndRotation(slot.gripOffset, Quaternion.Euler(slot.gripEuler));
-        prop.transform.localScale = Vector3.one * slot.gripScale;
-        prop.SetActive(true);
-        return prop;
-    }
-
     internal GameObject CreateContactTool(BackpackItem item, Transform parent)
     {
         var prop = Instantiate(slots[(int)item].model, parent, false);
@@ -412,10 +433,10 @@ public sealed class BackpackPresentation : MonoBehaviour
         shadeRect.offsetMin = shadeRect.offsetMax = Vector2.zero;
         var shadeImage = shade.GetComponent<Image>();
         shadeImage.color = new Color32(13, 11, 26, 235);
-        var spray = Resources.Load<Shader>("Graffiti/MochilaTinta");
-        if (spray)
+        var pour = Resources.Load<Shader>("Graffiti/MochilaTinta");
+        if (pour)
         {
-            backdrop = new Material(spray);
+            backdrop = new Material(pour);
             shadeImage.material = backdrop;
             shadeImage.color = Color.white;
         }
@@ -424,40 +445,72 @@ public sealed class BackpackPresentation : MonoBehaviour
         var targetRect = Rect("Vista de la mochila", layout, new Vector2(240f, 0f), LayoutSize);
         composition = targetRect.gameObject.AddComponent<RawImage>();
         composition.raycastTarget = false;
-        if (spray)
+        var outline = Resources.Load<Shader>("Graffiti/MochilaRecorte");
+        if (outline) composition.material = cutline = new Material(outline);
+
+        heading = Scrap("Portada", new Vector2(-690f, 372f), new Vector2(470f, 104f), 4f, Bone, 3, out headingFace);
+        Text("Título", heading, titleFont, "MOCHILA", Vector2.zero, new Vector2(410f, 96f), 56f, Ink).alignment = TextAlignmentOptions.Center;
+
+        selection = Rect("Herramienta", layout, Vector2.zero, new Vector2(720f, 230f));
+        var circle = Resources.Load<Shader>("Graffiti/Cerco");
+        if (circle)
         {
-            flickInk = new Material(spray);
-            flickInk.EnableKeyword("FLICKS");
-            flicks = Rect("Trazos del plumón", layout, Vector2.zero, new Vector2(250, 250));
-            RawImage brush = flicks.gameObject.AddComponent<RawImage>();
-            brush.raycastTarget = false;
-            brush.material = flickInk;
+            ringInk = new Material(circle);
+            ringInk.SetFloat("_Width", 11f);
+            ringInk.SetFloat("_Round", 2f);
+            ringInk.SetColor("_Edge", Ink);
+            ringInk.SetFloat("_Reduced", PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < .8f ? 1f : 0f);
+            // Siempre encima, como el resto de la interfaz.
+            ringInk.SetFloat("_ZTest", 8f);
+            ring = Rect("Cerco del útil", layout, Vector2.zero, new Vector2(400, 400));
+            RawImage paint = ring.gameObject.AddComponent<RawImage>();
+            paint.raycastTarget = false;
+            paint.material = ringInk;
+            ring.gameObject.SetActive(false);
         }
-
-        heading = Rect("Portada", layout, Vector2.zero, new Vector2(560f, 220f));
-        heading.localRotation = Quaternion.Euler(0f, 0f, 7f);
-        Text("Sombra", heading, headlineFont, "MOCHILA", new Vector2(6f, 10f),
-            new Vector2(544f, 140f), 136f, new Color32(55, 68, 255, 255));
-        Text("Título", heading, headlineFont, "MOCHILA", new Vector2(0f, 18f),
-            new Vector2(544f, 140f), 136f, Paper);
-
-        selection = Rect("Herramienta", layout, Vector2.zero, new Vector2(650f, 290f));
         toolShadow = ToolTitle("Registro");
         toolName = ToolTitle("Herramienta");
-        description = Text("Uso", selection, headlineFont, "", new Vector2(0f, -87f),
-            new Vector2(642f, 80f), 48f, Paper);
+        usage = Scrap("Uso", new Vector2(-545f, -72f), new Vector2(770f, 88f), -1.5f, Bone, 5, out usageFace);
+        description = Text("Texto", usage, textFont, "", Vector2.zero, new Vector2(700f, 70f), 33f, Ink);
+        description.alignment = TextAlignmentOptions.Center;
         description.enableAutoSizing = true;
-        description.fontSizeMin = 32f;
-        description.fontSizeMax = 48f;
+        description.fontSizeMin = 26f;
+        description.fontSizeMax = 33f;
+
+        pick = Scrap("Tecla", new Vector2(-765f, -166f), new Vector2(322f, 96f), -4f, Pink, 7, out pickFace);
+        ObraFicha.Key(pick, textFont, "E", "Elígelo", new Vector2(-124f, 0f), null, 104f);
+        pick.GetChild(pick.childCount - 1).GetComponent<TMP_Text>().fontStyle = FontStyles.Bold;
     }
+
+    // Un trozo de papel mordido, liso: el mismo de las tarjetas, sin brochazo ni salpicado.
+    RectTransform Scrap(string name, Vector2 position, Vector2 size, float tilt, Color tone, float seed, out CanvasGroup face)
+    {
+        var piece = Rect(name, layout, position, size + Vector2.one * 40f);
+        piece.localRotation = Quaternion.Euler(0f, 0f, tilt);
+        face = piece.gameObject.AddComponent<CanvasGroup>();
+        var paper = piece.gameObject.AddComponent<RawImage>();
+        paper.raycastTarget = false;
+        paper.color = tone;
+        var shader = Resources.Load<Shader>("Graffiti/FichaPapel");
+        if (!shader) return piece;
+        var stock = new Material(shader);
+        stock.SetVector("_Size", new Vector4(size.x, size.y, 20f));
+        stock.SetFloat("_Seed", seed);
+        stock.SetFloat("_Bare", 1f);
+        paper.material = stock;
+        scraps.Add(stock);
+        return piece;
+    }
+
+    readonly System.Collections.Generic.List<Material> scraps = new();
 
     TMP_Text ToolTitle(string id)
     {
-        var text = Text(id, selection, headlineFont, "", new Vector2(-6f, 47f),
-            new Vector2(646f, 186f), 176f, Paper);
+        var text = Text(id, selection, headlineFont, "", Vector2.zero,
+            new Vector2(720f, 220f), 190f, id == "Registro" ? Ink : (Color)Bone);
         text.enableAutoSizing = true;
-        text.fontSizeMin = 90f;
-        text.fontSizeMax = 176f;
+        text.fontSizeMin = 110f;
+        text.fontSizeMax = 190f;
         return text;
     }
 
@@ -488,7 +541,9 @@ public sealed class BackpackPresentation : MonoBehaviour
     {
         if (denim) Destroy(denim);
         if (backdrop) Destroy(backdrop);
-        if (flickInk) Destroy(flickInk);
+        if (cutline) Destroy(cutline);
+        foreach (var stock in scraps) Destroy(stock);
+        if (ringInk) Destroy(ringInk);
         if (renderTarget == null) return;
         renderTarget.Release();
         Destroy(renderTarget);

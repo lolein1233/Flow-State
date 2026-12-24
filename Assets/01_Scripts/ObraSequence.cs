@@ -93,7 +93,7 @@ internal sealed partial class ObraSequence
         if (paused) { sound.UnPause(); paused=false; }
         time += Time.deltaTime;
         float cut = official ? CampaignCut : PaperCut;
-        float duration = ending==1 ? 9.8f : ending==2 ? 14.4f : official ? CampaignCut + SweepDuration : 15.25f;
+        float duration = ending==1 ? CrewSeconds : ending==3 ? MarkSeconds : ending==4 ? siteSeconds : ending==5 ? ArrestSeconds : ending==6 ? InviteSeconds : ending==7 ? MeetSeconds : official ? CampaignCut + SweepDuration : 15.25f;
         if (time >= duration || (time > .5f && Input.GetKeyDown(KeyCode.Space)))
         {
             Stop();
@@ -107,11 +107,12 @@ internal sealed partial class ObraSequence
         float u = Ease(local / length);
         // Cut under the passing sheet or directly from the face on the wall to the street.
         float cover = Mathf.Min(time,duration-time);
-        shutter.color = new Color(0,0,0,1-Ease((cover-.08f)/.26f));
+        shutter.color = new Color(0,0,0,ending==6 ? InviteBlack() : ending>=3 ? 0 : 1-Ease((cover-.08f)/.26f));
         float bars = Mathf.Min(Ease(time / .3f), Ease((duration - time) / .35f));
         upper.anchoredPosition = Vector2.up * (1 - bars) * 96;
         lower.anchoredPosition = Vector2.down * (1 - bars) * 96;
-        if (cover < .08f)
+        // El encuentro empieza y termina en vistas distintas: maneja la cámara de punta a punta.
+        if (cover < .08f && ending!=7)
         {
             camera.transform.SetPositionAndRotation(initialPosition, initialRotation);
             camera.fieldOfView = initialFov;
@@ -281,6 +282,7 @@ internal sealed partial class ObraSequence
         CloseEdition();
         if (sound) sound.Stop();
         if (official && mural) PresentNotice(0,0);
+        if (ending==6) { FinishInvitation(); return; }
         if (ending!=0) FinishEnding();
         if (screen) screen.gameObject.SetActive(false);
         if (camera)
@@ -297,6 +299,7 @@ internal sealed partial class ObraSequence
     public void Dispose()
     {
         Stop();
+        orbs?.Dispose();
         DisposeBlock();
         if (screen) Object.Destroy(screen.gameObject);
         if (billboardImage)

@@ -61,8 +61,10 @@ half4 stamp(float2 pos)
     float tooth=(noise(p*24)-.5)*.029+(grit-.5)*.016;
     float border=stencil(p)+tooth;
     float lengthen=smoothstep(.09,.77,first);
-    float leak=min(drip(p,float2(.43,-.74),lengthen*.43,.022),
-                   drip(p,float2(-.56,-.59),lengthen*.32,.018));
+    float2x2 turn=float2x2(cos(_Turn),-sin(_Turn),sin(_Turn),cos(_Turn));
+    float2 fall=mul(turn,p);
+    float leak=min(drip(fall,mul(turn,float2(.43,-.74)),lengthen*.43,.022),
+                   drip(fall,mul(turn,float2(-.56,-.59)),lengthen*.32,.018));
     float face=min(border,leak);
     float printMask=1-smoothstep(-aa,aa,face);
     float key=1-smoothstep(.054,.054+aa,face);

@@ -1,6 +1,8 @@
 using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -27,7 +29,8 @@ namespace FlowState.Menu.Tests
 
             Material wall = menu.painter.wall.sharedMaterial;
             Assert.That(wall.GetTexture("_BackdropMask"), Is.Not.Null);
-            Assert.That(wall.GetTexture("_BackdropLogo"), Is.Not.Null);
+            Assert.That(wall.GetTexture("_BackdropGlitch"), Is.Not.Null);
+            Assert.That(wall.GetTexture("_BackdropPaint"), Is.Not.Null);
             Assert.That(wall.HasProperty("_BackdropEcho"), Is.False,
                 "The removed Maikol image must no longer be part of the wall shader.");
             Assert.That(wall.HasProperty("_BackdropHoloIntensity"), Is.True);
@@ -41,6 +44,77 @@ namespace FlowState.Menu.Tests
             Assert.That(menu.motion.IsTurning, Is.True, "Backdrop integration must not replace can rotation.");
             yield return new WaitForSecondsRealtime(0.55f);
             Assert.That(menu.painter.IsPainting, Is.True, "Backdrop integration must not stop the spray painter after the can turn.");
+        }
+
+        [UnityTest]
+        public IEnumerator LogoPaintsItselfAndRepeatsWhileTheMenuStaysUsable()
+        {
+            yield return SceneManager.LoadSceneAsync(Scene);
+            yield return new WaitForSecondsRealtime(0.7f);
+
+            MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
+            MenuLogoMotion logo = Object.FindFirstObjectByType<MenuLogoMotion>();
+            Assert.That(logo, Is.Not.Null);
+            Assert.That(logo.IsPlaying, Is.True);
+            Assert.That(menu.IsLocked, Is.False, "The logo intro must never hold the menu.");
+            foreach (Renderer layer in logo.layers)
+                Assert.That(layer.sharedMaterial.renderQueue, Is.LessThan(2900), "The exit dimmer must still cover the logo.");
+
+            float clock = logo.Clock;
+            menu.Navigate(1);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.That(menu.SelectedIndex, Is.EqualTo(1));
+            Assert.That(logo.Clock, Is.GreaterThan(clock), "Turning the can must not restart the logo.");
+
+            yield return new WaitForSecondsRealtime(MenuLogoMotion.LockSeconds);
+            Assert.That(logo.IsPlaying, Is.False);
+
+            Assert.That(logo.repeatSeconds, Is.EqualTo(15f));
+            logo.Evaluate(logo.repeatSeconds - 0.05f);
+            yield return new WaitForSecondsRealtime(0.4f);
+            Assert.That(logo.IsPlaying, Is.True, "The logo must repaint itself on a loop.");
+        }
+
+        [UnityTest]
+        public IEnumerator CanTakesTheRightSideAndForegroundMovesInDepth()
+        {
+            yield return SceneManager.LoadSceneAsync(Scene);
+            yield return new WaitForSecondsRealtime(0.7f);
+
+            MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
+            Camera camera = Object.FindFirstObjectByType<FlowStateMenuCameraController>().menuCamera;
+            float left = 1f, right = 0f;
+            // The mesh is not readable at runtime: trace the cylinder around its local Z axis instead.
+            foreach (Renderer part in menu.motion.can.GetComponentsInChildren<Renderer>())
+                for (float height = -1f; height <= 1f; height += 0.05f)
+                    for (int degrees = 0; degrees < 360; degrees += 15)
+                    {
+                        float angle = degrees * Mathf.Deg2Rad;
+                        Vector3 rim = Vector3.Scale(part.localBounds.extents, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), height));
+                        Vector3 point = camera.WorldToViewportPoint(part.transform.TransformPoint(part.localBounds.center + rim));
+                        if (point.y > 0f)
+                        {
+                            left = Mathf.Min(left, point.x);
+                            right = Mathf.Max(right, point.x);
+                        }
+                    }
+            Assert.That((left + right) * 0.5f, Is.InRange(0.72f, 0.82f), "The can stands where the red writer was.");
+            Assert.That(right, Is.LessThan(1f));
+
+            Vector3 can = menu.motion.can.localPosition;
+            Vector2 paint = menu.painter.SurfaceOffset;
+            Gamepad pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                InputSystem.QueueStateEvent(pad, new GamepadState { rightStick = Vector2.right });
+                yield return new WaitForSecondsRealtime(0.6f);
+                Assert.That(menu.motion.can.localPosition.x, Is.LessThan(can.x - 0.06f), "The can must slide against the camera.");
+                Assert.That(menu.painter.SurfaceOffset.x, Is.LessThan(paint.x - 0.006f), "The option graffiti must move with the scene.");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(pad);
+            }
         }
 
         [UnityTest]

@@ -66,7 +66,8 @@ Shader "FLOWSTATE/Menu/Ink Transition"
    float glitchGate=step(.94,hash21(float2(strip,tick)));
    float glitch=(hash21(float2(strip+19,tick))-.5)*.03*glitchGate;
    float2 maskUV=uv+parallax+float2(glitch,0);
-   float3 plate=SAMPLE_TEXTURE2D(_BackdropMask,sampler_BackdropMask,maskUV).rgb;
+   float4 cutout=SAMPLE_TEXTURE2D(_BackdropMask,sampler_BackdropMask,maskUV);
+   float3 plate=cutout.rgb*cutout.a;
    float luma=dot(plate,float3(.299,.587,.114));
    float maskEnergy=smoothstep(.035,.82,luma);
    float foilPhase=dot(maskUV,float2(1.3,.86))+dot(_BackdropParallax.xy,float2(.25,-.18))-_Time.y*.055;

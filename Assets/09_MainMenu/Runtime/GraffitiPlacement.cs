@@ -15,7 +15,7 @@ namespace FlowState.Menu
     {
         readonly float[] density=new float[18*10];
         readonly System.Random random;
-        Vector2 previous=new Vector2(.31f,.5f);
+        Vector2 previous=new Vector2(.27f,.22f);
         public GraffitiPlacement(int seed) { random=new System.Random(seed); }
         float Next(float min,float max) => Mathf.Lerp(min,max,(float)random.NextDouble());
         public MenuStroke Next(int option)
@@ -23,7 +23,8 @@ namespace FlowState.Menu
             Vector2 best=previous; float bestScore=float.NegativeInfinity;
             for(int i=0;i<24;i++)
             {
-                var p=new Vector2(Next(.235f,.385f),Next(.32f,.60f));
+                // Lower-left band: under the logo, left of the can.
+                var p=new Vector2(Next(.26f,.285f),Next(.20f,.24f));
                 int x=Mathf.Clamp((int)(p.x*18),0,17), y=Mathf.Clamp((int)(p.y*10),0,9);
                 float score=-density[y*18+x]+Mathf.Min(Vector2.Distance(p,previous),.14f)*3+Next(0,.15f);
                 if(score>bestScore){bestScore=score;best=p;}
@@ -35,7 +36,7 @@ namespace FlowState.Menu
                 density[n]=density[n]*.965f+Mathf.Max(0,1-distance/.23f);
             }
             previous=best;
-            return new MenuStroke {option=option,rect=new Vector4(best.x,best.y,Next(.41f,.46f),Next(.21f,.27f)),angle=Next(-.095f,.095f),seed=Next(1,10000)};
+            return new MenuStroke {option=option,rect=new Vector4(best.x,best.y,Next(.36f,.39f),Next(.185f,.21f)),angle=Next(-.095f,.095f),seed=Next(1,10000)};
         }
         public static int Wrap(int index,int count) => count<=0?0:((index%count)+count)%count;
     }

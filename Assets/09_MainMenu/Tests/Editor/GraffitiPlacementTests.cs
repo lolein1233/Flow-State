@@ -16,10 +16,10 @@ namespace FlowState.Menu.Tests
             for(int i=0;i<10000;i++)
             {
                 var s=layout.Next(i%4);
-                Assert.That(s.rect.x-s.rect.z*.5f,Is.GreaterThan(0));
-                Assert.That(s.rect.x+s.rect.z*.5f,Is.LessThan(.63f));
-                Assert.That(s.rect.y+s.rect.w*.5f,Is.LessThan(.75f));
-                Assert.That(s.rect.y-s.rect.w*.5f,Is.GreaterThan(.15f));
+                Assert.That(s.rect.x-s.rect.z*.5f,Is.GreaterThan(.05f));
+                Assert.That(s.rect.x+s.rect.z*.5f,Is.LessThan(.49f));
+                Assert.That(s.rect.y+s.rect.w*.5f,Is.LessThan(.36f));
+                Assert.That(s.rect.y-s.rect.w*.5f,Is.GreaterThan(.08f));
                 Assert.That(float.IsNaN(s.angle),Is.False);
             }
         }

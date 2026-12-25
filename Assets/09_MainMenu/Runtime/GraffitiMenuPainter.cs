@@ -24,6 +24,8 @@ namespace FlowState.Menu
         public bool IsPainting=>painting;
         public int TextureCount=>(history?1:0)+(working?1:0);
         public MenuStroke CurrentStroke=>stroke;
+        // Where the paint layer floats over the wall this frame, in wall UVs. The spray follows it.
+        public Vector2 SurfaceOffset {get;set;}
         public RenderTexture Surface=>painting?working:history;
         string SavePath=>System.IO.Path.Combine(Application.persistentDataPath,"flowstate-menu-wall-v1.png");
         void Awake()
@@ -70,7 +72,7 @@ namespace FlowState.Menu
             {
                 var r=stroke.rect;
                 float u=r.x-r.z*.5f+r.z*Mathf.Clamp01(progress);
-                return wall.transform.TransformPoint(new Vector3(u-.5f,r.y-.5f,-.008f));
+                return wall.transform.TransformPoint(new Vector3(u-.5f+SurfaceOffset.x,r.y-.5f+SurfaceOffset.y,-.008f));
             }
         }
         void Update()

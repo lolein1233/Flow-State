@@ -23,12 +23,16 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
-    - _BackdropLogo:
-        m_Texture: {fileID: 2800000, guid: f7f6830268b4c51479db285bfa656764, type: 3}
+    - _BackdropGlitch:
+        m_Texture: {fileID: 2800000, guid: 85dcc934db7227c4b8454b2e2b453cde, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BackdropMask:
-        m_Texture: {fileID: 2800000, guid: 912a39e3d93492849b096924320664fd, type: 3}
+        m_Texture: {fileID: 2800000, guid: 5047e2b08bd21c14d9492dcd82e386d5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BackdropPaint:
+        m_Texture: {fileID: 2800000, guid: 8baf1c3c1163ee34393753f4bdf759e3, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FreshMask:

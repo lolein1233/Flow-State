@@ -15,6 +15,12 @@ namespace FlowState.Menu.Editor
         const string StageName = "Living mural stage · mask + holo";
         const string LegacyStageName = "Living mural stage · Maikol + mask + holo";
         const string TextureRoot = "Assets/09_MainMenu/Textures/Backdrop";
+        const string LogoRoot = "Assets/09_MainMenu/Textures/Logo";
+        const string MaterialRoot = "Assets/09_MainMenu/Materials";
+        const string MeshRoot = "Assets/09_MainMenu/Meshes";
+
+        // Where the approved composition puts each canvas, in screen fractions from the bottom-left corner.
+        static readonly Rect LogoCanvas = Rect.MinMaxRect(-0.0116f, 0.3476f, 0.8218f, 1.0884f);
 
         [MenuItem("FLOW STATE/Main Menu/Install Holographic Mask Backdrop")]
         public static void Install()
@@ -62,13 +68,24 @@ namespace FlowState.Menu.Editor
 
             MenuBackdropMotion motion = stage.AddComponent<MenuBackdropMotion>();
             motion.wall = menu.painter.wall;
+            motion.painter = menu.painter;
             motion.canMotion = menu.motion;
+            menu.motion.cameraController = cameraController;
             motion.cameraController = cameraController;
             motion.accessibility = menu.cameraFeedback;
             motion.wallMotion = 0.82f;
             motion.hologramIntensity = 0.88f;
             motion.foilStrength = 0.74f;
             motion.foilDarkness = 0.28f;
+
+            menu.painter.wall.GetComponent<MeshFilter>().sharedMesh = OverscanWallMesh();
+            Renderer[] logo = BuildLogo(stage.transform, cameraController.menuCamera);
+            motion.artwork = logo;
+            MenuLogoMotion logoMotion = stage.AddComponent<MenuLogoMotion>();
+            logoMotion.menu = menu;
+            logoMotion.accessibility = menu.cameraFeedback;
+            logoMotion.layers = logo;
+            ArrangeForeground(root, menu);
 
             Selection.activeGameObject = stage;
             EditorUtility.SetDirty(root);
@@ -78,34 +95,164 @@ namespace FlowState.Menu.Editor
 
         static void ImportBackdropTextures()
         {
-            foreach (string path in new[]
+            // Mirrored edges keep the plates continuous when the camera drifts past the canvas.
+            ImportTexture(TextureRoot + "/Backdrop_Mask.png", TextureWrapMode.Mirror, colour: true);
+            ImportTexture(TextureRoot + "/Backdrop_Glitch.png", TextureWrapMode.Mirror, colour: false);
+            ImportTexture(TextureRoot + "/Backdrop_Paint.png", TextureWrapMode.Mirror, colour: false);
+            ImportTexture(LogoRoot + "/Logo_Arrow.png", TextureWrapMode.Clamp, colour: true);
+            ImportTexture(LogoRoot + "/Logo_Liquid.png", TextureWrapMode.Clamp, colour: true);
+            ImportTexture(LogoRoot + "/Logo_Masks.png", TextureWrapMode.Clamp, colour: false);
+            ImportTexture(LogoRoot + "/Logo_Shadow.png", TextureWrapMode.Clamp, colour: false);
+            ImportTexture(LogoRoot + "/Logo_LiquidMap.png", TextureWrapMode.Clamp, colour: false, precise: true);
+            ImportTexture(LogoRoot + "/Logo_StampMap.png", TextureWrapMode.Clamp, colour: false, precise: true);
+        }
+
+        static void ImportTexture(string path, TextureWrapMode wrap, bool colour, bool precise = false)
+        {
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (!importer)
+                throw new InvalidOperationException("Missing backdrop texture: " + path);
+            importer.textureType = TextureImporterType.Default;
+            importer.alphaSource = TextureImporterAlphaSource.FromInput;
+            importer.alphaIsTransparency = colour;
+            importer.sRGBTexture = colour;
+            importer.mipmapEnabled = true;
+            importer.npotScale = TextureImporterNPOTScale.ToNearest; // Unity skips block compression on NPOT + mips.
+            importer.wrapMode = wrap;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.maxTextureSize = 4096;
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            if (precise)
             {
-                TextureRoot + "/FlowState_Chrome_Logo.png",
-                TextureRoot + "/Maikol_Mask_Monument.png"
-            })
-            {
-                TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (!importer)
-                    throw new InvalidOperationException("Missing backdrop texture: " + path);
-                importer.textureType = TextureImporterType.Default;
-                importer.alphaSource = TextureImporterAlphaSource.FromInput;
-                importer.alphaIsTransparency = true;
-                importer.sRGBTexture = true;
-                importer.mipmapEnabled = true;
-                importer.wrapMode = TextureWrapMode.Clamp;
-                importer.filterMode = FilterMode.Bilinear;
-                importer.maxTextureSize = 2048;
-                importer.textureCompression = TextureImporterCompression.CompressedHQ;
-                importer.SaveAndReimport();
+                // Stroke times need 16 bits: 8 would step the paint front every 16 ms.
+                TextureImporterPlatformSettings standalone = importer.GetPlatformTextureSettings("Standalone");
+                standalone.overridden = true;
+                standalone.maxTextureSize = 1024;
+                standalone.format = TextureImporterFormat.RGBA64;
+                importer.SetPlatformTextureSettings(standalone);
             }
+            importer.SaveAndReimport();
+        }
+
+        static Renderer[] BuildLogo(Transform stage, Camera camera)
+        {
+            Transform logo = new GameObject("FLOW STATE · living graffiti logo").transform;
+            logo.SetParent(stage, false);
+            Mesh grid = LogoGridMesh();
+            Texture2D masks = Required<Texture2D>(LogoRoot + "/Logo_Masks.png");
+            Texture2D liquidMap = Required<Texture2D>(LogoRoot + "/Logo_LiquidMap.png");
+            Texture2D stampMap = Required<Texture2D>(LogoRoot + "/Logo_StampMap.png");
+            Texture2D shadow = Required<Texture2D>(LogoRoot + "/Logo_Shadow.png");
+            Texture2D arrow = Required<Texture2D>(LogoRoot + "/Logo_Arrow.png");
+            Texture2D liquid = Required<Texture2D>(LogoRoot + "/Logo_Liquid.png");
+
+            // Back to front; the order matches _Layer in MenuLogo.shader.
+            string[] names = { "Shadow", "Arrow", "Liquid", "Letters", "ArrowOver", "LiquidOver", "Star" };
+            Texture2D[] art = { null, arrow, liquid, null, arrow, liquid, null };
+            Renderer[] layers = new Renderer[names.Length];
+            for (int index = 0; index < names.Length; index++)
+            {
+                // Below 2900 so the exit dimmer still covers the logo.
+                Material material = LayerMaterial("Logo_" + names[index], "FLOWSTATE/Menu/Living Logo", 2801 + index);
+                material.SetFloat("_Layer", index);
+                material.SetTexture("_MainTex", art[index]);
+                material.SetTexture("_Masks", masks);
+                material.SetTexture("_LiquidMap", liquidMap);
+                material.SetTexture("_StampMap", stampMap);
+                material.SetTexture("_ShadowTex", shadow);
+                material.SetVector("_HeroPosition", camera.transform.position);
+                layers[index] = Layer("Logo · " + names[index], logo, camera, LogoCanvas, 1.5f, grid, material);
+            }
+            return layers;
+        }
+
+        static Renderer Layer(string name, Transform parent, Camera camera, Rect canvas, float z, Mesh mesh, Material material)
+        {
+            GameObject layer = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            layer.transform.SetParent(parent, false);
+            float height = 2f * (z - camera.transform.position.z) * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float width = height * 16f / 9f;
+            layer.transform.position = new Vector3((canvas.center.x - 0.5f) * width, (canvas.center.y - 0.5f) * height, z);
+            layer.transform.localScale = new Vector3(canvas.width * width, canvas.height * height, 1f);
+            layer.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = layer.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            return renderer;
+        }
+
+        static Material LayerMaterial(string name, string shaderName, int queue)
+        {
+            string path = MaterialRoot + "/" + name + ".mat";
+            Material defaults = new Material(Shader.Find(shaderName));
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+                AssetDatabase.CreateAsset(material = new Material(defaults), path);
+            material.shader = defaults.shader;
+            material.CopyPropertiesFromMaterial(defaults);
+            UnityEngine.Object.DestroyImmediate(defaults);
+            material.renderQueue = queue;
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        // Same 0-1 paint area as the built-in quad plus a 20% border, so wide screens and mouse travel never reveal its edge.
+        static Mesh OverscanWallMesh() => GridMesh("MenuWall_Overscan", 1, 1, 0.7f);
+
+        static Mesh LogoGridMesh() => GridMesh("MenuLogo_Grid", 160, 80, 0.5f);
+
+        static Mesh GridMesh(string name, int columns, int rows, float halfSize)
+        {
+            string path = MeshRoot + "/" + name + ".asset";
+            Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (mesh)
+                return mesh;
+            Vector3[] vertices = new Vector3[(columns + 1) * (rows + 1)];
+            Vector2[] uvs = new Vector2[vertices.Length];
+            int[] triangles = new int[columns * rows * 6];
+            for (int y = 0, vertex = 0, triangle = 0; y <= rows; y++)
+                for (int x = 0; x <= columns; x++, vertex++)
+                {
+                    Vector2 point = (new Vector2(x / (float)columns, y / (float)rows) - Vector2.one * 0.5f) * (halfSize * 2f);
+                    vertices[vertex] = point;
+                    uvs[vertex] = point + Vector2.one * 0.5f;
+                    if (x == columns || y == rows)
+                        continue;
+                    foreach (int corner in new[] { 0, columns + 1, 1, 1, columns + 1, columns + 2 })
+                        triangles[triangle++] = vertex + corner;
+                }
+            mesh = new Mesh { name = name, vertices = vertices, uv = uvs, triangles = triangles };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            if (!AssetDatabase.IsValidFolder(MeshRoot))
+                AssetDatabase.CreateFolder("Assets/09_MainMenu", "Meshes");
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        // The can stands in front of the mask, right of the option words and below the logo.
+        static void ArrangeForeground(GameObject root, MainMenuController menu)
+        {
+            menu.motion.can.localPosition = new Vector3(3.17f, -4.72f, -1f);
+            menu.motion.can.localScale = Vector3.one * 1.08f;
+            // Words now share a smaller band: older marks fade faster so the current one stays readable.
+            menu.painter.historyRetention = 0.88f;
+            Transform preview = root.transform.Find("Editor preview · replaced by actual spray in Play");
+            if (preview)
+                preview.localPosition = new Vector3(-3.4f, -2.2f, 1.5f);
+            Material dimmer = menu.exitBackdrop.GetComponent<Renderer>().sharedMaterial;
+            dimmer.SetColor("_Color", new Color(0f, 0f, 0f, 0.82f));
+            EditorUtility.SetDirty(dimmer);
         }
 
         static void ConfigureWallMaterial(Material wall)
         {
             if (!wall || wall.shader.name != "FLOWSTATE/Menu/Living Wall")
                 throw new InvalidOperationException("The menu wall is not using the expected Living Wall shader.");
-            wall.SetTexture("_BackdropLogo", Required<Texture2D>(TextureRoot + "/FlowState_Chrome_Logo.png"));
-            wall.SetTexture("_BackdropMask", Required<Texture2D>(TextureRoot + "/Maikol_Mask_Monument.png"));
+            wall.SetTexture("_BackdropMask", Required<Texture2D>(TextureRoot + "/Backdrop_Mask.png"));
+            wall.SetTexture("_BackdropGlitch", Required<Texture2D>(TextureRoot + "/Backdrop_Glitch.png"));
+            wall.SetTexture("_BackdropPaint", Required<Texture2D>(TextureRoot + "/Backdrop_Paint.png"));
             wall.SetColor("_BaseColor", new Color(0.035f, 0.038f, 0.045f, 1f));
             wall.SetColor("_BackdropAccent", new Color(1f, 0.015f, 0.31f, 1f));
             wall.SetFloat("_BackdropMotion", 0.82f);
@@ -142,18 +289,12 @@ namespace FlowState.Menu.Editor
 
         static void ConfigureOptionPaint(MenuOptionData[] options)
         {
-            Color[] pigments =
-            {
-                new Color(0.96f, 0.93f, 0.9f, 1f),
-                new Color(1f, 0.84f, 0.86f, 1f),
-                new Color(0.82f, 0.87f, 1f, 1f),
-                new Color(0.88f, 0.9f, 0.94f, 1f)
-            };
-            for (int index = 0; options != null && index < options.Length && index < pigments.Length; index++)
-                if (options[index])
+            // Dark ink over the painter's light primer: readable on the light plates.
+            foreach (MenuOptionData option in options)
+                if (option)
                 {
-                    options[index].paintColor = pigments[index];
-                    EditorUtility.SetDirty(options[index]);
+                    option.paintColor = new Color(0.08f, 0.07f, 0.09f, 1f);
+                    EditorUtility.SetDirty(option);
                 }
         }
 

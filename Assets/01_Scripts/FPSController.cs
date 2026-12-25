@@ -267,6 +267,8 @@ public partial class FPSController : MonoBehaviour
     float cameraFovVelocity;
     float externalThirdPersonFovOffset;
     float musicPlayerFovOffset;
+    // Con el reproductor en la mano las flechas son de su cruceta; se camina con WASD.
+    internal bool arrowsBusy;
     float combatLockFovOffset;
     float turnVelocity;
     float verticalVelocity;
@@ -801,9 +803,20 @@ public partial class FPSController : MonoBehaviour
         pitch = Mathf.Lerp(pitch, desiredPitch, blend);
     }
 
+    Vector2 MoveInput()
+    {
+        var input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+        if (!arrowsBusy) return input;
+        if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow))
+            input.x = (Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0);
+        if (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.DownArrow))
+            input.y = (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0);
+        return input;
+    }
+
     void HandleMovement()
     {
-        Vector2 input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+        Vector2 input = MoveInput();
         if (skating && advancedSkating && advancedSkating.IsActive)
         {
             StepAdvancedSkating(input);
@@ -1785,7 +1798,7 @@ public partial class FPSController : MonoBehaviour
 
     void HandleClimbing()
     {
-        Vector2 input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+        Vector2 input = MoveInput();
         if (ledge)
         {
             StepLedge(input, Input.GetKeyDown(jumpKey), Input.GetKeyDown(crouchKey), Input.GetKey(sprintKey), Time.deltaTime);

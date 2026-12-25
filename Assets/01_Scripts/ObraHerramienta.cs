@@ -57,8 +57,9 @@ public sealed class ObraHerramienta : MonoBehaviour
     {
         var player = obra.Player;
         var view = obra.View.transform;
-        bool reduced = PlayerPrefs.GetFloat("FS.Menu.Motion",1) < .8f;
-        float motion = reduced ? 0 : 1;
+        // Reducido: sin destellos a pantalla completa y con todo más suave, pero nunca congelado.
+        float motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion",1));
+        bool reduced = motion < .8f;
         player.SetTeleportTransition(true);
         player.canMove = player.GraffitiAvailable = false;
 

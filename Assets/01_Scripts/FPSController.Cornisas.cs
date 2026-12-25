@@ -4,14 +4,14 @@ using UnityEngine;
 public partial class FPSController
 {
     [Header("Cornisas")]
-    [SerializeField, Min(.2f)] float ledgeSpeed = 2.1f;
+    [SerializeField, Min(.2f)] float ledgeSpeed = 1.55f;
     [Tooltip("Metros máximos de un salto hacia el lado.")]
     [SerializeField, Min(1)] float ledgeHop = 2.9f;
     [Tooltip("Metros máximos hacia un borde de más arriba.")]
     [SerializeField, Min(1)] float ledgeLeap = 2.9f;
 
     // Medidas del clip colgado con la escala del jugador: altura de las manos y distancia del cuerpo al canto.
-    const float HandRise = 1.29f, HangDistance = .66f, HangRadius = .34f, HandStride = .34f;
+    const float HandRise = 1.29f, HangDistance = .66f, HangRadius = .34f, HandStride = .5f;
 
     struct LedgeMove
     {
@@ -26,7 +26,7 @@ public partial class FPSController
     Cornisa ledge;
     LedgeMove ledgeMove;
     bool ledgeMoving, ledgeStanding;
-    float ledgeAt, ledgeLean, ledgePreviousVertical, ledgeReleasedAt = -999, ledgeSettledAt, lastLookTime = -999, ledgeViewVelocity;
+    float ledgeAt, ledgeLean, ledgePreviousVertical, ledgeReleasedAt = -999, ledgeSettledAt, lastLookTime = -999, ledgeViewVelocity, ledgePace, handSeconds = .26f;
     readonly float[] handAt = new float[2], handFrom = new float[2], handGoal = new float[2], handTime = { 1, 1 };
     Transform[] ledgeLeftArm => figure.leftArm;
     Transform[] ledgeRightArm => figure.rightArm;
@@ -189,7 +189,7 @@ public partial class FPSController
     {
         if (graffitiMode || skating || !canMove || hasCombatLockPoint || !FindFromGround(heading,out var edge,out float at)) return false;
         float distance = (HangPosition(edge,at)-transform.position).magnitude;
-        HangFrom(edge,at,Mathf.Lerp(.26f,.5f,distance/3.4f),.12f);
+        HangFrom(edge,at,Mathf.Lerp(.42f,.68f,distance/3.4f),.12f);
         return true;
     }
 
@@ -246,7 +246,7 @@ public partial class FPSController
         TriggerAnimator(HangHash);
         ledge = edge;
         ledgeStanding = false;
-        ledgeLean = 0;
+        ledgeLean = ledgePace = 0;
         ledgePreviousVertical = 1;
         PlaceHands(edge,at);
         BeginLedgeMove(edge,at,length,arc,false);
@@ -296,9 +296,10 @@ public partial class FPSController
             ExitClimb(false);
             return;
         }
+        handSeconds = hurry ? .16f : .21f;
         for (int i = 0; i < 2; i++)
         {
-            handTime[i] = Mathf.Min(1,handTime[i]+deltaTime/(hurry ? .13f : .18f));
+            handTime[i] = Mathf.Min(1,handTime[i]+deltaTime/handSeconds);
             handAt[i] = Mathf.Lerp(handFrom[i],handGoal[i],SmoothStep01(handTime[i]));
         }
         if (ledgeMoving)
@@ -321,12 +322,12 @@ public partial class FPSController
 
         if (jumpPressed && side != 0 && FindHop(side,out var target,out float at))
         {
-            BeginLedgeMove(target,at,target == ledge ? .4f : .52f,.42f,false);
+            BeginLedgeMove(target,at,target == ledge ? .64f : .76f,.42f,false);
             return;
         }
         if (dropPressed || down)
         {
-            if (FindLower(out var lower,out float lowerAt)) BeginLedgeMove(lower,lowerAt,.42f,.12f,false);
+            if (FindLower(out var lower,out float lowerAt)) BeginLedgeMove(lower,lowerAt,.58f,.12f,false);
             else
             {
                 ExitClimb(false);
@@ -351,7 +352,7 @@ public partial class FPSController
             }
             if (FindHigher(out var higher,out float higherAt))
             {
-                BeginLedgeMove(higher,higherAt,hurry ? .32f : .4f,.1f,true);
+                BeginLedgeMove(higher,higherAt,hurry ? .6f : .72f,.1f,true);
                 return;
             }
             if (FindStand(out stand))
@@ -371,20 +372,31 @@ public partial class FPSController
         float travel = 0;
         if (side != 0)
         {
-            float right = RightSign(ledge), step = right*side*pace*ledgeSpeed*(hurry ? 1.45f : 1)*deltaTime;
+            float right = RightSign(ledge), step = right*Pace(side,pace*ledgeSpeed*(hurry ? 1.45f : 1)*Pull(side),deltaTime)*deltaTime;
             float next = ledge.Along(ledge.Edge(ledgeAt+step));
             if (HangClear(ledge,next+right*side*.12f)) { travel = next-ledgeAt; ledgeAt = next; }
             // En la punta, si otro borde empieza ahí mismo, se da la vuelta sin soltarse.
-            if (Mathf.Abs(travel) < .0001f && !PaintingOnLedge && FindCorner(side,out var around,out float aroundAt))
+            if (Mathf.Abs(travel) < Mathf.Abs(step)*.1f && !PaintingOnLedge && FindCorner(side,out var around,out float aroundAt))
             {
-                BeginLedgeMove(around,aroundAt,hurry ? .24f : .32f,.16f,false);
+                BeginLedgeMove(around,aroundAt,hurry ? .45f : .55f,.16f,false);
                 return;
             }
         }
-        ReachAlong(travel);
-        ledgeLean = Mathf.Lerp(ledgeLean,travel != 0 ? -side : 0,1-Mathf.Exp(-8*deltaTime));
+        else ledgePace = 0;
+        ReachAlong(travel,travel/deltaTime);
+        ledgeLean = Mathf.Lerp(ledgeLean,travel != 0 ? -side : 0,1-Mathf.Exp(-5*deltaTime));
         SettleOnLedge();
         FollowLedgeView(deltaTime);
+    }
+
+    // Parte de a poco: el peso no arranca de golpe.
+    float Pace(float side, float speed, float deltaTime) => ledgePace = Mathf.MoveTowards(ledgePace*side > 0 ? ledgePace : 0,side*speed,5*deltaTime);
+
+    // El cuerpo espera mientras la mano de adelante busca, y se va con ella cuando la de atrás se junta.
+    float Pull(float side)
+    {
+        int lead = side > 0 ? 1 : 0;
+        return 1-.4f*Mathf.Sin(handTime[lead]*Mathf.PI)+.35f*Mathf.Sin(handTime[1-lead]*Mathf.PI);
     }
 
     // La cámara se acomoda detrás cuando el jugador no está mirando a otra parte.
@@ -397,7 +409,6 @@ public partial class FPSController
 
     // ---- De pie sobre la cornisa: de cara al muro, con las manos apoyadas y pasos cortos de lado.
     const float StandReach = 4.5f;
-    float standStride;
 
     Vector3 StandPosition(Cornisa edge, float at) => BuildGroundedRootPosition(edge.Edge(at))-edge.Outward*edge.Inset;
 
@@ -446,7 +457,7 @@ public partial class FPSController
         climbCollider = null;
         climbInput = climbAnimationInput = verticalVelocity = currentPlanarSpeed = 0;
         currentPlanarVelocity = Vector3.zero;
-        ledgeLean = 0;
+        ledgeLean = ledgePace = 0;
         ledgePreviousVertical = 1;
         ledgeSettledAt = Time.time;
         SetAnimatorBool(ClimbingHash,false);
@@ -468,7 +479,7 @@ public partial class FPSController
                 float spot = ledgeAt+(i%2 == 0 ? -1 : 1)*((i+1)/2)*.25f;
                 if (Mathf.Abs(spot) > Mathf.Max(0,ledge.Half-.45f)+.1f || !HangClear(ledge,spot)) continue;
                 ledgeStanding = false;
-                BeginLedgeMove(ledge,spot,.42f,.3f,false);
+                BeginLedgeMove(ledge,spot,.62f,.3f,false);
                 TriggerAnimator(HangHash);
                 return;
             }
@@ -477,52 +488,56 @@ public partial class FPSController
         if (jumpPressed && side != 0 && FindHop(side,out var target,out float at) || (up || jumpPressed) && FindHigher(out target,out at))
         {
             ledgeStanding = false;
-            BeginLedgeMove(target,at,.46f,.14f,true);
+            BeginLedgeMove(target,at,.72f,.14f,true);
             TriggerAnimator(HangHash);
             return;
         }
         float travel = 0;
         if (side != 0)
         {
-            float right = RightSign(ledge), pace = ledgeSpeed*.62f*(PaintingOnLedge ? .6f : hurry ? 1.45f : 1);
-            float next = Mathf.Clamp(ledgeAt+right*side*pace*deltaTime,-Mathf.Max(0,ledge.Half-.35f),Mathf.Max(0,ledge.Half-.35f));
+            float right = RightSign(ledge), pace = Pace(side,ledgeSpeed*.65f*(PaintingOnLedge ? .6f : hurry ? 1.45f : 1),deltaTime);
+            float step = right*pace*deltaTime, next = Mathf.Clamp(ledgeAt+step,-Mathf.Max(0,ledge.Half-.35f),Mathf.Max(0,ledge.Half-.35f));
             if (StandClear(ledge,next+right*side*.1f)) { travel = next-ledgeAt; ledgeAt = next; }
-            if (Mathf.Abs(travel) < .0001f && !PaintingOnLedge && FindStandCorner(side,out var around,out float aroundAt))
+            if (Mathf.Abs(travel) < Mathf.Abs(step)*.1f && !PaintingOnLedge && FindStandCorner(side,out var around,out float aroundAt))
             {
-                BeginLedgeMove(around,aroundAt,.42f,.02f,false,true);
+                BeginLedgeMove(around,aroundAt,.66f,.02f,false,true);
                 return;
             }
         }
-        standStride += Mathf.Abs(travel)*2.6f;
-        ledgeLean = Mathf.Lerp(ledgeLean,travel != 0 ? -side : 0,1-Mathf.Exp(-8*deltaTime));
+        else ledgePace = 0;
+        ledgeLean = Mathf.Lerp(ledgeLean,travel != 0 ? -side : 0,1-Mathf.Exp(-5*deltaTime));
         SettleOnLedge();
         FollowLedgeView(deltaTime);
     }
 
     bool FindStandCorner(float side, out Cornisa target, out float at) => FindTip(side,true,out target,out at);
 
-    // Manos en el muro y pies que se juntan y se abren al avanzar.
-    void PoseStanding()
+    // De cara al muro: abre un pie, le pasa el peso, junta el otro, y las palmas van tanteando la pared una por una.
+    void PoseStanding(float dt)
     {
-        var outward = ledge.Outward;
-        var right = transform.right;
-        float beat = Mathf.Abs(ledgeLean) > .05f ? Mathf.Sin(standStride*Mathf.PI) : 0;
+        RefreshGrips(dt);
+        Vector3 outward = ledge.Outward, right = transform.right;
+        float side = -ledgeLean, step = Lifted(2)-Lifted(3), reach = Lifted(0)-Lifted(1), breath = Mathf.Sin(Time.time*2.1f);
         // Los pies de la animación, llevados al piso de la cornisa. Vale aunque el modelo venga corrido de otra superficie.
         float sole = Mathf.Min(ledgeLeftLeg[2].position.y,ledgeRightLeg[2].position.y);
-        if (!ledgeMoving) ledgeHips.position += Vector3.up*Mathf.Clamp(ledge.Height+.13f-sole,-.5f,.5f);
-        ledgeHips.position += Vector3.down*(.03f+.03f*Mathf.Abs(beat));
+        if (!ledgeMoving) ledgeHips.position += Vector3.up*Mathf.Clamp(ledge.Height+.16f-sole,-.5f,.5f);
+        // El peso va al pie apoyado y las rodillas ceden al abrir el paso.
+        ledgeHips.position += Vector3.down*(.055f+.04f*Mathf.Abs(step)-.008f*breath)+right*(.06f*step+.03f*side+.02f*Mathf.Sin(Time.time*.7f)*(1-Mathf.Abs(side)));
+        ledgeHips.rotation = Quaternion.AngleAxis(-4*side-3*step,transform.forward)*ledgeHips.rotation;
+        figure.Twist(6*reach,34*side-5*reach);
         for (int i = 0; i < 2; i++)
         {
             float half = i == 0 ? -1 : 1;
-            var arm = i == 0 ? ledgeLeftArm : ledgeRightArm;
-            var from = transform.position+Vector3.up*(.34f+.05f*half)+right*(half*(.5f+.16f*beat*half));
+            var from = transform.position+Vector3.up*(.4f+.07f*half)+right*(half*.46f);
             var palm = Physics.Raycast(from+outward*.3f,-outward,out var wall,1.6f,movementCollisionMask,QueryTriggerInteraction.Ignore) && !IsSelf(wall.collider) ?
                 wall.point+outward*.07f : from-outward*.35f;
-            ObraActor.Reach(arm,palm,right*(half*.5f)-Vector3.up*.9f+outward*.25f);
+            figure.Grab(i,Take(i,palm,.26f,.34f,.08f,dt),right*(half*.6f)-Vector3.up*.9f+outward*.25f);
+            // La palma, plana contra el muro.
+            figure.Hand(i,Vector3.up+right*(half*.45f)-outward*.05f,outward,-6+20*Lifted(i),.85f);
             var leg = i == 0 ? ledgeLeftLeg : ledgeRightLeg;
-            float lift = Mathf.Max(0,beat*half)*.09f;
-            var foot = new Vector3(transform.position.x,ledge.Height+.13f+lift,transform.position.z)+right*(half*(.2f+.1f*beat*half));
-            ObraActor.Reach(leg,foot,right*(half*.35f)+outward*.1f-outward*.6f);
+            var home = new Vector3(transform.position.x,ledge.Height+.16f,transform.position.z)+right*(half*.2f);
+            ObraActor.Reach(leg,Take(2+i,home,.15f,.27f,0,dt)+Vector3.up*(.09f*Lifted(2+i)),right*(half*.45f)-outward*.5f);
+            leg[2].rotation = Quaternion.AngleAxis(half*24,Vector3.up)*Quaternion.AngleAxis(14*Lifted(2+i),right)*figure.Sole(i);
         }
     }
 
@@ -534,7 +549,7 @@ public partial class FPSController
     }
 
     // Una mano a la vez: primero la de adelante, después la que quedó atrás.
-    void ReachAlong(float travel)
+    void ReachAlong(float travel, float pace)
     {
         if (travel == 0 || handTime[0] < 1 || handTime[1] < 1) return;
         float right = RightSign(ledge), ahead = Mathf.Sign(travel);
@@ -549,14 +564,15 @@ public partial class FPSController
         }
         if (hand < 0) return;
         handFrom[hand] = handAt[hand];
-        handGoal[hand] = Mathf.Clamp(ledgeAt+(hand == 0 ? -right : right)*ledge.Hands+ahead*HandStride,-ledge.Half,ledge.Half);
+        handGoal[hand] = Mathf.Clamp(ledgeAt+(hand == 0 ? -right : right)*ledge.Hands+ahead*HandStride*.5f+pace*handSeconds,-ledge.Half,ledge.Half);
         handTime[hand] = 0;
     }
 
     void AdvanceLedgeMove(float deltaTime)
     {
         ledgeMove.time += deltaTime;
-        float t = ledgeMove.Progress, eased = SmoothStep01(t);
+        // Los saltos largos primero se cargan: el cuerpo se queda, junta fuerza y recién entonces sale.
+        float t = ledgeMove.Progress, eased = SmoothStep01(ledgeMove.from && !ledgeMove.stand && ledgeMove.length > .65f ? Mathf.InverseLerp(.2f,.9f,t) : t);
         var end = LedgeSpot(ledgeMove.to,ledgeMove.toAt,ledgeMove.stand,this);
         var away = ledgeMove.from ? (ledgeMove.from.Outward+ledgeMove.to.Outward).normalized : ledgeMove.to.Outward;
         var arc = Mathf.Sin(eased*Mathf.PI)*ledgeMove.arc*(away+Vector3.up*.35f);
@@ -569,6 +585,10 @@ public partial class FPSController
         ledgeAt = ledgeMove.toAt;
         PlaceHands(ledge,ledgeAt);
         ledgeMoving = false;
+        // El cuerpo llega con lo que traía: los brazos lo frenan y queda meciéndose.
+        var brought = (end-ledgeMove.start)/Mathf.Max(.15f,ledgeMove.length);
+        hangDropSpeed = -Mathf.Clamp(Mathf.Abs(brought.y)*.12f+brought.magnitude*.12f,.3f,1.5f);
+        hangSwaySpeed = Mathf.Clamp(Vector3.Dot(brought,transform.right)*.35f,-2,2);
         ledgeSettledAt = Time.time;
         SettleOnLedge();
     }
@@ -714,30 +734,41 @@ public partial class FPSController
     }
 
     // Después del Animator: manos sobre el canto, pies contra el muro y el cuerpo acompañando el avance.
-    void PoseOnLedge()
+    void PoseOnLedge(float dt)
     {
         if (ledgeStanding || ledgeMoving && ledgeMove.stand)
         {
-            PoseStanding();
+            PoseStanding(dt);
             return;
         }
         var outward = ledge.Outward;
         var (pose,release,grab) = HangPose();
+        if (ledgeMoving) hangDrop = hangDropSpeed = hangSway = hangSwaySpeed = 0;
+        else
+        {
+            RefreshGrips(dt);
+            Spring(ref hangDrop,ref hangDropSpeed,0,1.7f,.38f,dt);
+            Spring(ref hangSway,ref hangSwaySpeed,-.045f*Vector3.Dot(climbVelocity,transform.right),1.3f,.4f,dt);
+        }
+        float drop = Mathf.Clamp(hangDrop,-.2f,.08f), sway = Mathf.Clamp(hangSway,-.25f,.25f);
+        // La mano que busca: su hombro sube, el torso gira hacia ella y el cuerpo cuelga de la otra.
+        float seek = Mathf.Sin(handTime[0]*Mathf.PI)-Mathf.Sin(handTime[1]*Mathf.PI);
+        pose.hips += new Vector3(sway+.04f*seek,drop,-.5f*drop);
+        pose.turn += new Vector3(40*drop,4*seek,sway*70-4*seek);
+        pose.twist += 11*seek;
         figure.Blend(pose,1);
+        figure.Twist(0,-ledgeLean*32-7*seek);
         // Inclinación hacia donde avanza y un leve bajón entre mano y mano.
         float bob = 1-Mathf.Abs(handTime[0] < 1 ? handTime[0]*2-1 : handTime[1] < 1 ? handTime[1]*2-1 : 1);
         ledgeHips.rotation = Quaternion.AngleAxis(ledgeLean*7,transform.forward)*ledgeHips.rotation;
         ledgeHips.position += Vector3.down*(.05f*bob)+transform.right*(-ledgeLean*.05f);
 
         var grip = ledge;
-        float hold = 1;
         bool arriving = false;
         if (ledgeMoving)
         {
-            float t = ledgeMove.Progress;
-            arriving = t > grab.x || !ledgeMove.from;
+            arriving = ledgeMove.Progress > grab.x-.06f || !ledgeMove.from;
             grip = arriving ? ledgeMove.to : ledgeMove.from;
-            hold = arriving ? SmoothStep01(Mathf.InverseLerp(grab.x,grab.y,t)) : 1-SmoothStep01(Mathf.InverseLerp(release.x,release.y,t));
         }
         for (int i = 0; i < 2; i++)
         {
@@ -747,28 +778,39 @@ public partial class FPSController
             if (i == 1 && PaintingOnLedge)
             {
                 var out1 = Quaternion.Euler(pitch,orbitYaw,0)*Vector3.forward;
-                ObraActor.Reach(arm,arm[0].position+out1*.75f+outward*.2f,transform.right*.6f-Vector3.up*.6f);
+                figure.Grab(i,arm[0].position+out1*.75f+outward*.2f,transform.right*.6f-Vector3.up*.6f);
                 continue;
+            }
+            float hold = 1;
+            if (ledgeMoving)
+            {
+                // Una mano se adelanta a la otra al soltar y al agarrar.
+                float t = ledgeMove.Progress+(i == 1 ? .06f : -.04f);
+                hold = arriving ? SmoothStep01(Mathf.InverseLerp(grab.x,Mathf.Min(.95f,grab.y),t)) : 1-SmoothStep01(Mathf.InverseLerp(release.x,release.y,t));
             }
             if (hold <= 0) continue;
             float lift = !ledgeMoving && handTime[i] < 1 ? .1f*Mathf.Sin(handTime[i]*Mathf.PI) : 0;
-            var palm = grip.Edge(at)+outward*(.05f+lift*.6f)+Vector3.up*(.05f+lift);
-            ObraActor.Reach(arm,Vector3.Lerp(arm[2].position,palm,hold),transform.right*(i == 0 ? -.7f : .7f)-Vector3.up*.7f+outward*.35f);
+            // La muñeca queda bajo el canto y los dedos se enganchan por encima.
+            var palm = grip.Edge(at)+outward*(.08f+lift*.7f)+Vector3.up*(lift-.02f);
+            figure.Grab(i,Vector3.Lerp(arm[2].position,palm,hold),transform.right*(i == 0 ? -.7f : .7f)-Vector3.up*.7f+outward*.35f);
+            figure.Hand(i,Vector3.up*.9f-outward*(.55f-lift*3),outward*.8f+Vector3.up*.55f,34-lift*240,hold);
         }
         for (int i = 0; i < 2; i++)
         {
             var leg = i == 0 ? ledgeLeftLeg : ledgeRightLeg;
             var foot = leg[2].position;
-            // Un paso por cada mano que avanza.
-            float swing = handTime[1-i] < 1 ? Mathf.Sin(handTime[1-i]*Mathf.PI) : 0;
             var from = transform.position+transform.right*Vector3.Dot(foot-transform.position,transform.right)+Vector3.up*(foot.y-transform.position.y);
             // Los pies buscan el muro donde esté; si queda lejos, las piernas cuelgan. Entre una cosa y otra no hay salto.
             float gap = Physics.Raycast(from,transform.forward,out var hit,1.5f,movementCollisionMask,QueryTriggerInteraction.Ignore) && !IsSelf(hit.collider) ? hit.distance : 1.5f;
             float near = SmoothStep01(Mathf.InverseLerp(1.5f,.95f,gap));
-            foot += transform.forward*(Mathf.Clamp(gap-HangDistance,-.4f,.45f)*near-.12f*swing)+Vector3.up*(.06f*swing)+transform.right*(ledgeLean*.16f*(1-near));
+            foot += transform.forward*(Mathf.Clamp(gap-HangDistance,-.4f,.45f)*near)+transform.right*((ledgeLean*.16f+sway*1.6f)*(1-near));
+            // Contra el muro el pie pisa y se queda, y da un paso cuando el cuerpo lo deja atrás.
+            if (!ledgeMoving) foot = Vector3.Lerp(foot,Take(2+i,foot,.22f,.27f,.11f,dt),near);
             float half = i == 0 ? -1 : 1;
             ObraActor.Reach(leg,foot,transform.right*(half*.65f)+Vector3.up*.1f+transform.forward*.35f);
             leg[2].rotation = Quaternion.AngleAxis(Mathf.Lerp(25,-50,near),transform.right)*figure.Sole(i);
         }
     }
+
+    float hangDrop, hangDropSpeed, hangSway, hangSwaySpeed;
 }

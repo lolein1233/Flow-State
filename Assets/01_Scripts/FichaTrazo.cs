@@ -1,16 +1,17 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Pintura líquida que se dibuja alrededor de lo recogido, trazo por trazo, y se queda girando a su alrededor.
-// Cada recorrido va enrollado en un anillo invisible en torno al objeto: al girar, lo que estaba delante pasa por detrás.
-// No depende del modelo: es la profundidad la que decide qué tapa a qué.
+// Pintura líquida que se dibuja alrededor de lo recogido, trazo por trazo, y se queda orbitándolo sin parar.
+// Cada recorrido va enrollado en un anillo invisible en torno al objeto: al girar, lo que estaba delante pasa por detrás y vuelve por el otro lado.
+// No depende del modelo: es la profundidad la que decide qué tapa a qué. El volumen, el brillo y los saltos los pone el shader.
 internal sealed class FichaTrazo
 {
-    // Radios del anillo en medias alturas de pantalla: a lo ancho, y hacia la cámara.
-    const float Wide = .95f, Deep = .68f, Sample = .011f;
+    // Ancho del anillo en medias alturas de pantalla, igual que en el shader; pasos a lo largo y caras del tubo.
+    const float Wide = .82f, Sample = .016f;
+    const int Sides = 8;
     // Los recorridos están calcados del dibujo original; esto los acomoda entre el texto y las teclas.
-    const float Scale = .92f, Drop = -.29f, DrawnAt = -.33f;
-    static readonly int Beat = Shader.PropertyToID("_Beat"), Leave = Shader.PropertyToID("_Leave"), Reduced = Shader.PropertyToID("_Reduced"), FitId = Shader.PropertyToID("_Fit"), Spin = Shader.PropertyToID("_Spin");
+    const float Scale = .86f, DrawnAt = -.33f;
+    static readonly int Beat = Shader.PropertyToID("_Beat"), Leave = Shader.PropertyToID("_Leave"), Motion = Shader.PropertyToID("_Motion"), FitId = Shader.PropertyToID("_Fit"), Spin = Shader.PropertyToID("_Spin");
 
     // Un recorrido: puntos (x, y, ancho, 1 si parte por la cara de atrás) en medias alturas de pantalla, y los segundos en que se pinta.
     readonly struct Line
@@ -69,14 +70,14 @@ internal sealed class FichaTrazo
         // Chorreo.
         new(3,6.2f,
             P(-.41f,-.46f,.02f), P(-.41f,-.54f,.013f), P(-.41f,-.6f,.03f), P(-.41f,-.62f,.006f)),
-        // La vuelta por la espalda del objeto: cierra el anillo entre el gancho derecho y los lazos de la izquierda.
+        // La vuelta por la espalda del objeto: cierra el anillo, y es la que queda delante cuando va por la mitad.
         new(.95f,1.55f,
-            P(.93f,-.27f,.01f,1), P(.8f,-.2f,.05f,1), P(.6f,-.24f,.06f,1), P(.36f,-.32f,.05f,1), P(.1f,-.3f,.045f,1), P(-.16f,-.2f,.05f,1), P(-.42f,-.16f,.06f,1),
-            P(-.66f,-.22f,.05f,1), P(-.84f,-.28f,.04f,1), P(-.93f,-.31f,.006f,1)),
-        new(1.3f,1.9f,
-            P(.62f,-.42f,.008f,1), P(.42f,-.5f,.045f,1), P(.16f,-.47f,.05f,1), P(-.04f,-.38f,.04f,1), P(.02f,-.3f,.03f,1), P(.18f,-.34f,.035f,1), P(.12f,-.48f,.05f,1),
-            P(-.18f,-.56f,.055f,1), P(-.5f,-.5f,.045f,1), P(-.72f,-.38f,.008f,1))
+            P(.93f,-.27f,.01f,1), P(.8f,-.2f,.05f,1), P(.6f,-.24f,.07f,1), P(.36f,-.32f,.05f,1), P(.1f,-.3f,.045f,1), P(-.16f,-.2f,.05f,1), P(-.42f,-.16f,.075f,1),
+            P(-.66f,-.22f,.05f,1), P(-.84f,-.28f,.04f,1), P(-.93f,-.31f,.006f,1))
     };
+
+    // Los que se repiten por la espalda: a media vuelta quedan delante, y el dibujo tiene que ser igual de rico.
+    static readonly int[] Again = { 0, 1, 5, 6, 7 };
 
     readonly GameObject ribbon;
     readonly Material paint;
@@ -89,11 +90,17 @@ internal sealed class FichaTrazo
         if (!shader || !shader.isSupported) return;
         this.view = view;
         paint = new Material(shader);
-        void Tint(string name, Color32 tone) => paint.SetColor(name,tone);
-        bool pencils = util == BackpackItem.Plumon, roller = util == BackpackItem.Rodillo;
-        Tint("_Main",pencils ? new(23,160,126,255) : roller ? new(244,46,112,255) : new(78,234,196,255));
-        Tint("_Edge",roller ? new(122,15,60,255) : new(11,79,69,255));
-        Tint("_Shine",pencils ? new(78,234,196,255) : roller ? new(255,170,198,255) : new(232,255,247,255));
+        // Sombra, cuerpo, lado iluminado y brillo; el papel de la ficha se refleja por debajo.
+        void Tint(Color32 edge, Color32 main, Color32 lit, Color32 shine)
+        {
+            paint.SetColor("_Edge",edge);
+            paint.SetColor("_Main",main);
+            paint.SetColor("_Lit",lit);
+            paint.SetColor("_Shine",shine);
+        }
+        if (util == BackpackItem.Rodillo) Tint(new(96,8,58,255),new(226,30,98,255),new(255,104,150,255),new(255,236,240,255));
+        else Tint(new(3,48,60,255),new(8,150,112,255),new(48,232,176,255),new(240,255,248,255));
+        paint.SetColor("_Bounce",ObraFicha.Tone(util));
         ribbon = new GameObject("Trazo de la ficha",typeof(MeshFilter),typeof(MeshRenderer)) { layer = view.gameObject.layer };
         ribbon.GetComponent<MeshFilter>().sharedMesh = Build();
         var renderer = ribbon.GetComponent<MeshRenderer>();
@@ -107,34 +114,75 @@ internal sealed class FichaTrazo
         var at = new List<Vector3>();
         var along = new List<Vector4>();
         var when = new List<Vector4>();
-        var next = new List<Vector4>();
+        var next = new List<Vector3>();
         var faces = new List<int>();
         var path = new List<Vector4>();
-        foreach (var line in Lines)
+        var spray = new List<(Vector3, float)>();
+        var dice = new System.Random(7);
+        float Any(float from, float to) => Mathf.Lerp(from,to,(float)dice.NextDouble());
+
+        // Una bolita de pintura. fly: ángulo, altura y hacia la cámara.
+        void Drop(Vector3 from, float size, float born, float life, Vector3 fly)
         {
+            const int around = 8, rings = 5;
+            int first = at.Count;
+            float seed = Any(0,1);
+            for (int i = 0; i <= rings; i++)
+                for (int j = 0; j <= around; j++)
+                {
+                    at.Add(from);
+                    along.Add(new Vector4(j*Mathf.PI*2/around,(i/(float)rings-.5f)*Mathf.PI,size,-1));
+                    when.Add(new Vector4(0,life,seed,born));
+                    next.Add(fly);
+                }
+            for (int i = 0; i < rings; i++)
+                for (int j = 0; j < around; j++)
+                {
+                    int k = first+i*(around+1)+j;
+                    faces.AddRange(new[] { k,k+1,k+around+1,k+1,k+around+2,k+around+1 });
+                }
+        }
+
+        for (int n = 0; n < Lines.Length+Again.Length; n++)
+        {
+            bool again = n >= Lines.Length;
+            var line = Lines[again ? Again[n-Lines.Length] : n];
+            float later = again ? .35f : 0, begins = line.from+later, ends = line.to+later;
             Trace(line.points,path);
-            float whole = 0;
+            if (again) for (int i = 0; i < path.Count; i++) path[i] = new Vector4(path[i].x,path[i].y+.05f,path[i].z,1);
+            spray.Clear();
+            float whole = 0, s = 0, seed = Mathf.Repeat(n*.381f,1), spatter = .05f;
             for (int i = 1; i < path.Count; i++) whole += Vector2.Distance(path[i-1],path[i]);
-            float s = 0;
             for (int i = 0; i < path.Count; i++)
             {
                 if (i > 0) s += Vector2.Distance(path[i-1],path[i]);
                 Vector3 here = OnRing(path[i]), way = OnRing(path[Mathf.Min(i+1,path.Count-1)])-OnRing(path[Mathf.Max(i-1,0)]);
-                if (i > 0)
-                {
-                    int k = at.Count;
-                    faces.AddRange(new[] { k-2,k-1,k,k-1,k+1,k });
-                }
-                for (int side = -1; side <= 1; side += 2)
+                // La mano frena al final: el mismo cálculo que en el shader, al revés.
+                float born = Mathf.Lerp(begins,ends,1-Mathf.Sqrt(1-Mathf.Clamp01(s/whole)));
+                // De frente se vio más grande de lo que es, por estar más cerca.
+                float girth = path[i].z*Nearness(here.x,here.z);
+                int first = at.Count;
+                for (int j = 0; j <= Sides; j++)
                 {
                     at.Add(here);
                     next.Add(way.normalized);
-                    along.Add(new Vector4(s,side,path[i].z,whole));
-                    // El ancho va en la pantalla de partida: lo que está más cerca se dibujó más fino para compensar.
-                    when.Add(new Vector4(1-here.z*.62f,0,line.from,line.to));
+                    along.Add(new Vector4(s,j*Mathf.PI*2/Sides,girth,whole));
+                    when.Add(new Vector4(begins,ends,seed,born));
+                    if (i == 0 || j == Sides) continue;
+                    int k = first+j, back = k-Sides-1;
+                    faces.AddRange(new[] { back,k,back+1,back+1,k,k+1 });
                 }
+                // Salpica al pasar.
+                if (s < spatter || ends-begins > 1) continue;
+                spatter = s+Any(.05f,.16f);
+                spray.Add((here,born));
             }
+            // Después del tubo: sus anillos tienen que quedar seguidos en la malla.
+            foreach (var (here, born) in spray) Drop(here,Any(.005f,.017f),born,Any(.55f,1.1f),new Vector3(Any(-.35f,.35f),Any(-.05f,.34f),Any(.05f,.5f)));
         }
+        // Las que no caen: siguen al anillo.
+        for (int i = 0; i < 12; i++) Drop(new Vector3(i*Mathf.PI/6+Any(-.2f,.2f),Any(-.34f,.3f),Any(.9f,1.02f)),Any(.007f,.02f),Any(.7f,1.8f),99,new Vector3(0,Any(-.06f,.06f),.3f));
+
         var mesh = new Mesh { name = "Trazo de la ficha", vertices = at.ToArray(), triangles = faces.ToArray(), bounds = new Bounds(Vector3.zero,Vector3.one*100000) };
         mesh.SetUVs(0,along);
         mesh.SetUVs(1,when);
@@ -142,17 +190,18 @@ internal sealed class FichaTrazo
         return mesh;
     }
 
-    // De la pantalla al anillo: x e y se corrigen por la distancia, para que de frente se vea igual que el dibujo.
+    // De la pantalla al anillo: ángulo, altura y radio, corregidos para que de frente se vea igual que el dibujo.
     static Vector3 OnRing(Vector4 p)
     {
-        // La vuelta de atrás va más cerrada: al girar no debe salirse hacia los textos.
-        if (p.w > .5f) p.x *= .8f;
-        float turn = Mathf.Sqrt(Mathf.Max(0,1-p.x*p.x/(Wide*Wide)));
-        float z = p.w > .5f ? -turn*Deep*.8f : turn*Deep;
-        // Medias alturas a la distancia del objeto; .62 es cuánto pesa una de ellas en esa distancia.
-        float near = 1-z*.62f;
-        return new Vector3(p.x*near,(p.y-Drop)*near,z);
+        bool behind = p.w > .5f;
+        // La vuelta de atrás va más cerrada.
+        float radius = behind ? .9f : 1, turn = Mathf.Asin(Mathf.Clamp(p.x/Wide,-.98f,.98f));
+        if (behind) turn = Mathf.PI-turn;
+        return new Vector3(turn,p.y*Nearness(turn,radius),radius);
     }
+
+    // Cuánto se encoge algo para que al pasar por delante se vea del tamaño en que se dibujó.
+    static float Nearness(float turn, float radius) => 1-Mathf.Abs(Mathf.Cos(turn))*.41f*radius;
 
     // Curva suave por todos los puntos, a pasos parejos.
     static void Trace(Vector4[] points, List<Vector4> path)
@@ -173,23 +222,25 @@ internal sealed class FichaTrazo
             }
         }
         path.Add(points[^1]);
-        for (int i = 0; i < path.Count; i++) path[i] = new Vector4(path[i].x*Scale,Drop+(path[i].y-DrawnAt)*Scale,path[i].z*Scale*.5f,path[i].w);
+        for (int i = 0; i < path.Count; i++) path[i] = new Vector4(path[i].x*Scale,(path[i].y-DrawnAt)*Scale,path[i].z*Scale*.5f,path[i].w);
     }
 
     public void Show(float time, float end, float motion)
     {
         if (!ribbon) return;
-        if (!ribbon.activeSelf) ribbon.SetActive(true);
+        // Antes del golpe todavía no hay papel que pintar.
+        if (time < 0) { last = time; ribbon.SetActive(false); return; }
         // Reloj propio: cerrar antes de tiempo adelanta la ficha, pero no completa de golpe un trazo a medias.
+        if (!ribbon.activeSelf) ribbon.SetActive(true);
         clock += Mathf.Clamp(time-last,0,.1f);
         last = time;
         paint.SetFloat(Beat,clock);
         paint.SetFloat(Leave,Mathf.SmoothStep(0,1,(time-end+.3f)/.28f));
-        paint.SetFloat(Reduced,1-motion);
+        paint.SetFloat(Motion,motion);
         paint.SetFloat(FitId,ObraFicha.Fit(view));
-        // Va y viene alrededor del objeto. Al dibujarse está de frente; después toma vuelo.
-        float swing = motion*Mathf.SmoothStep(0,1,(clock-1.5f)/1.4f);
-        paint.SetFloat(Spin,swing*.62f*Mathf.Sin((clock-1.5f)*.85f));
+        // Llega girando con el envión del golpe, frena mientras se dibuja y después toma vuelo y no para.
+        float cruise = Mathf.Max(0,clock-1.1f), gained = cruise < 1.4f ? cruise*cruise/2.8f : cruise-.7f;
+        paint.SetFloat(Spin,motion*(.8f*gained-1.5f*Mathf.Exp(-2.4f*clock)));
     }
 
     public void Hide()

@@ -347,7 +347,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         Vector3 localCan = sprayCan.localPosition;
         Quaternion localRotation = sprayCan.localRotation;
         bool reduced = PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < 0.8f;
-        float motion = reduced ? .52f : 1f;
+        float motion = reduced ? .52f : 1f, liquid = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
         float spread = reduced ? .78f : 1f;
         float height = backpack.size.z * bag.lossyScale.z;
         Vector3 towardPlayer = Vector3.ProjectOnPlane(body.bounds.center - origin, Vector3.up).normalized;
@@ -403,7 +403,10 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             Vector3 shoulder = body.bounds.center + View.transform.right * 0.48f - Vector3.up * 0.38f;
             Vector3 position = Vector3.Lerp(Vector3.Lerp(origin, raised, lift), shoulder, stow);
             float tilt = (-5f * windup + 13f * recoil + 5f * lift - 34f * stow) * motion;
-            float twist = (-10f * lift + 22f * pop - 15f * settle) * motion;
+            // Sostenida, la mochila se mece con la pintura que le da vueltas.
+            float hover = liquid * settle * (1f - stow);
+            float twist = (-10f * lift + 22f * pop - 15f * settle) * motion + 9f * hover * Mathf.Sin(beat * .9f);
+            tilt += 2.5f * hover * Mathf.Sin(beat * 1.3f);
             bag.SetPositionAndRotation(position, Quaternion.AngleAxis(twist, Vector3.up) * Quaternion.AngleAxis(tilt, tiltAxis) * rest);
             bag.localScale = scale * ((1f + .15f * lift + .12f * recoil * motion) * Mathf.Lerp(1f, fit, lift) * Mathf.Lerp(1f, .28f, stow));
             if (beat >= 0f && inkImpact == null)
@@ -412,7 +415,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
                     BackpackItem.Aerosol, ObraFicha.Reading + .3f);
             }
             inkImpact?.Present(beat, false);
-            card.Show(beat, reduced ? 0f : 1f);
+            card.Show(beat, liquid);
             yield return null;
             if (!PauseMenuController.GameplayInputBlocked) time += Time.deltaTime;
         }

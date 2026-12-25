@@ -27,8 +27,8 @@ public sealed class BackpackPresentation : MonoBehaviour
     [SerializeField] MeshCollider bagCollider;
     [SerializeField] SkinnedMeshRenderer fabric;
     [SerializeField] Slot[] slots;
-    [Tooltip("Letra del nombre del útil, la del título y la de leer.")]
-    [SerializeField] TMP_FontAsset headlineFont, titleFont, textFont;
+    [Tooltip("La letra gruesa de los títulos y la escrita a mano: las del cartel de misión.")]
+    [SerializeField] TMP_FontAsset titleFont, textFont;
     [SerializeField] Texture2D notebookAtlas;
     [SerializeField] Texture2D graffitiAtlas;
     [SerializeField] AudioClip clasp;
@@ -49,17 +49,24 @@ public sealed class BackpackPresentation : MonoBehaviour
     CanvasGroup screen;
     RawImage composition;
     RectTransform layout;
-    TMP_Text toolName, toolShadow, description;
+    TMP_Text toolName;
     RectTransform heading, selection, usage, pick;
     CanvasGroup headingFace, usageFace, pickFace;
+    // El nombre va en su tira de tinta con canto rosado, como el título de la misión.
+    RectTransform band, bandEdge;
+    float bandWidth;
+    LetraViva nameLetters, useLetters, pickLetters;
+    LetraViva.Regla nameRule, useRule, pickRule;
     Material backdrop, denim, cutline;
+    ManchaViva stain;
     // El cerco de pintura sobre el útil que toca elegir.
     RectTransform ring;
     Material ringInk;
     BackpackItem? guide;
     float ringAge;
     Vector2 lean;
-    float motion, changeAge, clock, fall;
+    // drawn: segundos desde que se abrió.
+    float motion, changeAge, clock, drawn;
     int poured = -1;
     RenderTexture renderTarget;
     AudioSource sound;
@@ -141,15 +148,14 @@ public sealed class BackpackPresentation : MonoBehaviour
         lean = Vector2.zero;
         shownFocus = null;
         guide = guided ? initial : null;
-        ringAge = fall = 0f;
+        ringAge = drawn = 0f;
         poured = -1;
         if (ring) ring.gameObject.SetActive(guided);
+        // Un texto apagado no tiene malla que mover: la pantalla se prende antes de escribir.
+        screen.gameObject.SetActive(true);
         SetFocus(initial);
-        // Al abrir, el nombre espera a que la pintura llegue; no es un cambio de útil.
-        changeAge = 1f;
         outlineElapsed = 0f;
         fabricCycle = 0f;
-        screen.gameObject.SetActive(true);
         bag.gameObject.SetActive(true);
         stageCamera.enabled = true;
         foreach (var slot in slots)
@@ -178,17 +184,15 @@ public sealed class BackpackPresentation : MonoBehaviour
 
         int index = (int)focus.Value;
         changeAge = 0f;
-        toolName.text = toolShadow.text = slots[index].label;
-        description.text = Uses[index];
+        nameLetters.Write(slots[index].label);
+        bandWidth = toolName.textBounds.size.x + 84f;
+        useLetters.Write(Uses[index]);
+        Stretch(usage, usage.GetComponentInChildren<TMP_Text>().textBounds.size.x + 64f, 88f);
         if (denim) denim.SetColor("_Paint", Paint[index]);
-        if (!backdrop) return;
-        int before = poured < 0 ? index : poured;
-        backdrop.SetColor("_Body2", Body[before]);
-        backdrop.SetColor("_Light2", Paint[before]);
-        backdrop.SetColor("_Edge2", Edge[before]);
-        backdrop.SetColor("_Body", Body[index]);
-        backdrop.SetColor("_Light", Paint[index]);
-        backdrop.SetColor("_Edge", Edge[index]);
+        if (stain == null) return;
+        if (poured < 0) stain.Open(Body[index], Paint[index], Edge[index]);
+        else stain.Repaint(Body[index], Paint[index], Edge[index]);
+        if (motion <= 0f) stain.Finish();
         poured = index;
     }
 
@@ -196,9 +200,9 @@ public sealed class BackpackPresentation : MonoBehaviour
     {
         outlineElapsed = Mathf.Repeat(outlineElapsed + deltaTime * motion, 1.25f);
         Shader.SetGlobalFloat(OutlineSeconds, outlineElapsed);
-        changeAge = Mathf.Min(1f, changeAge + deltaTime);
+        changeAge += deltaTime;
+        drawn += deltaTime;
         clock += deltaTime * motion;
-        fall = motion < .8f ? 1f : Mathf.MoveTowards(fall, value > .9f ? 1f : 0f, deltaTime / (value > .9f ? 1f : .12f));
         AnimateOpening(value, deltaTime);
         AnimateFabric(value, deltaTime);
         for (int i = 0; i < slots.Length; i++)
@@ -214,7 +218,6 @@ public sealed class BackpackPresentation : MonoBehaviour
                 DrawFocus(slot);
             }
             Lift(slot, i, value);
-            if (selected && backdrop) Spout(slot);
             if (slot.item == guide && ring) AnimateRing(slot, value, deltaTime);
         }
     }
@@ -243,17 +246,6 @@ public sealed class BackpackPresentation : MonoBehaviour
 
     static readonly Vector3[] corners = new Vector3[4];
 
-    // La boca del útil, de donde brota su color.
-    Vector4 spout = new Vector4(300f, 100f, 1f, 0f);
-    void Spout(Slot slot)
-    {
-        var cutout = slot.cutout.rectTransform;
-        Vector2 uv = stageCamera.WorldToViewportPoint(cutout.TransformPoint(UnityEngine.Rect.NormalizedToPoint(cutout.rect, new Vector2(.5f, .8f))));
-        Vector2 at = composition.rectTransform.anchoredPosition + UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, uv);
-        spout.x = at.x;
-        spout.y = at.y;
-    }
-
     void AnimateFabric(float value, float deltaTime)
     {
         if (fabric == null) return;
@@ -276,7 +268,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         float remaining = 1f - value;
         float travel = remaining * remaining * remaining;
         float rebound = Mathf.Sin(value * Mathf.PI) * value * remaining * 4f;
-        float kick = motion * Mathf.Pow(1f - Mathf.Clamp01(changeAge * 3.6f), 2f);
+        float kick = drawn > changeAge ? motion * Mathf.Pow(1f - Mathf.Clamp01(changeAge * 3.6f), 2f) : 0f;
         Vector3 mouse = Input.mousePosition;
         var aim = new Vector2(mouse.x / Screen.width - 0.5f, mouse.y / Screen.height - 0.5f);
         lean = Vector2.Lerp(lean, Vector2.ClampMagnitude(aim, 0.55f) * motion,
@@ -288,34 +280,46 @@ public sealed class BackpackPresentation : MonoBehaviour
         bag.localRotation = bagRestRotation * Quaternion.Euler(-14f * tilt + 4f * lean.y,
             13f * tilt - 8f * lean.x, 15f * tilt + 0.6f * sway + 0.95f * kick);
 
-        // El título se timbra; la lengua de pintura corre y descubre el nombre letra por letra; al final caen el uso y la tecla.
-        bool still = motion < .8f;
-        float stamp = still ? 1f : Mathf.InverseLerp(.26f, .5f, value), tongue = still ? 1f : Mathf.InverseLerp(.42f, 1f, value);
-        float swap = still ? 1f : Mathf.Clamp01(changeAge / .32f);
+        // El título se timbra; la tira cruza y las letras del nombre caen encima; después se escriben el uso y la tecla.
+        bool still = motion <= 0f;
+        float stamp = still ? 1f : Mathf.InverseLerp(.26f, .5f, value);
         heading.localScale = Vector3.one * (1f + .14f * (1f - stamp) * (1f - stamp) - .03f * Mathf.Sin(stamp * Mathf.PI));
         headingFace.alpha = Mathf.Clamp01(stamp * 4f);
-        int letters = toolName.text.Length, shown = Mathf.RoundToInt(letters * Mathf.Min(Mathf.InverseLerp(.3f, .95f, tongue), Mathf.InverseLerp(.12f, .72f, swap)));
-        toolName.maxVisibleCharacters = toolShadow.maxVisibleCharacters = shown;
-        selection.anchoredPosition = new Vector2(-545f - 14f * kick, 116f);
-        selection.localRotation = Quaternion.Euler(0f, 0f, 4f - 2f * kick);
-        toolShadow.rectTransform.anchoredPosition = toolName.rectTransform.anchoredPosition + new Vector2(8f + 8f * kick, -8f);
-        float line = Mathf.Min(Mathf.InverseLerp(.84f, 1f, value), Mathf.InverseLerp(.45f, .95f, swap)), key = Mathf.InverseLerp(.9f, 1f, value);
+        float swipe = still ? 1f : Mathf.SmoothStep(0f, 1f, changeAge / .2f), jolt = motion * Mathf.Exp(-6f * changeAge) * Mathf.Sin(changeAge * 24f);
+        float bob = motion * 1.5f * Mathf.Sin(clock * 3.4f);
+        selection.anchoredPosition = new Vector2(-930f - 14f * kick, 116f + bob);
+        selection.localRotation = Quaternion.Euler(0f, 0f, 4f + 2.2f * jolt);
+        Stretch(band, bandWidth * swipe, 158f);
+        Stretch(bandEdge, bandWidth * swipe, 164f);
+        bandEdge.anchoredPosition = new Vector2(12f - 30f * lean.x, -15f - 12f * lean.y);
+        nameLetters.Move(nameRule, deltaTime);
+        useLetters.Move(useRule, deltaTime);
+        pickLetters.Move(pickRule, deltaTime);
+        float line = still ? 1f : Mathf.Clamp01((changeAge - .16f) / .14f), key = still ? 1f : Mathf.Clamp01((drawn - .3f) / .14f);
         usageFace.alpha = line;
-        usage.anchoredPosition = new Vector2(-545f - 26f * motion * (1f - line), -72f);
+        usage.anchoredPosition = new Vector2(-926f - 26f * motion * (1f - line), -62f);
         pickFace.alpha = key;
         pick.localScale = Vector3.one * (1f + .16f * motion * (1f - key));
+        pick.localRotation = Quaternion.Euler(0f, 0f, -4f + motion * .8f * Mathf.Sin(clock * 2.6f));
         if (backdrop)
         {
-            backdrop.SetFloat("_Pour", still ? 1f : Mathf.InverseLerp(0f, .78f, value));
-            backdrop.SetFloat("_Tongue", tongue);
-            backdrop.SetFloat("_Fall", fall);
             backdrop.SetFloat("_Clock", clock);
-            spout.z = still ? 1f : 1f - (1f - swap) * (1f - swap);
-            backdrop.SetVector("_Spout", spout);
+            if (!still) stain.Tick(deltaTime);
             backdrop.SetVector("_Scale", new Vector4(Mathf.Max(1f, Screen.width * 9f / (16f * Screen.height)),
                 Mathf.Max(1f, Screen.height * 16f / (9f * Screen.width)), lean.x, lean.y));
         }
     }
+
+    // Cuentan desde el último cambio de útil o desde que se abre: volver a abrir con el mismo también se escribe.
+    LetraViva.Gesto NameLetter(int i, float since)
+    {
+        // El cartel de misión va a la mitad de este cuerpo: los saltos crecen con la letra.
+        var pose = LetraViva.Titular(i, changeAge, clock, changeAge, motion, lean * 14f);
+        pose.shift *= 2f;
+        return pose;
+    }
+    LetraViva.Gesto UseLetter(int i, float since) => LetraViva.Manuscrita(i, changeAge - .18f, clock, motion);
+    LetraViva.Gesto PickLetter(int i, float since) => LetraViva.Tecla(i, drawn - .34f, Mathf.Max(0f, drawn - .5f), motion, pickLetters.Text);
 
     void Lift(Slot slot, int index, float value)
     {
@@ -438,6 +442,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         {
             backdrop = new Material(pour);
             shadeImage.material = backdrop;
+            stain = new ManchaViva(backdrop, new Vector2(270f, 5f), new Vector2(690f, 400f));
             shadeImage.color = Color.white;
         }
 
@@ -451,7 +456,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         heading = Scrap("Portada", new Vector2(-690f, 372f), new Vector2(470f, 104f), 4f, Bone, 3, out headingFace);
         Text("Título", heading, titleFont, "MOCHILA", Vector2.zero, new Vector2(410f, 96f), 56f, Ink).alignment = TextAlignmentOptions.Center;
 
-        selection = Rect("Herramienta", layout, Vector2.zero, new Vector2(720f, 230f));
+        selection = Rect("Nombre", layout, Vector2.zero, Vector2.zero);
         var circle = Resources.Load<Shader>("Graffiti/Cerco");
         if (circle)
         {
@@ -468,53 +473,63 @@ public sealed class BackpackPresentation : MonoBehaviour
             paint.material = ringInk;
             ring.gameObject.SetActive(false);
         }
-        toolShadow = ToolTitle("Registro");
-        toolName = ToolTitle("Herramienta");
-        usage = Scrap("Uso", new Vector2(-545f, -72f), new Vector2(770f, 88f), -1.5f, Bone, 5, out usageFace);
-        description = Text("Texto", usage, textFont, "", Vector2.zero, new Vector2(700f, 70f), 33f, Ink);
+        bandEdge = Scrap("Canto del nombre", Vector2.zero, new Vector2(800f, 164f), -.8f, Pink, 9, out _, selection);
+        band = Scrap("Tira del nombre", Vector2.zero, new Vector2(800f, 158f), 0f, Ink, 11, out _, selection);
+        band.pivot = bandEdge.pivot = new Vector2(0f, .5f);
+        toolName = Text("Herramienta", selection, titleFont, "", new Vector2(440f, 2f), new Vector2(800f, 150f), 100f, Bone);
+        nameLetters = new LetraViva(toolName);
+        usage = Scrap("Uso", new Vector2(-545f, -62f), new Vector2(770f, 92f), -1.5f, Bone, 5, out usageFace);
+        var description = Text("Texto", usage, textFont, "", new Vector2(0f, -2f), new Vector2(800f, 76f), 41f, Ink);
         description.alignment = TextAlignmentOptions.Center;
-        description.enableAutoSizing = true;
-        description.fontSizeMin = 26f;
-        description.fontSizeMax = 33f;
+        usage.pivot = new Vector2(0f, .5f);
+        useLetters = new LetraViva(description);
 
-        pick = Scrap("Tecla", new Vector2(-765f, -166f), new Vector2(322f, 96f), -4f, Pink, 7, out pickFace);
-        ObraFicha.Key(pick, textFont, "E", "Elígelo", new Vector2(-124f, 0f), null, 104f);
-        pick.GetChild(pick.childCount - 1).GetComponent<TMP_Text>().fontStyle = FontStyles.Bold;
+        pick = Scrap("Tecla", new Vector2(-745f, -170f), new Vector2(362f, 100f), -4f, Pink, 7, out pickFace);
+        var action = Text("Acción", pick, textFont, "", new Vector2(0f, -2f), new Vector2(330f, 90f), 58f, Ink);
+        action.alignment = TextAlignmentOptions.Center;
+        pickLetters = new LetraViva(action);
+        pickLetters.Write("[E]  Elígelo");
+        nameRule = NameLetter;
+        useRule = UseLetter;
+        pickRule = PickLetter;
     }
 
-    // Un trozo de papel mordido, liso: el mismo de las tarjetas, sin brochazo ni salpicado.
-    RectTransform Scrap(string name, Vector2 position, Vector2 size, float tilt, Color tone, float seed, out CanvasGroup face)
+    internal static void Stretch(RectTransform piece, float width, float height)
     {
-        var piece = Rect(name, layout, position, size + Vector2.one * 40f);
-        piece.localRotation = Quaternion.Euler(0f, 0f, tilt);
+        piece.sizeDelta = new Vector2(width + 40f, height + 40f);
+        if (piece.TryGetComponent(out RawImage paper)) paper.material.SetVector("_Size", new Vector4(width, height, 20f));
+    }
+
+    RectTransform Scrap(string name, Vector2 position, Vector2 size, float tilt, Color tone, float seed, out CanvasGroup face, Transform parent = null)
+    {
+        var piece = Paper(name, parent ? parent : layout, position, size, tilt, tone, seed, out var stock);
         face = piece.gameObject.AddComponent<CanvasGroup>();
+        if (stock) scraps.Add(stock);
+        return piece;
+    }
+
+    // Un trozo de papel mordido, liso: el mismo de las tarjetas, sin brochazo ni salpicado. Quien lo pide borra su material.
+    internal static RectTransform Paper(string name, Transform parent, Vector2 position, Vector2 size, float tilt, Color tone, float seed, out Material stock)
+    {
+        var piece = Rect(name, parent, position, size + Vector2.one * 40f);
+        piece.localRotation = Quaternion.Euler(0f, 0f, tilt);
+        stock = null;
         var paper = piece.gameObject.AddComponent<RawImage>();
         paper.raycastTarget = false;
         paper.color = tone;
         var shader = Resources.Load<Shader>("Graffiti/FichaPapel");
         if (!shader) return piece;
-        var stock = new Material(shader);
+        stock = new Material(shader);
         stock.SetVector("_Size", new Vector4(size.x, size.y, 20f));
         stock.SetFloat("_Seed", seed);
         stock.SetFloat("_Bare", 1f);
         paper.material = stock;
-        scraps.Add(stock);
         return piece;
     }
 
     readonly System.Collections.Generic.List<Material> scraps = new();
 
-    TMP_Text ToolTitle(string id)
-    {
-        var text = Text(id, selection, headlineFont, "", Vector2.zero,
-            new Vector2(720f, 220f), 190f, id == "Registro" ? Ink : (Color)Bone);
-        text.enableAutoSizing = true;
-        text.fontSizeMin = 110f;
-        text.fontSizeMax = 190f;
-        return text;
-    }
-
-    static RectTransform Rect(string name, Transform parent, Vector2 position, Vector2 size)
+    internal static RectTransform Rect(string name, Transform parent, Vector2 position, Vector2 size)
     {
         var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
         rect.SetParent(parent, false);
@@ -523,7 +538,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         return rect;
     }
 
-    static TMP_Text Text(string name, Transform parent, TMP_FontAsset font, string value, Vector2 position,
+    internal static TMP_Text Text(string name, Transform parent, TMP_FontAsset font, string value, Vector2 position,
         Vector2 size, float fontSize, Color color)
     {
         var text = Rect(name, parent, position, size).gameObject.AddComponent<TextMeshProUGUI>();
@@ -540,6 +555,7 @@ public sealed class BackpackPresentation : MonoBehaviour
     void OnDestroy()
     {
         if (denim) Destroy(denim);
+        stain?.Dispose();
         if (backdrop) Destroy(backdrop);
         if (cutline) Destroy(cutline);
         foreach (var stock in scraps) Destroy(stock);

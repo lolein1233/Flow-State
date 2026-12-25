@@ -1,25 +1,17 @@
-using TMPro;
 using UnityEngine;
 
+// Saca y guarda el reproductor, y maneja la música del juego: canción, volumen y pausa.
 public class DiegeticMusicPlayer : MonoBehaviour
 {
     [Header("Referencias")]
     public FPSController fps;
     public Transform cameraTransform;
+    [Tooltip("El aparato viejo de la escena: sólo marca dónde va colgado el nuevo.")]
     public GameObject deviceRoot;
-    public TMP_Text titleText;
-    public TMP_Text statusText;
-    public TMP_Text bpmText;
-    public TMP_Text trackText;
-    public TMP_Text padText;
-    public TMP_Text hintText;
-    public AudioSource audioSource;
 
     [Header("Input")]
     public KeyCode toggleKey = KeyCode.M;
     public KeyCode playKey = KeyCode.P;
-    public KeyCode bpmUpKey = KeyCode.UpArrow;
-    public KeyCode bpmDownKey = KeyCode.DownArrow;
 
     [Header("Pose diegetica")]
     public Vector3 shownLocalPosition = new Vector3(-0.32f, -0.025f, 0.72f);
@@ -34,23 +26,14 @@ public class DiegeticMusicPlayer : MonoBehaviour
     public bool applyCameraZoom = true;
     public float openFovOffset = -4f;
 
-    [Header("Maqueta musical")]
-    [Range(60, 180)] public int bpm = 92;
-    public string[] tracks =
-    {
-        "LoFi Kick",
-        "Neon Snare",
-        "Brick Hat",
-        "Spray Bass"
-    };
+    const int Loudest = 10;
 
+    ReproductorMP3 device;
+    AudioSource music;
+    float usualVolume;
+    int song, volume = Loudest / 2;
     bool isOpen;
-    bool isPlaying;
-    int selectedTrack;
     float openAmount;
-    float currentFovOffset;
-    float pulseTimer;
-    AudioClip previewClip;
 
     void Awake()
     {
@@ -61,15 +44,7 @@ public class DiegeticMusicPlayer : MonoBehaviour
             cameraTransform = Camera.main.transform;
 
         if (deviceRoot != null)
-        {
-            openAmount = deviceRoot.activeSelf ? 1f : 0f;
-            deviceRoot.SetActive(openAmount > 0.001f);
-        }
-
-        RefreshWorldSpaceCanvases();
-
-        EnsureAudioSource();
-        UpdateTexts();
+            deviceRoot.SetActive(false);
     }
 
     void Update()
@@ -87,31 +62,26 @@ public class DiegeticMusicPlayer : MonoBehaviour
             HandleDeviceInput();
 
         UpdateDevicePose();
-        UpdateCameraZoom();
-        UpdateAudioPulse();
+
+        if (fps != null)
+            fps.SetMusicPlayerFovOffset(applyCameraZoom ? openFovOffset * GetEasedOpenAmount() : 0f);
     }
 
     void OnDisable()
     {
-        ClearCameraZoom();
-    }
-
-    void OnDestroy()
-    {
-        ClearCameraZoom();
+        if (fps == null) return;
+        fps.SetMusicPlayerFovOffset(0f);
+        fps.arrowsBusy = false;
     }
 
     void SetOpen(bool value)
     {
+        if (value && !Prepare()) return;
         isOpen = value;
-
-        if (deviceRoot != null && isOpen)
-        {
-            deviceRoot.SetActive(true);
-            RefreshWorldSpaceCanvases();
-        }
-
-        UpdateTexts();
+        if (fps != null) fps.arrowsBusy = value;
+        if (!value) return;
+        device.gameObject.SetActive(true);
+        device.Open();
     }
 
     public void ShowDevice()
@@ -129,217 +99,97 @@ public class DiegeticMusicPlayer : MonoBehaviour
         return isOpen;
     }
 
-    void HandleDeviceInput()
+    // Se arma la primera vez que se saca: quien no lo usa no lo paga.
+    bool Prepare()
     {
-        if (Input.GetKeyDown(playKey))
+        if (device == null)
         {
-            isPlaying = !isPlaying;
-            UpdateTexts();
+            var model = Resources.Load<ReproductorMP3>("Reproductor/Reproductor");
+            var hand = deviceRoot != null ? deviceRoot.transform.parent : cameraTransform;
+            if (model == null || hand == null) return false;
+            device = Instantiate(model, hand, false);
         }
 
-        if (Input.GetKeyDown(bpmUpKey))
+        if (music == null)
         {
-            bpm = Mathf.Clamp(bpm + 2, 60, 180);
-            UpdateTexts();
-        }
-
-        if (Input.GetKeyDown(bpmDownKey))
-        {
-            bpm = Mathf.Clamp(bpm - 2, 60, 180);
-            UpdateTexts();
-        }
-
-        for (int i = 0; i < Mathf.Min(4, tracks.Length); i++)
-        {
-            if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i)))
+            // La música de la escena; donde no hay, el reproductor trae la suya.
+            var scene = GameObject.Find("Audio Source");
+            music = scene != null ? scene.GetComponent<AudioSource>() : null;
+            if (music == null)
             {
-                selectedTrack = i;
-                TriggerPreviewSound();
-                UpdateTexts();
+                music = new GameObject("Música del reproductor").AddComponent<AudioSource>();
+                music.playOnAwake = false;
+                music.loop = true;
+                music.volume = 0.12f;
+            }
+            usualVolume = music.volume;
+            song = System.Array.FindIndex(device.canciones, c => c.clip == music.clip);
+            if (song < 0)
+            {
+                song = 0;
+                if (music.clip == null) music.clip = device.canciones[0].clip;
             }
         }
+        return true;
+    }
+
+    void HandleDeviceInput()
+    {
+        if (Input.GetKeyDown(playKey)) TogglePlay();
+        if (Input.GetKeyDown(KeyCode.RightArrow)) Skip(1);
+        if (Input.GetKeyDown(KeyCode.LeftArrow)) Skip(-1);
+        if (Input.GetKeyDown(KeyCode.UpArrow)) Turn(1);
+        if (Input.GetKeyDown(KeyCode.DownArrow)) Turn(-1);
+    }
+
+    void TogglePlay()
+    {
+        device.Press(Vector2.zero);
+        if (music.isPlaying) music.Pause();
+        else music.Play();
+    }
+
+    void Skip(int step)
+    {
+        device.Press(new Vector2(step, 0f));
+        int count = device.canciones.Length;
+        song = (song + step + count) % count;
+        // Sin comprimir, cada canción pesa decenas de megas: sólo queda cargada la que suena.
+        var last = music.clip;
+        music.clip = device.canciones[song].clip;
+        if (last != null && last != music.clip) last.UnloadAudioData();
+        music.Play();
+    }
+
+    void Turn(int step)
+    {
+        device.Press(new Vector2(0f, step));
+        volume = Mathf.Clamp(volume + step, 0, Loudest);
+        music.volume = Mathf.Clamp01(usualVolume * volume * 2f / Loudest);
     }
 
     void UpdateDevicePose()
     {
-        if (deviceRoot == null)
+        if (device == null || !device.gameObject.activeSelf)
             return;
 
-        float target = isOpen ? 1f : 0f;
-        openAmount = Mathf.MoveTowards(openAmount, target, openSmooth * Time.deltaTime);
-
-        if (openAmount <= 0.001f && !isOpen)
+        openAmount = Mathf.MoveTowards(openAmount, isOpen ? 1f : 0f, openSmooth * Time.deltaTime);
+        if (openAmount <= 0f && !isOpen)
         {
-            deviceRoot.SetActive(false);
+            device.gameObject.SetActive(false);
             return;
         }
 
-        if (!deviceRoot.activeSelf)
-        {
-            deviceRoot.SetActive(true);
-            RefreshWorldSpaceCanvases();
-        }
-
+        device.Tick(music, song, volume / (float)Loudest, Time.deltaTime);
         float eased = GetEasedOpenAmount();
-        deviceRoot.transform.localPosition = Vector3.Lerp(hiddenLocalPosition, shownLocalPosition, eased);
-        deviceRoot.transform.localRotation = Quaternion.Slerp(Quaternion.Euler(hiddenLocalEuler), Quaternion.Euler(shownLocalEuler), eased);
-
-        float pulse = isPlaying ? Mathf.Sin(Time.time * 8f) * 0.018f : 0f;
-        float scale = Mathf.Lerp(hiddenScale, shownScale, eased) + pulse;
-        deviceRoot.transform.localScale = Vector3.one * scale;
-    }
-
-    void UpdateCameraZoom()
-    {
-        if (!applyCameraZoom || fps == null)
-        {
-            ClearCameraZoom();
-            return;
-        }
-
-        currentFovOffset = openFovOffset * GetEasedOpenAmount();
-
-        if (Mathf.Abs(currentFovOffset) < 0.01f && !isOpen)
-            currentFovOffset = 0f;
-
-        fps.SetMusicPlayerFovOffset(currentFovOffset);
+        var held = device.transform;
+        held.localPosition = Vector3.Lerp(hiddenLocalPosition, shownLocalPosition, eased);
+        held.localRotation = Quaternion.Slerp(Quaternion.Euler(hiddenLocalEuler), Quaternion.Euler(shownLocalEuler), eased);
+        held.localScale = Vector3.one * (Mathf.Lerp(hiddenScale, shownScale, eased) * (1f + 0.02f * device.Beat));
     }
 
     float GetEasedOpenAmount()
     {
         return openAmount * openAmount * (3f - 2f * openAmount);
-    }
-
-    void ClearCameraZoom()
-    {
-        if (fps != null)
-            fps.SetMusicPlayerFovOffset(0f);
-
-        currentFovOffset = 0f;
-    }
-
-    void UpdateAudioPulse()
-    {
-        if (!isPlaying || audioSource == null)
-            return;
-
-        pulseTimer -= Time.deltaTime;
-
-        if (pulseTimer > 0f)
-            return;
-
-        pulseTimer = 60f / Mathf.Max(1, bpm);
-        TriggerPreviewSound();
-    }
-
-    void TriggerPreviewSound()
-    {
-        EnsureAudioSource();
-
-        if (audioSource == null)
-            return;
-
-        if (previewClip == null)
-            previewClip = BuildPreviewClip();
-
-        audioSource.pitch = Mathf.Lerp(0.8f, 1.35f, selectedTrack / 3f);
-        audioSource.PlayOneShot(previewClip, 0.18f);
-    }
-
-    void EnsureAudioSource()
-    {
-        if (audioSource != null)
-            return;
-
-        if (deviceRoot != null)
-            audioSource = deviceRoot.GetComponent<AudioSource>();
-
-        if (audioSource == null && deviceRoot != null)
-            audioSource = deviceRoot.AddComponent<AudioSource>();
-
-        if (audioSource != null)
-        {
-            audioSource.playOnAwake = false;
-            audioSource.spatialBlend = 0.1f;
-        }
-    }
-
-    void RefreshWorldSpaceCanvases()
-    {
-        if (deviceRoot == null || Camera.main == null)
-            return;
-
-        Canvas[] canvases = deviceRoot.GetComponentsInChildren<Canvas>(true);
-
-        foreach (Canvas canvas in canvases)
-        {
-            if (canvas != null && canvas.renderMode == RenderMode.WorldSpace)
-            {
-                canvas.worldCamera = Camera.main;
-                canvas.enabled = false;
-                canvas.enabled = true;
-            }
-        }
-
-        Canvas.ForceUpdateCanvases();
-    }
-
-    AudioClip BuildPreviewClip()
-    {
-        const int sampleRate = 22050;
-        int sampleCount = Mathf.RoundToInt(sampleRate * 0.09f);
-        float[] samples = new float[sampleCount];
-        float frequency = 110f + selectedTrack * 55f;
-
-        for (int i = 0; i < sampleCount; i++)
-        {
-            float t = i / (float)sampleRate;
-            float envelope = Mathf.Exp(-t * 28f);
-            samples[i] = Mathf.Sin(2f * Mathf.PI * frequency * t) * envelope;
-        }
-
-        AudioClip clip = AudioClip.Create("MusicDevicePreview", sampleCount, 1, sampleRate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
-    void UpdateTexts()
-    {
-        if (titleText != null)
-            titleText.text = "FLOWBOX-01";
-
-        if (statusText != null)
-            statusText.text = isPlaying ? "PLAYING  /  LIVE LOOP" : "STANDBY  /  SKETCH";
-
-        if (bpmText != null)
-            bpmText.text = bpm + " BPM";
-
-        if (trackText != null)
-            trackText.text = BuildTrackList();
-
-        if (padText != null)
-            padText.text = "1  2  3  4";
-
-        if (hintText != null)
-            hintText.text = "[M] guardar  [P] play  [1-4] pads  [UP/DOWN] bpm";
-    }
-
-    string BuildTrackList()
-    {
-        if (tracks == null || tracks.Length == 0)
-            return "No tracks";
-
-        string result = "";
-
-        for (int i = 0; i < tracks.Length; i++)
-        {
-            string prefix = i == selectedTrack ? "> " : "  ";
-            result += prefix + tracks[i];
-
-            if (i < tracks.Length - 1)
-                result += "\n";
-        }
-
-        return result;
     }
 }

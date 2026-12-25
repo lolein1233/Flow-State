@@ -14,6 +14,8 @@ Shader "FLOWSTATE/UI/Ficha papel"
         _Main ("Pintura", Color) = (.957,.18,.439,1)
         _Edge ("Borde", Color) = (.478,.059,.235,1)
         _Shine ("Brillo", Color) = (1,.667,.776,1)
+        _Splat ("Pintura de las teclas usadas y del rastro", Color) = (.306,.918,.769,1)
+        _Route ("Rastro al objetivo: desde, hasta, altura y segundos (-1 no hay)", Vector) = (0,0,0,-1)
     }
     SubShader
     {
@@ -30,9 +32,11 @@ Shader "FLOWSTATE/UI/Ficha papel"
             #include "Tinta.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _Size, _Main, _Edge, _Shine;
+                float4 _Size, _Main, _Edge, _Shine, _Splat, _Route;
                 float _Beat, _Leave, _Reduced, _Seed, _Bare;
             CBUFFER_END
+            // Una mancha por tecla usada: lugar, segundos desde el golpe y semilla (0 no hay).
+            float4 _Hits[6];
 
             struct Corner { float3 at:POSITION; float4 tint:COLOR; float2 uv:TEXCOORD0; };
             struct Varyings { float4 positionCS:SV_POSITION; float4 tint:COLOR; float2 uv:TEXCOORD0; };
@@ -68,6 +72,23 @@ Shader "FLOWSTATE/UI/Ficha papel"
                 float whole = a+below.a*(1-a);
                 below.rgb = whole > .0001 ? (c*a+below.rgb*below.a*(1-a))/whole : c;
                 below.a = whole;
+            }
+
+            // Reventón de pintura: lenguas desparejas y gotas que salen volando. Hacia abajo es corto, para no tapar la palabra. Positivo adentro.
+            float burstOf(float2 p, float age, float seed)
+            {
+                p.y *= p.y < 0 ? 1.75 : 1;
+                float grow = 1-exp(-11*age), turn = atan2(p.y,p.x);
+                float tongue = pow(saturate(.5+.5*sin(turn*5+seed*2.3)),5)*(.5+.5*sin(turn*2+seed))+.5*pow(saturate(.5+.5*sin(turn*7-seed*1.7)),7);
+                float paint = 47*grow*(.86+.07*sin(turn*3+seed)+.62*tongue)-length(p*float2(.74,1.06));
+                [loop] for (int k=0; k<7; k++)
+                {
+                    float h = hash(float2(k+3,seed*7)), s, c;
+                    sincos(k*.9+seed+h*.7,s,c);
+                    float2 at = float2(c*1.1,s)*(38+52*h*grow+10*k%3*grow);
+                    paint = max(paint,(3+6*hash(float2(seed,k)))*smoothstep(0,.05,age)-length(p-at));
+                }
+                return paint;
             }
 
             half4 Frag(Varyings i) : SV_Target
@@ -108,6 +129,39 @@ Shader "FLOWSTATE/UI/Ficha papel"
                     float3 tone = lerp(_Edge.rgb,_Main.rgb,.35+.65*deep);
                     tone = lerp(tone,_Shine.rgb,.7*deep*smoothstep(.62,.7,noise(p*.05+3))*(1-frame(g+float2(-.004,.012),whole,burst,fallen,dx,dy)));
                     o.rgb = lerp(o.rgb,tone,here*saturate(burst*4-.4));
+                }
+
+                // Lo que el jugador ya usó queda pintado, aunque se salga del papel.
+                float inside = saturate(min(front,back)/pixel+.5);
+                [loop] for (int n=0; n<6; n++)
+                {
+                    float4 hit = _Hits[n];
+                    if (hit.w < .5 || abs(p.x-hit.x) > 150) continue;
+                    float2 q = p-hit.xy;
+                    float splat = burstOf(q,hit.z,hit.w);
+                    Over(o,_Edge.rgb*.4,saturate((burstOf(q-float2(3,-4),hit.z,hit.w)+2)/pixel+.5)*inside);
+                    float3 wet = lerp(_Splat.rgb*.72,_Splat.rgb,smoothstep(-.35,.25,q.y/60+.5*(noise(q*.05+hit.w)-.5)));
+                    wet = lerp(wet,1,.75*smoothstep(9,12,splat)*smoothstep(.6,.66,noise(q*.045+hit.w*3))*step(0,q.y));
+                    Over(o,wet,saturate(splat/pixel+.5)*inside);
+                }
+                // Lo que hace esa tecla, en chico: sale un rastro, corre ondeando y revienta en el blanco.
+                if (_Route.z > 0 && _Route.w >= 0)
+                {
+                    float go = saturate(_Route.w/.75), run = _Route.x+(_Route.y-_Route.x)*(1-(1-go)*(1-go)), fade = 1-smoothstep(2.1,2.6,_Route.w);
+                    float lane = _Route.z+9*sin(p.x*.045-_Beat*3*live)*smoothstep(0,40,p.x-_Route.x)*smoothstep(0,40,_Route.y-p.x);
+                    float x = clamp(p.x,_Route.x+6,max(_Route.x+6,run-6)), trail = (5.2+2.2*sin(p.x*.09-_Beat*7*live)+6*exp(-pow((p.x-run+9)/11,2))*(1-go))-length(float2(p.x-x,p.y-lane));
+                    float land = _Route.w-.72, away_ = length(p-float2(_Route.y,_Route.z));
+                    if (land > 0)
+                    {
+                        float swell = 1+.7*exp(-7*land)*cos(land*19);
+                        trail = max(trail,8*swell-away_);
+                        trail = max(trail,3.6-abs(away_-21*swell));
+                        float2 arm = abs(p-float2(_Route.y,_Route.z));
+                        trail = max(trail,min(2.6-min(arm.x,arm.y),min(max(arm.x,arm.y)-24*swell,33*swell-max(arm.x,arm.y))));
+                    }
+                    Over(o,_Edge.rgb*.4,saturate((trail+3)/pixel+.5)*fade*inside);
+                    Over(o,_Splat.rgb,saturate(trail/pixel+.5)*fade*inside);
+                    if (land > 0) Over(o,_Splat.rgb,saturate((4*(1-land*1.6)-abs(away_-21-95*land))/pixel+.5)*saturate(1-land*1.6)*inside);
                 }
 
                 // El brochazo: gordo al apoyar, con carga dispareja, siempre dentro del margen de abajo.

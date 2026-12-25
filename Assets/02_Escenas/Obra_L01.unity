@@ -877,8 +877,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1.6500092, y: 3.3850937, z: 0.5}
-  m_Center: {x: -1.875, y: -0.69577694, z: 0.14343739}
+  m_Size: {x: 5.513954, y: 4.0177717, z: 0.5}
+  m_Center: {x: 0.056972504, y: -0.37943792, z: 0.14343739}
 --- !u!114 &3416256
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -16524,7 +16524,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1f97a34e19e468f4885edf391424b552, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  ledgeSpeed: 2.7
+  ledgeSpeed: 1.55
   ledgeHop: 3.4
   ledgeLeap: 3.2
   speed: 5
@@ -16639,7 +16639,7 @@ MonoBehaviour:
   highVaultDuration: 0.84
   lowVaultArcHeight: 0.32
   highVaultArcHeight: 0.78
-  wallTopOutDuration: 1.1
+  wallTopOutDuration: 1.45
   wallTopOutArcHeight: 0.04
   wallTopOutForwardOffset: 0.85
   wallTopOutVerticalStart: 0.16
@@ -16650,8 +16650,8 @@ MonoBehaviour:
   requireClimbableMarker: 1
   dropClimbKey: 306
   climbDetectDistance: 1.15
-  climbMoveSpeed: 2.15
-  climbSideSpeed: 1.65
+  climbMoveSpeed: 1.85
+  climbSideSpeed: 1.45
   climbSurfaceOffset: 0.45
   climbSnapSpeed: 12
   climbTopProbeHeight: 1.65
@@ -75847,7 +75847,7 @@ MonoBehaviour:
   objective: {fileID: 1292162260}
   letraTitulos: {fileID: 11400000, guid: 2e2a21d24a8116b43be62f49d579b1f8, type: 2}
   letraContenido: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
-  letraFichas: {fileID: 11400000, guid: 4d8de2fdadc41a8439b886f81ca2980e, type: 2}
+  letraFichas: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
   letraRotulos: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
   wayfinder: {fileID: 1343877532}
   maikolCan: {fileID: 1030502320, guid: c54f65d10140dec41957440999a88afa, type: 3}
@@ -146457,7 +146457,7 @@ MonoBehaviour:
   modelo: {fileID: 1448812234}
   burbuja: {fileID: 750938043}
   sonido: {fileID: 8300000, guid: bc147d8ff11bb5d4884fea5fb03b13c9, type: 3}
-  rotulo: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
+  rotulo: {fileID: 11400000, guid: b0464b90868afa644ab7cb5ef4ae165d, type: 2}
   accion: Tomar banano
   nombre: "L\xC1PICES"
   uso: "Sirven para poner tags en zonas m\xE1s complejas y tener mayor control de
@@ -180388,7 +180388,7 @@ MonoBehaviour:
   modelo: {fileID: 1676417430}
   burbuja: {fileID: 174187838}
   sonido: {fileID: 8300000, guid: bc147d8ff11bb5d4884fea5fb03b13c9, type: 3}
-  rotulo: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
+  rotulo: {fileID: 11400000, guid: b0464b90868afa644ab7cb5ef4ae165d, type: 2}
   accion: Tomar rodillo
   nombre: RODILLO
   uso: Sirve para marcar un mayor grosor y rellenar espacios grandes.
@@ -255977,7 +255977,7 @@ MonoBehaviour:
   practiceWalls:
   - {fileID: 49586717}
   - {fileID: 1226351743}
-  rotulo: {fileID: 11400000, guid: 2769ec377bf8b784881fd63a6929ed30, type: 2}
+  rotulo: {fileID: 11400000, guid: b0464b90868afa644ab7cb5ef4ae165d, type: 2}
   uso: Lleva tus latas de graffiti. Sirven para rellenar, sombrear y pintar piezas
     grandes.
   diferencia: "Cubren r\xE1pido y pintan a distancia."
@@ -374452,8 +374452,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1.7000735, y: 3.5650864, z: 0.5}
-  m_Center: {x: 1.8200696, y: -0.6057787, z: 0.14343834}
+  m_Size: {x: 4.995281, y: 4.0031214, z: 0.5}
+  m_Center: {x: 0.17246537, y: -0.3867612, z: 0.14343871}
 --- !u!114 &1481260135
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -416369,7 +416369,7 @@ Transform:
   m_GameObject: {fileID: 1657907665}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0, y: 2.46, z: 4.13}
+  m_LocalPosition: {x: -0, y: 2.04, z: 4.13}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

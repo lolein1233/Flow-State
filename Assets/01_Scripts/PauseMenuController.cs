@@ -632,8 +632,8 @@ public sealed class PauseMenuController : MonoBehaviour
         {
             { KeyLabel(music != null ? music.toggleKey : KeyCode.M), "Abrir / guardar el reproductor" },
             { KeyLabel(music != null ? music.playKey : KeyCode.P), "Reproducir / pausar música (abierto)" },
-            { "1 / 2 / 3 / 4", "Elegir pista (reproductor abierto)" },
-            { "↑ / ↓", "Subir / bajar BPM (abierto)" },
+            { "← / →", "Cambiar de canción (abierto)" },
+            { "↑ / ↓", "Subir / bajar volumen (abierto)" },
             { "CLIC DERECHO", "Fijar / soltar un objetivo cercano" },
             { "F / FUERA GRAFFITI", "Sentarte / levantarte para una pose" }
         });

@@ -1,44 +1,58 @@
-// El fondo de la mochila: la pintura del útil elegido se vuelca desde una esquina, hace un charco detrás de la mochila y corre hasta su nombre.
-// Es una sola masa líquida. Al cambiar de útil, el color nuevo brota de su boca y tapa al anterior.
+// La mancha de graffiti detrás de la mochila. ManchaViva la pinta de verdad, pasada por pasada, sobre un lienzo;
+// aquí están las dos partes: mostrar el lienzo sobre el juego y rociar un tramo de spray en él.
 Shader "FLOWSTATE/Graffiti/Mochila · Tinta"
 {
     Properties
     {
         [PerRendererData] _MainTex ("Papel", 2D) = "white" {}
-        _Veil ("Velo sobre el juego", Color) = (.086,.047,.125,.72)
-        _Body ("Pintura", Color) = (.08,.5,.42,1)
-        _Light ("Brillo", Color) = (.31,.92,.77,1)
-        _Edge ("Borde", Color) = (.04,.31,.27,1)
-        _Body2 ("Pintura anterior", Color) = (.08,.5,.42,1)
-        _Light2 ("Brillo anterior", Color) = (.31,.92,.77,1)
-        _Edge2 ("Borde anterior", Color) = (.04,.31,.27,1)
-        _Spout ("De dónde brota (xy) y cuánto avanzó (z)", Vector) = (300,100,1,0)
-        _Pour ("Vertido", Range(0,1)) = 1
-        _Tongue ("Lengua hacia el nombre", Range(0,1)) = 1
-        _Fall ("Chorreos", Range(0,1)) = 1
+        _Veil ("Velo sobre el juego", Color) = (.086,.047,.125,.8)
+        [HideInInspector] _Lienzo ("Mancha", 2D) = "black" {}
+        [HideInInspector] _Anterior ("Mancha anterior", 2D) = "black" {}
+        _Queda ("Cuánto queda de la anterior", Range(0,1)) = 0
+        _Punta ("Chorro: lugar (xy) y fuerza (z)", Vector) = (0,0,0,0)
+        _Niebla ("Color del chorro", Color) = (1,1,1,1)
         _Clock ("Reloj", Float) = 0
         _Scale ("Encuadre (xy) e inclinación (zw)", Vector) = (1,1,0,0)
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True" }
-        Blend SrcAlpha OneMinusSrcAlpha
-        Cull Off ZWrite Off ZTest [unity_GUIZTestMode]
+        Cull Off ZWrite Off
+        HLSLINCLUDE
+        #pragma target 3.5
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        // Lo que abarca el lienzo, en píxeles de la pantalla de referencia: un poco más que ella.
+        static const float2 Canvas = float2(2112,1188);
+        float hash(float2 p) { float3 h = frac(p.xyx*float3(.1031,.1030,.0973)); h += dot(h,h.yzx+33.33); return frac((h.x+h.y)*h.z); }
+        float noise(float2 p)
+        {
+            float2 c = floor(p), f = frac(p);
+            f = f*f*(3-2*f);
+            return lerp(lerp(hash(c),hash(c+float2(1,0)),f.x),lerp(hash(c+float2(0,1)),hash(c+1),f.x),f.y);
+        }
+        // Gotitas redondas de lata, una por casilla: más ralas mientras más lejos del chorro cae su centro.
+        float2 grano(float2 p, float cell, float seed, out float size)
+        {
+            float2 id = floor(p/cell);
+            float h = hash(id+seed);
+            size = cell*(.08+.3*h*h);
+            return (id+.32+.36*float2(hash(id+seed+3),hash(id+seed+5)))*cell;
+        }
+        ENDHLSL
+
         Pass
         {
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZTest [unity_GUIZTestMode]
             HLSLPROGRAM
-            #pragma target 3.0
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-
+            TEXTURE2D(_Lienzo); TEXTURE2D(_Anterior);
             CBUFFER_START(UnityPerMaterial)
-                float4 _Veil, _Body, _Light, _Edge, _Body2, _Light2, _Edge2, _Spout, _Scale;
-                float _Pour, _Tongue, _Fall, _Clock;
+                float4 _Veil, _Punta, _Niebla, _Scale;
+                float _Queda, _Clock;
             CBUFFER_END
-
             struct Varyings { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; half alpha : COLOR; };
-
             Varyings Vert(float3 at : POSITION, float2 uv : TEXCOORD0, half4 color : COLOR)
             {
                 Varyings o;
@@ -47,90 +61,89 @@ Shader "FLOWSTATE/Graffiti/Mochila · Tinta"
                 o.alpha = color.a;
                 return o;
             }
-
-            float hash(float2 p) { float3 h = frac(p.xyx*float3(.1031,.1030,.0973)); h += dot(h,h.yzx+33.33); return frac((h.x+h.y)*h.z); }
-            float noise(float2 p)
+            float4 Pintura(float2 p)
             {
-                float2 c = floor(p), f = frac(p);
-                f = f*f*(3-2*f);
-                return lerp(lerp(hash(c),hash(c+float2(1,0)),f.x),lerp(hash(c+float2(0,1)),hash(c+1),f.x),f.y);
+                float2 uv = p/Canvas+.5;
+                float4 old = SAMPLE_TEXTURE2D_LOD(_Anterior,sampler_LinearClamp,uv,0)*_Queda, now = SAMPLE_TEXTURE2D_LOD(_Lienzo,sampler_LinearClamp,uv,0);
+                return now+old*(1-now.a);
             }
-            float melt(float a, float b, float k) { float h = saturate(.5+.5*(a-b)/k); return lerp(b,a,h)+k*h*(1-h); }
-            // Tramo de grosor variable entre dos puntos. Positivo adentro.
-            float run(float2 p, float2 a, float2 b, float from, float to)
-            {
-                float2 v = b-a;
-                float t = saturate(dot(p-a,v)/max(dot(v,v),1));
-                return lerp(from,to,t)-length(p-a-v*t);
-            }
-
-            static const float3 Drips[3] = { float3(-40,150,15), float3(395,215,20), float3(640,95,12) };
-            static const float3 Drops[12] = { float3(-250,310,17), float3(-205,362,8), float3(-318,262,7), float3(-300,-235,13), float3(-372,-190,7), float3(-235,-318,8),
-                float3(905,-210,16), float3(872,-292,8), float3(840,90,9), float3(120,470,9), float3(-930,-62,10), float3(-820,-88,6) };
-
-            // Pintura en píxeles de la pantalla de referencia: positiva adentro.
-            float field(float2 p)
-            {
-                float pour = 1-pow(1-saturate(_Pour*1.5),3), spread = 1-pow(1-saturate(_Pour*1.35-.35),2), tongue = 1-pow(1-_Tongue,2);
-                float sway = 5*sin(_Clock*.9+p.x*.006);
-                float2 q = p-float2(310,4);
-                q = float2(.978*q.x-.208*q.y,.208*q.x+.978*q.y);
-                float2 size = float2(520,398)*lerp(.05,1,spread);
-                float f = (1-length(q/size))*min(size.x,size.y)+(66*(noise(p*.0052+3)-.5)+30*(noise(p*.0135+9)-.5))*spread+sway*.6;
-                f = melt(f,run(p,float2(1010,620),lerp(float2(1010,620),float2(560,240),pour),150,112)-14*noise(p*.011+20),90);
-                if (_Tongue > 0)
-                {
-                    float2 tip = lerp(float2(-60,60),float2(-890,104),tongue);
-                    float wave = 16*sin(p.x*.0078+1.2)+9*sin(p.x*.021);
-                    f = melt(f,run(p-float2(0,wave),float2(-60,60),tip,112,74)+22*(noise(p*.014+31)-.5)+sway*.4,84);
-                }
-                [unroll] for (int i=0; i<3; i++)
-                {
-                    float fall = saturate(_Fall*1.5-.25*i), len = Drips[i].y*fall*(2-fall), thick = Drips[i].z*smoothstep(0,.3,fall);
-                    float2 d = p-float2(Drips[i].x+3*sin(p.y*.02+i),-318);
-                    f = melt(f,max(thick*.68-length(float2(d.x,max(d.y,0)+min(d.y+len,0))),thick-length((d+float2(0,len))*float2(1,.86))),34);
-                }
-                [unroll] for (int j=0; j<12; j++)
-                    f = max(f,Drops[j].z*saturate(spread*2-1)-length((p-Drops[j].xy)*float2(1,j%2 ? .84 : 1.1)));
-                return f;
-            }
-
             half4 Frag(Varyings i) : SV_Target
             {
                 float2 p = (i.uv-.5)*_Scale.xy*float2(1920,1080)+_Scale.zw*26;
-                float pixel = max(fwidth(p.x),fwidth(p.y)), f = field(p);
-                const float e = 3;
-                float2 slope = float2(field(p+float2(e,0))-f,field(p+float2(0,e))-f)/e;
-                float steep = length(slope);
-                float2 out_ = -slope/max(steep,.25);
-                pixel *= max(steep,.5);
+                float4 o = float4(_Veil.rgb*_Veil.a,_Veil.a);
+                // Sombra despegada: la mancha flota sobre el juego como el resto de los recortes.
+                float drop = .7*Pintura(p+float2(-14,18)).a;
+                o = float4(float3(.004,.002,.008)*drop,drop)+o*(1-drop);
+                float4 paint = Pintura(p);
+                o = paint+o*(1-paint.a);
+                // El chorro de la lata: niebla y gotitas que cambian cuadro a cuadro.
+                float size, away = length(p-_Punta.xy);
+                float2 speck = grano(p,11,floor(_Clock*30)*7.3,size);
+                float mist = _Punta.z*(.55*exp(-away*away/7000)+.8*step(hash(floor(p/11)+floor(_Clock*30)),.8*exp(-away*away/16000))*saturate(size-length(p-speck)+.5));
+                o = float4(_Niebla.rgb*mist,mist)+o*(1-mist);
+                return half4(o.rgb/max(o.a,.001),o.a*i.alpha);
+            }
+            ENDHLSL
+        }
 
-                // El color nuevo avanza desde la boca del útil con un frente líquido.
-                float front = _Spout.z*2100-length(p-_Spout.xy)-120*(noise(p*.007+5)-.5)-46*(noise(p*.02)-.5);
-                float fresh = _Spout.z > .999 ? 1 : saturate(front/pixel+.5);
-                float3 body = lerp(_Body2.rgb,_Body.rgb,fresh), shine = lerp(_Light2.rgb,_Light.rgb,fresh), edge = lerp(_Edge2.rgb,_Edge.rgb,fresh);
-                // La orilla del frente trae más pintura.
-                float lip = _Spout.z > .999 ? 0 : fresh*(1-smoothstep(0,26,front));
-
-                float lit = saturate(.5+.6*dot(out_,float2(-.35,.94)));
-                float ridge = saturate(f/70), roll = (1-ridge)*(1-ridge);
-                float2 drift = float2(.014,-.022)*_Clock;
-                float flow = noise(p*float2(.0042,.0066)+drift+noise(p*.011)*.9), veins = smoothstep(.4,.56,flow)*(1-smoothstep(.56,.76,flow));
-                float3 c = lerp(body,edge,.42*veins+.5*roll*(1-lit));
-                c = lerp(c,shine,.34*roll*lit);
-                // Brillos largos y cortados, cerca de la orilla y sobre las ondas de adentro.
-                float cut = noise(p*.0072+float2(.03*_Clock,4)), band = 1-smoothstep(2.4,5.2,abs(f-24-7*noise(p*.02)));
-                c = lerp(c,shine,band*smoothstep(.46,.54,cut)*(.25+.75*lit));
-                float inner = abs(flow-.61)/max(fwidth(flow),.0008);
-                c = lerp(c,shine,.5*(1-smoothstep(1.2,2.6,inner))*smoothstep(.5,.6,noise(p*.0055+17))*smoothstep(50,95,f));
-                c = lerp(c,shine,.75*lip);
-                c = lerp(edge*.55,c,smoothstep(7-pixel,7+pixel,f));
-
-                float paint = saturate(f/pixel+.5), shade = .42*smoothstep(-34,0,f);
-                float3 back = lerp(_Veil.rgb,float3(.004,.002,.008),shade);
-                float veil = max(_Veil.a,shade);
-                float alpha = paint+veil*(1-paint);
-                return half4(lerp(back,c,paint/max(alpha,.001)),alpha*i.alpha);
+        Pass
+        {
+            Blend One OneMinusSrcAlpha
+            ZTest Always
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            // Cada tramo: de dónde a dónde; color; y boquilla: medio ancho, borde irregular y si es sólo polvo.
+            float4 _Tramo[24], _Tinta[24], _Boquilla[24];
+            float _Semilla;
+            int _Tramos;
+            struct Varyings { float4 pos : SV_POSITION; float2 p : TEXCOORD0; };
+            Varyings Vert(float2 uv : TEXCOORD0)
+            {
+                Varyings o;
+                o.pos = float4(uv*2-1,0,1);
+                #if UNITY_UV_STARTS_AT_TOP
+                o.pos.y = -o.pos.y;
+                #endif
+                o.p = (uv-.5)*Canvas;
+                return o;
+            }
+            half4 Frag(Varyings i) : SV_Target
+            {
+                float2 p = i.p;
+                // El borde y el polvo dependen sólo del lugar: todos los disparos se funden en una misma mancha.
+                float ragged = 150*(noise(p*.0075+_Semilla)-.5)+46*(noise(p*.026+_Semilla)-.5)+12*(noise(p*.09)-.5), dust = hash(floor(p/1.1));
+                float4 o = 0;
+                for (int k=0; k<_Tramos; k++)
+                {
+                    float2 a = _Tramo[k].xy, v = _Tramo[k].zw-a;
+                    float wide = _Boquilla[k].x, rough = _Boquilla[k].y, inside = wide-length(p-a-v*saturate(dot(p-a,v)/max(dot(v,v),1e-3)));
+                    if (inside < -260*max(rough,_Boquilla[k].z)-2) continue;
+                    float a_;
+                    if (_Boquilla[k].z > 0)
+                    {
+                        float deep = saturate(1+(inside-wide)/(wide*1.25));
+                        a_ = step(dust,_Boquilla[k].z*deep*deep);
+                    }
+                    else
+                    {
+                        inside += rough*ragged;
+                        a_ = saturate(inside+.5);
+                        if (rough > 0)
+                        {
+                            a_ = max(a_,step(dust,.7*exp(min(inside,0)/24)));
+                            [unroll] for (int n=0; n<2; n++)
+                            {
+                                float size, cell = n ? 10 : 25;
+                                float2 at = grano(p,cell,n*41+3,size);
+                                a_ = max(a_,step(hash(floor(p/cell)+n*17+60+_Semilla),(n ? .8 : .42)*exp(min(wide-length(at-a)+ragged,0)/(n ? 34 : 62)))*saturate(size-length(p-at)+.5));
+                            }
+                        }
+                    }
+                    o = float4(_Tinta[k].rgb*a_,a_)+o*(1-a_);
+                }
+                clip(o.a-.004);
+                return o;
             }
             ENDHLSL
         }

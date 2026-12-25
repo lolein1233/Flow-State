@@ -6,23 +6,27 @@ using UnityEngine.UI;
 // The existing CanvasGroup owns visibility and none of these layers consume input.
 internal sealed class MissionSticker
 {
-    static readonly Color32 Ink = new(25, 15, 36, 255);
-    static readonly Color32 Mint = new(76, 255, 211, 255);
-    static readonly Color32 Pink = new(255, 47, 116, 255);
+    internal static readonly Color32 Ink = new(25, 15, 36, 255);
+    internal static readonly Color32 Mint = new(76, 255, 211, 255);
+    internal static readonly Color32 Pink = new(255, 47, 116, 255);
+    internal static readonly Color32 Cream = new(250, 241, 220, 255);
     static readonly Rect TornPaper = new(966f/1774, 49f/887, 798f/1774, 251f/887);
     static readonly Rect FlowTag = new(9f/1774, 11f/887, 952f/1774, 336f/887);
 
-    readonly RectTransform paper, can, tab, tag;
+    readonly RectTransform paper, can, tab, tag, band, bandEdge;
     readonly RectTransform shadow, tabShadow, tagShadow;
     readonly Transform view;
     readonly TMP_Text title, task, action;
+    readonly LetraViva titleLetters, taskLetters, actionLetters;
+    readonly LetraViva.Regla titleRule, taskRule, actionRule;
     readonly float motion;
     string previousTitle, previousTask, previousAction;
-    float age, tabAge;
+    // El destello recorre el título cada vez que cambia el paso.
+    float age, tabAge, flash = 9, bandWidth;
     Vector3 previousAngles;
     Vector2 parallax;
 
-    public MissionSticker(TMP_Text heading, TMP_Text objective, Sprite mask, Texture2D book, Camera camera, TMP_FontAsset titles = null, TMP_FontAsset content = null, TMP_FontAsset keys = null)
+    public MissionSticker(TMP_Text heading, TMP_Text objective, Sprite mask, Texture2D book, Camera camera, TMP_FontAsset titles = null, TMP_FontAsset content = null)
     {
         if (titles) heading.font = titles;
         if (content) objective.font = content;
@@ -40,13 +44,21 @@ internal sealed class MissionSticker
         Cutout("Sombra", paper, book, TornPaper, 259,-65,552,180,Ink);
         Cutout("Tinta carmín", paper, book, TornPaper, 254,-59,552,178,Pink,-1);
         Cutout("Hoja de libreta", paper, book, TornPaper, 249,-51,549,176,Color.white);
+        // Neutro grita el título en crema sobre su propia tira de tinta; Sedgwick, la mano de Maikol, escribe todo lo demás.
+        // Cada letra tiene su soporte y su tono: así las dos se leen como capas de un mismo collage.
+        bandEdge = Cutout("Canto del título", paper, book, TornPaper, 0,0,100,68,Pink).rectTransform;
+        band = Cutout("Tira del título", paper, book, TornPaper, 0,0,100,66,Ink).rectTransform;
+        band.pivot = bandEdge.pivot = new Vector2(0,.5f);
         title.transform.SetAsLastSibling();
         task.transform.SetAsLastSibling();
-        // Neutro grita el título; Sedgwick, la firma a mano, dice qué hacer; Lekton se lee de reojo y lleva las teclas.
-        Format(title, 69, 3, 432, 46, 31, Ink);
-        title.fontSizeMin = 17;
+        Format(title, 76, 20, 424, 52, 36, Cream);
+        title.fontSizeMin = 20;
         title.rectTransform.localRotation = Quaternion.Euler(0,0,1.7f);
-        Format(task, 66, -31, 452, 66, 42, Ink);
+        Format(task, 78, -29, 440, 66, 44, Ink);
+        // Por el renglón y no por el dibujo: las colas de la p no suben la línea.
+        task.alignment = TextAlignmentOptions.Left;
+        task.fontSizeMin = 30;
+        task.rectTransform.localRotation = Quaternion.Euler(0,0,.8f);
 
         tabShadow = Cutout("Sombra de pestaña", paper, book, TornPaper, 250,-142,372,78,
             new Color32(27,7,39,160),-4).rectTransform;
@@ -56,8 +68,8 @@ internal sealed class MissionSticker
         strip.anchoredPosition = new Vector2(199,-26);
         action = Object.Instantiate(objective, strip.transform, false);
         action.name = "Acción";
-        if (keys) action.font = keys;
-        Format(action, 18, -6, 342, 66, keys ? 37 : 42, Ink);
+        Format(action, 26, -8, 326, 66, 40, Ink);
+        action.fontSizeMin = 26;
         action.alignment = TextAlignmentOptions.Center;
         tagShadow = Cutout("Sombra de firma", paper, book, FlowTag, 480,-11,185,79,
             new Color32(24,6,34,155),10).rectTransform;
@@ -80,6 +92,13 @@ internal sealed class MissionSticker
         front.preserveAspect = true;
         front.raycastTarget = false;
         front.gameObject.AddComponent<MissionStickerDepth>().can = true;
+
+        titleLetters = new LetraViva(title);
+        taskLetters = new LetraViva(task);
+        actionLetters = new LetraViva(action);
+        titleRule = TitleLetter;
+        taskRule = TaskLetter;
+        actionRule = ActionLetter;
     }
 
     static RectTransform RaisedCutout(string name, Transform parent, Texture2D atlas, Rect crop,
@@ -144,19 +163,26 @@ internal sealed class MissionSticker
         if (heading != previousTitle)
         {
             age = 0;
-            title.text = previousTitle = heading;
+            titleLetters.Write(previousTitle = heading);
+            bandWidth = title.textBounds.size.x+58;
         }
-        if (message != previousTask) task.text = previousTask = message;
+        if (message != previousTask)
+        {
+            // Un porcentaje que avanza no es un paso nuevo.
+            if (previousTask == null || message.Length == 0 || previousTask.Length == 0 || message[0] != previousTask[0]) flash = 0;
+            taskLetters.Write(previousTask = message);
+        }
         if (hint != previousAction)
         {
             tabAge = 0;
-            action.text = previousAction = hint;
+            actionLetters.Write(previousAction = hint);
             // Sin pista no queda la pestaña vacía.
             tab.gameObject.SetActive(hint.Length > 0);
             tabShadow.gameObject.SetActive(hint.Length > 0);
         }
         age += Time.unscaledDeltaTime;
         tabAge += Time.unscaledDeltaTime;
+        flash += Time.unscaledDeltaTime;
         // Camera motion separates the foreground pieces from their printed
         // shadows. Clamp snaps (teleport / camera mode changes) and ease home.
         Vector3 angles = view.eulerAngles;
@@ -190,5 +216,22 @@ internal sealed class MissionSticker
         tag.localScale = Vector3.one * (1-.34f*(1-fold)*motion+.10f*Mathf.Sin(fold*Mathf.PI)*motion);
         tagShadow.anchoredPosition = new Vector2(481,-10)-parallax*.15f;
         tagShadow.localScale = tag.localScale;
+        // La tira cruza de un brochazo y el título se timbra encima; da un tirón con cada paso nuevo.
+        float swipe = motion > 0 ? Mathf.SmoothStep(0,1,age/.2f) : 1, jolt = motion*Mathf.Exp(-6*flash)*Mathf.Sin(flash*24);
+        band.anchoredPosition = new Vector2(48,-5+1.5f*bob)+parallax*.3f;
+        band.sizeDelta = new Vector2(bandWidth*swipe,66);
+        band.localRotation = Quaternion.Euler(0,0,1.7f+2.2f*jolt);
+        bandEdge.anchoredPosition = new Vector2(53,-11)+parallax*.1f;
+        bandEdge.sizeDelta = new Vector2(bandWidth*swipe,68);
+        bandEdge.localRotation = Quaternion.Euler(0,0,1.1f+jolt);
+        title.rectTransform.anchoredPosition = new Vector2(76,20+1.5f*bob)+parallax*.3f;
+        title.rectTransform.localRotation = band.localRotation;
+        titleLetters.Move(titleRule,Time.unscaledDeltaTime);
+        taskLetters.Move(taskRule,Time.unscaledDeltaTime);
+        actionLetters.Move(actionRule,Time.unscaledDeltaTime);
     }
+
+    LetraViva.Gesto TitleLetter(int i, float since) => LetraViva.Titular(i,since,age,flash,motion,parallax);
+    LetraViva.Gesto TaskLetter(int i, float since) => LetraViva.Manuscrita(i,since,age,motion);
+    LetraViva.Gesto ActionLetter(int i, float since) => LetraViva.Tecla(i,since,tabAge,motion,previousAction);
 }

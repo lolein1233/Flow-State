@@ -84,7 +84,7 @@ public sealed partial class ObraMission : MonoBehaviour
         quick = player.GetComponent<GraffitiQuickPainter>();
         aim = player.GetComponent<GraffitiRaycastUI>();
         TextFont = objective.font;
-        sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido, letraFichas);
+        sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido);
         sequence = new ObraSequence(player, view, TextFont, notice, sprayCut, transform.position);
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
         primerLabels = new string[primerWalls.Length][];

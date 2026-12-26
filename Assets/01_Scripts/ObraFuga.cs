@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Tras el cartel: bajar por donde se subió, toparse con los guardias antes del piso 3 y escapar por el andamio lateral.
+// Tras el cartel: bajar por donde se subió, toparse con los obreros del turno de noche antes del piso 3 y escapar por el andamio lateral.
 public sealed partial class ObraMission
 {
     [Header("Bajada y fuga")]
@@ -19,12 +19,13 @@ public sealed partial class ObraMission
     [SerializeField] Transform bajadaCartel;
     [Tooltip("Tablones y rampas del andamio lateral, desde el salto hasta el patio.")]
     [SerializeField] Transform[] fugaAndamio;
+    [Tooltip("Vallas del andamio: la que se salta cae detrás del jugador y hace tropezar a los guardias.")]
+    [SerializeField] Collider[] vallas = System.Array.Empty<Collider>();
 
     readonly List<ObraGuardia> guards = new();
     readonly List<Vector3> prints = new();
     readonly List<Vector3> lane = new();
     AudioClip whistle;
-    Material uniform;
     int checkpointLane;
     float alarmAt = float.NegativeInfinity, caughtAt = float.NegativeInfinity;
     bool caughtInside;
@@ -43,11 +44,10 @@ public sealed partial class ObraMission
         if (!CanEscape) { recovery = ladder; ResetToCheckpoint(); return; }
         routeIndex = interior.Length-2;
         prints.Clear();
-        // El turno de día ya se fue: en los pisos altos sólo quedan los guardias.
+        // El turno de día ya se fue: en los pisos altos sólo queda la pareja del turno de noche.
         for (int i=2; i<workers.Length; i++) workers[i].gameObject.SetActive(false);
         whistle = Whistle();
-        uniform = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color32(24,34,66,255) };
-        for (int i=0; i<2; i++) guards.Add(new ObraGuardia(workers[0],site,uniform,whistle,i*2.4f));
+        for (int i=0; i<2; i++) guards.Add(new ObraGuardia(reparto.obreros[i],site,whistle,i*2.4f));
         guards[0].Watch(puestosGuardias[0],puestosGuardias[1]);
         guards[1].Watch(puestosGuardias[2],puestosGuardias[2]);
     }
@@ -95,7 +95,7 @@ public sealed partial class ObraMission
     {
         if (player.IsGraffitiMode()) player.ExitGraffitiMode();
         foreach (var guard in guards) guard.Show(false);
-        sequence.ShowEncounter(encuentro,arranque,workers[0],uniform,whistle);
+        sequence.ShowEncounter(encuentro,arranque,whistle);
     }
 
     // Lo que sigue a la película: él ya corre y ellos doblan la esquina.
@@ -141,6 +141,7 @@ public sealed partial class ObraMission
     {
         if (atGroundAfterSign) { LeaveYard(); return; }
         LeavePrint();
+        DropFences();
         bool caught = false;
         bool hold = Time.time-alarmAt < 1.1f || Time.time-caughtAt < Grace;
         float lowest = fugaAndamio[fugaAndamio.Length-1].position.y+6;
@@ -187,9 +188,62 @@ public sealed partial class ObraMission
         if (CurrentStep != Step.Evade || atGroundAfterSign || guards.Count == 0) return;
         caughtAt = Time.time;
         prints.Clear();
+        RaiseFences();
         routeIndex = Mathf.Max(0,checkpointLane-(lane.Count-fugaAndamio.Length));
         var known = lane.GetRange(0,checkpointLane);
         for (int i=0; i<guards.Count; i++) guards[i].Regroup(known,16+5*i);
+    }
+
+    // Una valla volteada: de dónde salió, hacia dónde cae y a quién ya hizo tropezar.
+    sealed class Caida { public Collider fence; public Vector3 home, foot, axis; public Quaternion rest; public float at = -1; public int tripped; }
+    readonly List<Caida> drops = new();
+    const float DropSeconds = .42f;
+
+    void DropFences()
+    {
+        if (drops.Count == 0)
+            foreach (var fence in vallas)
+                if (fence) drops.Add(new Caida { fence = fence, home = fence.transform.position, rest = fence.transform.rotation });
+        foreach (var drop in drops)
+        {
+            var box = drop.fence.bounds;
+            if (drop.at < 0)
+            {
+                var past = Vector3.ProjectOnPlane(body.bounds.center-box.center,Vector3.up);
+                // Saltándola se marca; ya del otro lado, cae hacia los que vienen.
+                if (player.IsParkouring() && past.magnitude < 1.5f && Mathf.Abs(Feet-box.min.y) < 3) drop.foot = Vector3.one;
+                else if (drop.foot != Vector3.zero && !player.IsParkouring())
+                {
+                    drop.at = Time.time;
+                    drop.foot = new Vector3(box.center.x,box.min.y,box.center.z);
+                    drop.axis = Vector3.Cross(Vector3.up,-past.normalized);
+                    drop.tripped = 0;
+                    drop.fence.enabled = false;
+                }
+                continue;
+            }
+            float t = Mathf.Clamp01((Time.time-drop.at)/DropSeconds), after = Time.time-drop.at-DropSeconds;
+            float angle = 86*t*t-(after > 0 ? 7*Mathf.Exp(-9*after)*Mathf.Abs(Mathf.Sin(after*16)) : 0);
+            var turn = Quaternion.AngleAxis(angle,drop.axis);
+            drop.fence.transform.SetPositionAndRotation(drop.foot+turn*(drop.home-drop.foot),turn*drop.rest);
+            for (int i=0; i<guards.Count; i++)
+                if ((drop.tripped & 1<<i) == 0 && (guards[i].Root.position-drop.foot).sqrMagnitude < 4)
+                {
+                    drop.tripped |= 1<<i;
+                    guards[i].Stumble(1.1f);
+                }
+        }
+    }
+
+    void RaiseFences()
+    {
+        foreach (var drop in drops)
+        {
+            drop.fence.transform.SetPositionAndRotation(drop.home,drop.rest);
+            drop.fence.enabled = true;
+            drop.at = -1;
+            drop.foot = Vector3.zero;
+        }
     }
 
     void LeavePrint()
@@ -208,7 +262,6 @@ public sealed partial class ObraMission
         foreach (var guard in guards) guard.Dispose();
         guards.Clear();
         if (whistle) Destroy(whistle);
-        if (uniform) Destroy(uniform);
         if (!resume) return;
         for (int i=2; i<workers.Length; i++) workers[i].gameObject.SetActive(true);
     }

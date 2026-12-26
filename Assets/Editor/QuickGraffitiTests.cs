@@ -238,7 +238,9 @@ public sealed class QuickGraffitiTests
             piece.Advance(2f);
             Capture();
             Assert.That(pixels.GetPixel(32, 57).g, Is.GreaterThan(.9f));
-            Assert.That(pixels.GetPixel(32, 9).r, Is.GreaterThan(.9f));
+            // La plantilla de lo que falta va encima, tenue.
+            Assert.That(pixels.GetPixel(32, 9).r, Is.GreaterThan(.8f));
+            Assert.That(pixels.GetPixel(32, 9).g, Is.LessThan(.7f));
 
             Spray(Color.blue);
             Capture();
@@ -273,7 +275,8 @@ public sealed class QuickGraffitiTests
             piece.Advance(1f);cam.Render();RenderTexture.active=target;
             readback.ReadPixels(new Rect(0,0,64,64),0,0);readback.Apply();
             Assert.That(readback.GetPixel(32,57).a,Is.GreaterThan(0.5f));
-            Assert.That(readback.GetPixel(32,10).a,Is.LessThan(0.01f));
+            // Lo que falta sólo se ve calcado, como plantilla.
+            Assert.That(readback.GetPixel(32,10).a,Is.InRange(0.02f,0.2f));
             piece.Advance(4f);cam.Render();RenderTexture.active=target;
             readback.ReadPixels(new Rect(0,0,64,64),0,0);readback.Apply();
             Assert.That(readback.GetPixel(32,10).a,Is.GreaterThan(0.95f));

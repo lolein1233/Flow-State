@@ -807,6 +807,9 @@ public class GraffitiPainter : MonoBehaviour
             : 1f;
         Vector3 nozzleUp = sprayCan != null ? sprayCan.GetNozzleUp() : (cam != null ? cam.transform.up : Vector3.up);
         Color color = IsQuickMode && quickPainter.Selected != null ? quickPainter.Selected.sprayColor : currentSprayColor;
+        sprayVFX.Footprint = 0f;
+        if (IsQuickMode && isPainting && quickPainter.StrokeActive)
+            (targetDistance, sprayVFX.Footprint) = quickPainter.StrokeReach(sprayRay.origin);
         sprayVFX.UpdatePresentation(sprayRay, targetDistance, IsQuickMode ? 0.22f : SprayCone01, color,
             IsQuickMode ? GraffitiNozzleShape.FatCap : currentNozzleShape, resourcePressure, nozzleUp);
     }

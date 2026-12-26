@@ -157,7 +157,9 @@ public partial class FPSController : MonoBehaviour
     public float highVaultArcHeight = 0.78f;
 
     [Header("Subida al borde")]
-    public float wallTopOutDuration = 1.55f;
+    public float wallTopOutDuration = 1.05f;
+    [Tooltip("Pararse sobre una cornisa angosta: más lento que subirse a una caja.")]
+    [SerializeField, Min(0.1f)] float ledgeMountDuration = 1.45f;
     public float wallTopOutArcHeight = 0.04f;
     public float wallTopOutForwardOffset = 0.85f;
     [Range(0f, 1f)] public float wallTopOutVerticalStart = 0.36f;
@@ -279,6 +281,10 @@ public partial class FPSController : MonoBehaviour
     BodyFlowTraversal bodyFlowTraversal;
     float lastGroundedTime = -999f;
     float jumpPressedTime = -999f;
+    // Pausa entre un salto libre y el siguiente, contada desde que pisa. La pone la misión: en la calle sí, en la fuga y en los techos no.
+    internal float JumpRest { get; set; }
+    bool freeJump, jumpWaited;
+    float restUntil;
     int groundAlignmentFramesRemaining;
     Vector3 previousCameraPlayerPosition;
     Vector3 smoothedCameraTarget;
@@ -441,6 +447,7 @@ public partial class FPSController : MonoBehaviour
         if (!graffitiMode)
             UpdateCameraOrbit(Time.deltaTime);
 
+        if (isClimbing || isParkouring) freeJump = false;
         if (isClimbing)
             HandleClimbing();
         else if (!isParkouring)
@@ -985,6 +992,11 @@ public partial class FPSController : MonoBehaviour
         if (grounded)
         {
             lastGroundedTime = Time.time;
+            if (freeJump && verticalVelocity <= 0f)
+            {
+                freeJump = false;
+                restUntil = Time.time + JumpRest;
+            }
 
             if (verticalVelocity < 0f)
             {
@@ -1002,6 +1014,17 @@ public partial class FPSController : MonoBehaviour
 
         if (jumpPressed && IsCrouched)
             jumpPressed = TrySetCrouched(false);
+
+        // Lo que se aprieta durante la pausa no se pierde: sale al terminar, y una caja cercana le gana al salto.
+        if (Time.time < restUntil)
+        {
+            if (Time.time - jumpPressedTime <= jumpBufferTime) { jumpPressedTime = Time.time; jumpWaited = true; }
+        }
+        else if (jumpWaited)
+        {
+            jumpWaited = false;
+            jumpPressed |= Time.time - jumpPressedTime <= jumpBufferTime;
+        }
 
         if (jumpPressed && canMove)
         {
@@ -1044,7 +1067,7 @@ public partial class FPSController : MonoBehaviour
         else
             AdvancePlanarMovement(moveDirection, targetSpeed, hasMovementInput, grounded, deltaTime);
 
-        if (Time.time - jumpPressedTime <= jumpBufferTime && Time.time - lastGroundedTime <= coyoteTime && canApplyInput && !graffitiMode && !IsCrouched)
+        if (Time.time - jumpPressedTime <= jumpBufferTime && Time.time - lastGroundedTime <= coyoteTime && Time.time >= restUntil && canApplyInput && !graffitiMode && !IsCrouched)
         {
             verticalVelocity = Mathf.Sqrt((skating ? skateOllieHeight : jumpHeight) * -2f * gravity);
             jumpPressedTime = -999f;
@@ -1062,6 +1085,7 @@ public partial class FPSController : MonoBehaviour
             {
                 TriggerAnimator(JumpHash);
                 BeginLeap();
+                freeJump = true;
             }
         }
 
@@ -2218,15 +2242,18 @@ public partial class FPSController : MonoBehaviour
             ? Quaternion.LookRotation(facingDirection.normalized, Vector3.up)
             : startRotation;
         float timer = 0f;
+        // Una caja baja se sube antes que una pared.
+        float duration = Mathf.Max(0.1f, (mounting ? ledgeMountDuration : wallTopOutDuration) *
+            Mathf.Lerp(0.8f, 1f, Mathf.InverseLerp(1.2f, 3f, endPosition.y - startPosition.y)));
 
-        while (timer < wallTopOutDuration)
+        while (timer < duration)
         {
             timer += Time.deltaTime;
-            float t = Mathf.Clamp01(timer / Mathf.Max(0.01f, wallTopOutDuration));
+            float t = Mathf.Clamp01(timer / duration);
             bodyFlowTraversal.Progress = t;
             float verticalT = SmoothStep01(Mathf.InverseLerp(wallTopOutVerticalStart, wallTopOutVerticalEnd, t));
             float forwardT = SmoothStep01(Mathf.InverseLerp(wallTopOutForwardStart, wallTopOutForwardEnd, t));
-            Vector3 position = Vector3.Lerp(Vector3.Lerp(startPosition, hug, SmoothStep01(t / 0.24f)), endPosition, forwardT);
+            Vector3 position = Vector3.Lerp(Vector3.Lerp(startPosition, hug, SmoothStep01(timer / 0.3f)), endPosition, forwardT);
             position.y = Mathf.Lerp(startPosition.y, endPosition.y, verticalT);
             position.y += Mathf.Sin(forwardT * Mathf.PI) * wallTopOutArcHeight;
 

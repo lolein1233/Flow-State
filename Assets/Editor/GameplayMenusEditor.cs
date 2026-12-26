@@ -10,10 +10,8 @@ public sealed class GameplayMenusEditor : Editor
         DrawDefaultInspector();
         if (Application.isPlaying) return;
         EditorGUILayout.Space();
-        EditorGUILayout.HelpBox("Edita los textos, botones y fondos en los hijos PauseMenu y ControlsMenu. Los cambios se conservan al entrar en Play.", MessageType.Info);
+        EditorGUILayout.HelpBox("Edita los textos, botones y fondos en el hijo PauseMenu. La página de botones está en MenuBotones.cs. Los cambios se conservan al entrar en Play.", MessageType.Info);
         if (GUILayout.Button("Ver pausa")) Preview((PauseMenuController)target, 0);
-        if (GUILayout.Button("Ver ayuda · movimiento / graffiti")) Preview((PauseMenuController)target, 1);
-        if (GUILayout.Button("Ver ayuda · música / presentación")) Preview((PauseMenuController)target, 2);
         if (GUILayout.Button("Ocultar menús")) Preview((PauseMenuController)target, -1);
     }
 
@@ -56,14 +54,10 @@ public sealed class GameplayMenusEditor : Editor
     {
         var serialized = new SerializedObject(controller);
         var pause = serialized.FindProperty("menuRoot").objectReferenceValue as GameObject;
-        var controls = serialized.FindProperty("controlsRoot").objectReferenceValue as GameObject;
-        if (pause == null || controls == null) return;
-        Undo.RecordObjects(new Object[] { pause, controls }, "Vista de menús");
+        if (pause == null) return;
+        Undo.RecordObject(pause, "Vista de menús");
         pause.SetActive(view == 0);
-        controls.SetActive(view > 0);
         pause.GetComponent<CanvasGroup>().alpha = 1f;
-        controls.GetComponent<CanvasGroup>().alpha = 1f;
-        if (view > 0) controller.SetControlsPage(view - 1);
         EditorSceneManager.MarkSceneDirty(controller.gameObject.scene);
         SceneView.RepaintAll();
     }

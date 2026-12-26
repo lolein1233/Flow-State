@@ -144,7 +144,7 @@ internal sealed partial class ObraSequence
             for (int j=0;j<lines.Length;j++)
                 Type(lines[j],x,-304-j*26,348,21,bodyType,black,left);
         }
-        Column(-191,"El nochero oyó caer una lata.","Cuando subió a mirar, ya no","quedaba nadie. La pintura","todavía estaba fresca.");
+        Column(-191,"Un maestro oyó caer una lata.","Cuando subió a mirar, ya no","quedaba nadie. La pintura","todavía estaba fresca.");
         Column(191,"El chofer bajó la velocidad.","En los asientos del fondo,","una pasajera se paró para","mirar por la ventana.");
         Stripe(page,0,-343,2,106,black);
         Rule(-404,3);

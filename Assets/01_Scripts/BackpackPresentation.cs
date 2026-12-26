@@ -12,13 +12,12 @@ public sealed class BackpackPresentation : MonoBehaviour
         public BackpackItem item;
         public string label;
         public GameObject model;
-        public RawImage cutout;
-        [NonSerialized] public BackpackOutline cutoutOutline;
+        [Tooltip("Dónde va guardado, y la malla que se ve ahí: también es la zona del clic.")]
+        public RectTransform spot;
+        public MeshCollider shape;
         [NonSerialized] public Vector3 restScale;
         [NonSerialized] public Vector3 restPosition;
         [NonSerialized] public Quaternion restRotation;
-        [NonSerialized] public Color restOutlineColor;
-        [NonSerialized] public Vector2 restOutlineDistance;
         [NonSerialized] public float focusProgress;
     }
 
@@ -29,6 +28,8 @@ public sealed class BackpackPresentation : MonoBehaviour
     [SerializeField] Slot[] slots;
     [Tooltip("La letra gruesa de los títulos y la escrita a mano: las del cartel de misión.")]
     [SerializeField] TMP_FontAsset titleFont, textFont;
+    internal TMP_FontAsset TitleFont => titleFont;
+    internal TMP_FontAsset TextFont => textFont;
     [SerializeField] Texture2D notebookAtlas;
     [SerializeField] Texture2D graffitiAtlas;
     [SerializeField] AudioClip clasp;
@@ -44,7 +45,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         "Trazo fino y control para tus tags.", "Elige un graffiti de tu colección."
     };
     static readonly Vector2 LayoutSize = new Vector2(1920f, 1080f);
-    static readonly int OutlineSeconds = Shader.PropertyToID("_BackpackOutlineSeconds");
+    static readonly int EdgeColor = Shader.PropertyToID("_Color"), EdgeWidth = Shader.PropertyToID("_Outline");
 
     CanvasGroup screen;
     RawImage composition;
@@ -72,7 +73,6 @@ public sealed class BackpackPresentation : MonoBehaviour
     AudioSource sound;
     Vector3 bagRest;
     Quaternion bagRestRotation;
-    float outlineElapsed;
     float fabricCycle;
     int foldedLip = -1;
     int foldedHandle = -1;
@@ -93,10 +93,10 @@ public sealed class BackpackPresentation : MonoBehaviour
         foreach (var slot in slots)
         {
             slot.model.SetActive(false);
-            if (slot.cutout == null) continue;
-            slot.restPosition = slot.cutout.rectTransform.anchoredPosition3D;
-            slot.restRotation = slot.cutout.rectTransform.localRotation;
-            slot.restScale = slot.cutout.rectTransform.localScale;
+            if (slot.spot == null) continue;
+            slot.restPosition = slot.spot.anchoredPosition3D;
+            slot.restRotation = slot.spot.localRotation;
+            slot.restScale = slot.spot.localScale;
             if (slot.item == BackpackItem.Rodillo) slot.restScale *= 0.90f;
             if (slot.item == BackpackItem.Libreta)
             {
@@ -105,10 +105,6 @@ public sealed class BackpackPresentation : MonoBehaviour
                 slot.restRotation *= Quaternion.Euler(-9.75f, 0f, 0f);
                 slot.restScale.y *= 1.185f;
             }
-            slot.cutoutOutline = slot.cutout.GetComponent<BackpackOutline>();
-            if (slot.cutoutOutline == null) continue;
-            slot.restOutlineColor = slot.cutoutOutline.effectColor;
-            slot.restOutlineDistance = slot.cutoutOutline.effectDistance;
         }
 
         sound = gameObject.AddComponent<AudioSource>();
@@ -154,14 +150,13 @@ public sealed class BackpackPresentation : MonoBehaviour
         // Un texto apagado no tiene malla que mover: la pantalla se prende antes de escribir.
         screen.gameObject.SetActive(true);
         SetFocus(initial);
-        outlineElapsed = 0f;
         fabricCycle = 0f;
         bag.gameObject.SetActive(true);
         stageCamera.enabled = true;
         foreach (var slot in slots)
         {
-            if (slot.cutout == null) continue;
-            slot.cutout.gameObject.SetActive(!locked[(int)slot.item]);
+            if (slot.spot == null) continue;
+            slot.spot.gameObject.SetActive(!locked[(int)slot.item]);
             slot.focusProgress = 0f;
             DrawFocus(slot);
         }
@@ -198,8 +193,6 @@ public sealed class BackpackPresentation : MonoBehaviour
 
     public void Present(float value, float deltaTime)
     {
-        outlineElapsed = Mathf.Repeat(outlineElapsed + deltaTime * motion, 1.25f);
-        Shader.SetGlobalFloat(OutlineSeconds, outlineElapsed);
         changeAge += deltaTime;
         drawn += deltaTime;
         clock += deltaTime * motion;
@@ -208,7 +201,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         for (int i = 0; i < slots.Length; i++)
         {
             Slot slot = slots[i];
-            if (slot.cutout == null) continue;
+            if (slot.spot == null) continue;
             bool selected = slot.item == shownFocus;
             float next = Mathf.MoveTowards(slot.focusProgress, selected ? 1f : 0f,
                 deltaTime / (selected ? 0.23f : 0.14f));
@@ -226,7 +219,7 @@ public sealed class BackpackPresentation : MonoBehaviour
     void AnimateRing(Slot slot, float value, float deltaTime)
     {
         if (value > .3f) ringAge += deltaTime;
-        slot.cutout.rectTransform.GetWorldCorners(corners);
+        slot.spot.GetWorldCorners(corners);
         Vector2 low = Vector2.one * float.MaxValue, high = -low;
         foreach (var corner in corners)
         {
@@ -333,7 +326,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         float tuck = slot.item == BackpackItem.Plumon || slot.item == BackpackItem.Libreta ? .075f : .34f;
         float side = slot.item == BackpackItem.Plumon ? 1f : -1f;
         float sign = index % 2 == 0 ? 1f : -1f;
-        var rect = slot.cutout.rectTransform;
+        var rect = slot.spot;
         rect.anchoredPosition3D = slot.restPosition + new Vector3(side * lift * 0.037f,
             -tuck * lag + motion * 0.05f * bounce + lift * reach, 0.04f * lag);
         rect.localRotation = slot.restRotation * Quaternion.Euler(0f, 0f,
@@ -341,15 +334,18 @@ public sealed class BackpackPresentation : MonoBehaviour
         rect.localScale = slot.restScale * (1f + lift * (slot.item == BackpackItem.Rodillo ? 0.05f : 0.14f));
     }
 
+    static MaterialPropertyBlock edging;
+    static MaterialPropertyBlock Edging => edging ??= new MaterialPropertyBlock();
+
     static void DrawFocus(Slot slot)
     {
         float progress = slot.focusProgress;
         float reveal = 1f - Mathf.Pow(1f - progress, 3f);
-        if (!slot.cutoutOutline) return;
-        slot.cutoutOutline.effectColor = Color.Lerp(slot.restOutlineColor, Paint[(int)slot.item], reveal);
-        float accent = Mathf.Sin(progress * Mathf.PI) * progress * (1f - progress) * 2f;
-        slot.cutoutOutline.effectDistance = slot.restOutlineDistance * (1f + 2.2f * reveal + accent);
-        slot.cutoutOutline.SetSweep(reveal, (int)slot.item * 0.23f);
+        var border = slot.shape.GetComponent<Renderer>();
+        border.GetPropertyBlock(Edging);
+        Edging.SetColor(EdgeColor, Color.Lerp(Bone, Paint[(int)slot.item], reveal));
+        Edging.SetFloat(EdgeWidth, .014f + .026f * reveal + .03f * Mathf.Sin(progress * Mathf.PI) * progress * (1f - progress));
+        border.SetPropertyBlock(Edging);
     }
 
     public bool TryPick(Vector2 mouse, out BackpackItem item)
@@ -370,22 +366,12 @@ public sealed class BackpackPresentation : MonoBehaviour
         for (int i = slots.Length - 1; i >= 0; i--)
         {
             var slot = slots[i];
-            if (slot.cutout == null || !slot.cutout.isActiveAndEnabled ||
-                !(slot.cutout.texture is Texture2D illustration) || !illustration.isReadable)
+            if (slot.shape == null || !slot.shape.gameObject.activeInHierarchy ||
+                !slot.shape.Raycast(ray, out RaycastHit touched, nearest))
                 continue;
-
-            RectTransform rect = slot.cutout.rectTransform;
-            if (!new Plane(rect.forward, rect.position).Raycast(ray, out float distance) || distance >= nearest)
-                continue;
-
-            Vector2 local = rect.InverseTransformPoint(ray.GetPoint(distance));
-            if (!rect.rect.Contains(local)) continue;
-            Vector2 uv = UnityEngine.Rect.PointToNormalized(rect.rect, local);
-            uv = UnityEngine.Rect.NormalizedToPoint(slot.cutout.uvRect, uv);
-            if (illustration.GetPixelBilinear(uv.x, uv.y).a < 0.3f) continue;
 
             item = slot.item;
-            nearest = distance;
+            nearest = touched.distance;
             picked = true;
         }
         return picked;

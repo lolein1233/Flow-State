@@ -42,6 +42,7 @@ public sealed class StealthPatrol : MonoBehaviour
     Transform rightToe;
     bool pendingSplash;
     MaterialPropertyBlock paint;
+    Rostro face;
     AudioSource voiceSource;
     AudioLowPassFilter voiceFilter;
     Vector3 routeStart;
@@ -66,10 +67,12 @@ public sealed class StealthPatrol : MonoBehaviour
     void Awake()
     {
         routeStart = transform.position;
+        face = GetComponentInChildren<Rostro>();
         if (animator != null)
         {
             animator.SetBool(Grounded, true);
-            animator.SetFloat(LocomotionRate, 0.95f);
+            // El modelo puede ser más alto que el cuerpo que vigila: el paso va con sus piernas.
+            animator.SetFloat(LocomotionRate, 0.95f * transform.lossyScale.y / animator.transform.lossyScale.y);
         }
 
         if (listeningMaterial != null)
@@ -120,6 +123,10 @@ public sealed class StealthPatrol : MonoBehaviour
         }
 
         TrySpeak(now);
+        if (!face) return;
+        var mood = IsAlerted ? Rostro.Gesto.Enojo : Rostro.Gesto.Neutral;
+        if (now < voiceEndsAt) face.Hablar(mood, now);
+        else face.Poner(mood);
     }
 
     void LateUpdate()

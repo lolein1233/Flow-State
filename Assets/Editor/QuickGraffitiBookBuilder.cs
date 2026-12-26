@@ -144,53 +144,11 @@ public static class QuickGraffitiBookBuilder
         visibility.player = player;
         visibility.hideWhilePainting = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include,FindObjectsSortMode.None)
             .Where(c=>c.name=="CAMBIAR EMOCION CANVA"||c.name=="CONTROLES CANVA").Select(c=>c.gameObject).ToArray();
-        UpdateControls();
         foreach(var c in root.GetComponentsInChildren<Component>(true)) if(c!=null) EditorUtility.SetDirty(c);
         EditorUtility.SetDirty(quick); EditorUtility.SetDirty(visibility);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Selection.activeGameObject = root;
-    }
-
-    public static string[,] QuickControls => new string[,]
-    {
-        { "Q / PARED", "Entrar al modo graffiti" },
-        { "I", "Abrir mochila, herramientas y libreta" },
-        { "Q OTRA VEZ", "Abrir colores en modo libre" },
-        { "MANTÉN CLIC", "Pintar; suelta para pausar la pieza" },
-        { "E / CLIC", "Elegir dibujo, color o boquilla" },
-        { "← / →", "Pasar páginas de la libreta" },
-        { "TAB", "Cambiar boquilla en modo libre" },
-        { "R", "Agitar y recuperar la mezcla" },
-        { "F", "Cambiar la lata cuando esté vacía" },
-        { "RUEDA MOUSE", "Cambiar tamaño del graffiti rápido" },
-        { "ESC", "Cerrar menú; otra vez: salir" },
-        { "B", "Abrir / cerrar esta ayuda" }
-    };
-
-    public static void UpdateControls()
-    {
-        var pause = Object.FindFirstObjectByType<PauseMenuController>(FindObjectsInactive.Include);
-        var so = new SerializedObject(pause);
-        var page = (GameObject)so.FindProperty("controlsPages").GetArrayElementAtIndex(0).objectReferenceValue;
-        var keys = page.GetComponentsInChildren<RectTransform>(true).Where(r=>r.name.StartsWith("Key")&&r.name!="KeyLabel"&&r.anchoredPosition.x>700f).ToArray();
-        var actions = page.GetComponentsInChildren<TextMeshProUGUI>(true).Where(t=>t.name.StartsWith("Action")&&t.rectTransform.anchoredPosition.x>700f).ToArray();
-        var keyTemplate = keys.First(r=>r.name=="Key0");
-        var actionTemplate = actions.First(t=>t.name=="Action0");
-        for(int i=0;i<QuickControls.GetLength(0);i++)
-        {
-            var key = keys.FirstOrDefault(r=>r.name=="Key"+i);
-            if(key==null) { key=Object.Instantiate(keyTemplate,page.transform);key.name="Key"+i; }
-            var action = actions.FirstOrDefault(t=>t.name=="Action"+i);
-            if(action==null) { action=Object.Instantiate(actionTemplate,page.transform);action.name="Action"+i; }
-            float y=-316f-i*39f;
-            key.anchoredPosition=new Vector2(872f,y);
-            key.GetComponentInChildren<TMP_Text>(true).text=QuickControls[i,0];
-            action.rectTransform.anchoredPosition=new Vector2(1204.5f,y);
-            action.text=QuickControls[i,1];
-            action.fontSizeMax=22f; action.fontSizeMin=17f;
-            EditorUtility.SetDirty(key); EditorUtility.SetDirty(action);
-        }
     }
 
     public static void EnsureFreeModeHint(GraffitiQuickPainter quick)

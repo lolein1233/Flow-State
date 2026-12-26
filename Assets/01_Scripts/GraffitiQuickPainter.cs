@@ -170,13 +170,15 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         return true;
     }
 
+    // Apuntando a una pieza a medias se sigue con ella.
+    bool Resumes(RaycastHit hit) => currentPiece != null && !currentPiece.IsComplete && currentPiece.Entry == Selected &&
+        Mathf.Approximately(currentPiece.SizeMultiplier, selectedSizeMultiplier) && currentPiece.Surface == hit.collider &&
+        Vector3.Distance(currentPiece.transform.position, hit.point) < currentPiece.Size.x * 0.6f;
+
     public bool TryBegin(RaycastHit hit)
     {
         if (!IsQuickMode || !CanStartThisFrame || artworkMaterial == null || !CanPlace(hit, Selected, selectedSizeMultiplier)) return false;
-        bool resume = currentPiece != null && !currentPiece.IsComplete && currentPiece.Entry == Selected &&
-            Mathf.Approximately(currentPiece.SizeMultiplier, selectedSizeMultiplier) && currentPiece.Surface == hit.collider &&
-            Vector3.Distance(currentPiece.transform.position, hit.point) < currentPiece.Size.x * 0.6f;
-        if (!resume)
+        if (!Resumes(hit))
         {
             if (pieceCount >= maximumPieces) return false;
             var obj = new GameObject("Graffiti rápido - " + Selected.title);
@@ -209,6 +211,9 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         if (painter != null && painter.sprayCan != null) painter.sprayCan.SetQuickPaintGesture(Vector2.zero, false);
     }
 
+    // Hasta dónde llega el chorro y qué tan ancho pega.
+    internal (float distance, float width) StrokeReach(Vector3 from) => (Vector3.Distance(from, currentPiece.SweepWorldPoint()), currentPiece.Brush * 1.5f);
+
     public Ray StrokeRay()
     {
         Vector3 origin = painter.sprayCan != null ? painter.sprayCan.GetNozzleRay().origin : painter.cam.transform.position;
@@ -240,12 +245,13 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         Ray ray = painter.GetSprayRay();
         bool hitWall = Physics.Raycast(ray, out RaycastHit hit, painter.MaximumPaintDistance,
             painter.raycastUI.wallLayer, QueryTriggerInteraction.Ignore);
+        bool resumes = hitWall && Resumes(hit);
         bool valid = hitWall && CanPlace(hit, Selected, selectedSizeMultiplier) && pieceCount < maximumPieces;
         if (modeLabel != null) modeLabel.text = "GRAFFITI RÁPIDO  /  " + Selected.title.ToUpperInvariant() +
             "  ·  " + Mathf.RoundToInt(selectedSizeMultiplier * 100f) + "%" +
             "\n[" + (player.Backpack != null ? player.Backpack.OpenKey.ToString() : "I") +
-            "] MOCHILA   ·   RUEDA: TAMAÑO   ·   " + (valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
-        if (!hitWall || currentPiece != null && currentPiece.Settling) { HidePreview(); return; }
+            "] MOCHILA   ·   RUEDA: TAMAÑO   ·   " + (resumes ? "MANTÉN CLIC Y TERMÍNALA" : valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
+        if (!hitWall || resumes || currentPiece != null && currentPiece.Settling) { HidePreview(); return; }
         if (preview == null || previewEntry != Selected)
         {
             if (preview != null) Destroy(preview.gameObject);

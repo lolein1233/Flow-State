@@ -13,6 +13,7 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
         [HideInInspector] _Spray ("Overspray", Color) = (1,1,1,0)
         [HideInInspector] _Finish ("Last touch", Range(0,1)) = 0
         [HideInInspector] _Drip ("Drips", Range(0,1)) = 0
+        [HideInInspector] _Guide ("Template of what is left", Range(0,1)) = 0
         _Opacity ("Opacity", Range(0,1)) = 1
         _Tint ("Tint", Color) = (1,1,1,1)
     }
@@ -33,10 +34,11 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             TEXTURE2D(_Paint); TEXTURE2D(_Before);
+            float4 _Paint_TexelSize;
             CBUFFER_START(UnityPerMaterial)
             float4 _UVRect, _MainTex_TexelSize, _Size, _Nozzle;
             half4 _Tint, _Spray;
-            float _RotateArtwork, _Finish, _Drip, _Opacity;
+            float _RotateArtwork, _Finish, _Drip, _Opacity, _Guide;
             CBUFFER_END
             struct Attributes { float4 positionOS:POSITION; float2 uv:TEXCOORD0; };
             struct Varyings { float4 positionCS:SV_POSITION; float2 uv:TEXCOORD0; };
@@ -57,8 +59,37 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
                 return clamp(uv, _UVRect.xy + _MainTex_TexelSize.xy*0.5, _UVRect.xy + _UVRect.zw - _MainTex_TexelSize.xy*0.5);
             }
             bool Solid(float x, float y) { return SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, ArtUV(float2(x,y)), 0).a > 0.8; }
-            // El borde de cada pasada se deshace en motas; con carga completa queda sólido.
-            float Reveal(float load, float grain) { return smoothstep(grain*0.7, grain*0.7+0.12, load); }
+            // Ruido girado en cada escala, para que nunca se note su cuadrícula.
+            float Haze(float2 p)
+            {
+                float2 a = float2(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8), b = float2(p.x*0.28+p.y*0.96,p.y*0.28-p.x*0.96);
+                return Cloud(a)*0.5+Cloud(b*2.3+7.0)*0.32+Cloud(a*5.1+19.0)*0.18;
+            }
+            // Gotas redondas de lata, una por casilla. Positivo dentro de la gota, en la unidad de p.
+            float Drops(float2 p, float seed, float size)
+            {
+                float2 id = floor(p);
+                float2 at = id+0.3+0.4*float2(Seed(id+seed),Seed(id+seed+5.0));
+                return size*(0.35+0.65*Seed(id+seed+11.0))-length(p-at);
+            }
+            // El mapa de pasadas es chico: se lee con una curva suave, no con sus cuadros.
+            float2 Passes(TEXTURE2D_PARAM(map,smp), float2 uv)
+            {
+                float2 size = _Paint_TexelSize.zw, p = uv*size-0.5, i = floor(p), f = p-i;
+                float2 w0 = (1-f)*(1-f)*(1-f)/6, w1 = (4-6*f*f+3*f*f*f)/6, w3 = f*f*f/6, w2 = 1-w0-w1-w3;
+                float2 g0 = w0+w1, g1 = w2+w3, h0 = (i-0.5+w1/g0)/size, h1 = (i+1.5+w3/g1)/size;
+                return (SAMPLE_TEXTURE2D_LOD(map,smp,h0,0).rg*g0.x+SAMPLE_TEXTURE2D_LOD(map,smp,float2(h1.x,h0.y),0).rg*g1.x)*g0.y
+                    +(SAMPLE_TEXTURE2D_LOD(map,smp,float2(h0.x,h1.y),0).rg*g0.x+SAMPLE_TEXTURE2D_LOD(map,smp,h1,0).rg*g1.x)*g1.y;
+            }
+            // Carga completa, sólido; en la orilla se deshace en gotas redondas.
+            float Reveal(float load, float2 p, float haze)
+            {
+                float core = smoothstep(0.4,0.58,load+0.34*(haze-0.5));
+                float2 a = float2(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8), b = float2(p.x*0.28+p.y*0.96,p.y*0.28-p.x*0.96);
+                float size = min(0.34,1.1*load), drops = max(Drops(a*38.0,3.0,size),Drops(b*52.0,31.0,size)), fine = max(Drops(b*83.0,47.0,size),Drops(a*117.0,61.0,size));
+                float edge = smoothstep(0.03,0.16,load);
+                return max(core,edge*max(smoothstep(-0.04,0.05,drops),smoothstep(-0.06,0.08,fine)));
+            }
 
             half4 Frag(Varyings i):SV_Target
             {
@@ -67,27 +98,27 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
                 half4 art = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, ArtUV(face));
                 // Bajo la pieza sólo hay chorreados.
                 art.a *= step(0.0,face.y);
-                float2 spray = SAMPLE_TEXTURE2D_LOD(_Paint, sampler_LinearClamp, i.uv, 0).rg;
-                float before = SAMPLE_TEXTURE2D_LOD(_Before, sampler_LinearClamp, i.uv, 0).r;
-                float mote = Seed(floor(metres*150.0));
-                float grain = saturate(mote*0.5 + Cloud(metres*58.0)*0.38 + Cloud(metres*19.0)*0.24);
+                float2 spray = Passes(TEXTURE2D_ARGS(_Paint,sampler_LinearClamp), i.uv);
+                float before = Passes(TEXTURE2D_ARGS(_Before,sampler_LinearClamp), i.uv).r;
+                // En una pieza grande la gota crece con ella.
+                float2 at_ = metres/max(1.0,_Size.x/2.4);
+                float haze = Haze(at_*13.0);
                 // El último toque cierra los huecos que dejaron las pasadas.
                 float load = max(spray.r, _Finish);
-                float shown = Reveal(load, grain), kept = Reveal(before, grain);
+                float shown = Reveal(load, at_, haze), kept = Reveal(before, at_, haze);
 
-                // Recién puesta brilla y se ve más clara; al secar toma su color.
-                half wet = spray.g*(1.0-_Finish*0.5)*_Spray.a;
-                half3 colour = art.rgb*(1.0+0.22*wet) + 0.06*wet;
-                colour += 0.2*wet*smoothstep(0.55,0.95,Cloud(metres*float2(64,41)));
+                // Recién puesta brilla y se ve más clara; al secar toma su color. Terminada, ya no queda nada fresco.
+                half wet = spray.g*(1.0-_Finish)*_Spray.a;
+                half3 colour = art.rgb*(1.0+0.2*wet) + 0.05*wet;
+                colour += 0.05*wet*smoothstep(0.42,0.75,Haze(at_*float2(3.2,7.0)));
 
                 float alpha = art.a*shown, base = art.a*kept;
                 // Motas sueltas alrededor del trazo, más ralas hacia el borde de la pieza.
                 float2 rim = smoothstep(0.0,0.16,face)*smoothstep(0.0,0.16,1.0-face);
                 float jet = length(metres-_Nozzle.xy)/_Nozzle.z;
                 jet = _Nozzle.w*_Spray.a*exp(-3.2*jet*jet)*min(rim.x,rim.y);
-                jet *= 0.2+0.75*smoothstep(0.45,0.8,mote*0.6+Cloud(metres*34.0)*0.5);
-                float2 dot_ = metres*110.0;
-                float stray = step(0.93,Seed(floor(dot_)+7.0))*(1.0-smoothstep(0.18,0.42,length(frac(dot_)-0.5)))*0.6*rim.x*rim.y*_Spray.a;
+                jet *= 0.35+0.5*haze+0.5*smoothstep(-0.05,0.06,Drops(at_*52.0,17.0,0.9*jet));
+                float stray = step(0.9,Seed(floor(at_*60.0)+7.0))*smoothstep(-0.04,0.08,Drops(at_*60.0,23.0,0.42))*0.6*rim.x*rim.y*_Spray.a;
                 colour = lerp(_Spray.rgb,colour,saturate(art.a*3.0));
                 alpha = max(alpha,stray*smoothstep(0.25,0.8,spray.r+_Finish));
                 base = max(base,stray*smoothstep(0.25,0.8,before));
@@ -121,6 +152,20 @@ Shader "FLOWSTATE/Graffiti/Quick Painted Artwork"
                 alpha = max(alpha,jet);
                 colour *= _Tint.rgb;
                 float result = saturate((alpha-base)/max(0.001,1.0-base))*_Opacity*_Tint.a;
+                // La plantilla: lo que falta se ve calcado en la pared, con su contorno a trazos.
+                [branch] if (_Guide > 0.0 && face.y > 0.0)
+                {
+                    float2 away = 0.016*max(1.0,_Size.x/2.4)/_Size.xy;
+                    float a = SAMPLE_TEXTURE2D_LOD(_MainTex,sampler_MainTex,ArtUV(saturate(face+float2(away.x,0))),0).a, b = SAMPLE_TEXTURE2D_LOD(_MainTex,sampler_MainTex,ArtUV(saturate(face-float2(away.x,0))),0).a;
+                    float c = SAMPLE_TEXTURE2D_LOD(_MainTex,sampler_MainTex,ArtUV(saturate(face+float2(0,away.y))),0).a, d = SAMPLE_TEXTURE2D_LOD(_MainTex,sampler_MainTex,ArtUV(saturate(face-float2(0,away.y))),0).a;
+                    float outline_ = smoothstep(0.25,0.7,max(max(a,b),max(c,d))-min(min(a,b),min(c,d)));
+                    float dash = smoothstep(-0.25,0.05,sin((at_.x-at_.y)*62.0));
+                    float template_ = max(art.a*0.3,outline_*dash*0.85)*_Guide*_Opacity;
+                    half3 sketch = lerp(art.rgb,lerp(art.rgb,_Spray.rgb,0.5),outline_);
+                    float whole = result+template_*(1.0-result);
+                    colour = (colour*result+sketch*template_*(1.0-result))/max(whole,0.001);
+                    result = whole;
+                }
                 clip(result-0.002);
                 return half4(colour,result);
             }

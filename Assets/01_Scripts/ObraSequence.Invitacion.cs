@@ -1,9 +1,8 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using Pose = ObraActor.Pose;
 
-// Cierre del tutorial: Feña y Toño invitan a Maikol, él mira la ciudad desde la baranda y todo se va a negro.
+// Cierre del tutorial: Feña y Toño invitan a Maikol, él se sienta en el borde de la azotea a mirar la ciudad y todo se va a negro.
 internal sealed partial class ObraSequence
 {
     [System.Serializable]
@@ -12,6 +11,8 @@ internal sealed partial class ObraSequence
         [Tooltip("En el piso de la pasarela del último cartel, al centro del panel y mirando hacia la calle.")]
         public Transform escenario;
         public Transform fena;
+        [Tooltip("Donde se sienta a mirar la ciudad, con la misma pose de la tecla F: el punto toca el borde bajo su cadera y el eje azul es hacia donde mira.")]
+        public Transform asiento;
         [Tooltip("A dónde vuelan los orbes: cada punto va pegado a un muro, con el eje azul hacia afuera.")]
         public Transform[] orbes = new Transform[0];
         [Tooltip("Por dónde pasa la cámara en el paneo, en orden. También manda hacia dónde mira.")]
@@ -27,8 +28,8 @@ internal sealed partial class ObraSequence
     }
 
     const float SitCut = 24.4f, PanCut = 28.6f, InviteFade = 43.6f, InviteSeconds = 45.8f;
-    // Baranda: altura del pasamanos y distancia al panel.
-    const float RailTop = 2.22f, RailOut = 3.38f;
+    // De la cadera al borde donde se sienta.
+    const float Seat = .17f;
     static readonly (float at, string who, string says)[] Talking =
     {
         (2.5f,"<color=#FF6B5E>FEÑA</color>   ","¡Maikol! Te veníamos siguiendo."),
@@ -44,6 +45,8 @@ internal sealed partial class ObraSequence
     Invitacion invite;
     ObraActor maikol, fena, tono;
     RastroCiudad orbs;
+    RenderPoseController pose;
+    float sink;
     FarolesNocturnos lamps;
     float lampReach;
     Light moon;
@@ -73,11 +76,19 @@ internal sealed partial class ObraSequence
         foreach (var skin in maikol.animator.GetComponentsInChildren<Renderer>(true)) skin.enabled = true;
         fena = new ObraActor("Feña",where.fena.GetComponentInChildren<Animator>(true),stage);
         tono = new ObraActor("Toño",lector.GetComponentInChildren<Animator>(true),stage);
-        tono.Remove("Diario");
         // En la película actúa el doble: el jugador de verdad espera sin verse.
         foreach (var skin in player.GetComponentsInChildren<Renderer>(true)) skin.forceRenderingOff = true;
         Lamp(new Vector3(1.5f,5.2f,6),new Color(1,.86f,.7f),95);
         Lamp(new Vector3(-4.5f,4.6f,4.4f),new Color(.55f,.75f,1),60);
+        // En el borde: una luz tibia que le da en la cara y un contraluz frío que lo separa del cielo.
+        var chair = where.asiento;
+        Lamp(stage.InverseTransformPoint(chair.TransformPoint(1.6f,3.6f,3.2f)),new Color(1,.84f,.68f),26);
+        Lamp(stage.InverseTransformPoint(chair.TransformPoint(-2.4f,2.6f,-2)),new Color(.45f,.8f,1),46);
+        pose = Object.FindFirstObjectByType<RenderPoseController>(FindObjectsInactive.Include);
+        maikol.Place(chair.position,chair.eulerAngles.y);
+        maikol.Play(pose.SittingClip,0);
+        sink = chair.position.y+Seat-maikol.Hips.position.y;
+        maikol.Release();
         Act();
     }
 
@@ -93,8 +104,8 @@ internal sealed partial class ObraSequence
     }
 
     float InviteBlack() => Mathf.Max(1-Ease((time-.1f)/.5f),Ease((time-InviteFade)/1.8f),
-        // Un parpadeo entre la charla y la baranda: pasó un rato.
-        1-Ease((Mathf.Abs(time-SitCut)-.12f)/.45f));
+        // Un parpadeo entre la charla y el borde: pasó un rato.
+        1-Ease((Mathf.Abs(time-SitCut)-.3f)/.45f));
 
     void InviteShot()
     {
@@ -103,6 +114,7 @@ internal sealed partial class ObraSequence
         foreach (var (at, who, says) in Talking) if (time >= at) line = who+says;
         dialogue.text = line;
         Act();
+        CrewFaces(fena.Face,tono.Face);
         void Film(Vector3 from, Vector3 to, Vector3 look, float lens, float start, float end) =>
             Shot(Vector3.Lerp(On(from.x,from.y,from.z),On(to.x,to.y,to.z),Part(time,start,end)*motion),On(look.x,look.y,look.z),lens,0);
         if (time < 4.2f) Film(new(7.2f,4.4f,7.6f),new(6,4,7),new(-1.3f,2,1.4f),42,0,4.2f);
@@ -111,7 +123,11 @@ internal sealed partial class ObraSequence
         else if (time < 14.2f) Film(new(-2.5f,2.8f,1.75f),new(-2.2f,2.75f,1.75f),new(.7f,2.35f,1.7f),38,11.5f,14.2f);
         else if (time < 20.6f) Film(new(2,2.85f,2.9f),new(1.5f,2.75f,2.75f),new(-1.8f,2.4f,1.75f),37,14.2f,20.6f);
         else if (time < SitCut) Film(new(3.1f,3.1f,6.3f),new(2.6f,2.95f,5.7f),new(-.55f,2.1f,1.5f),42,20.6f,SitCut);
-        else if (time < PanCut) Film(new(5.9f,3.5f,7.9f),new(5.1f,3.3f,7.1f),new(2.4f,2.75f,3.3f),38,SitCut,PanCut);
+        else if (time < PanCut)
+        {
+            var chair = invite.asiento;
+            Shot(chair.TransformPoint(Vector3.Lerp(new(4,1.05f,5.1f),new(3.3f,.9f,4.3f),Part(time,SitCut,PanCut)*motion)),chair.position+Vector3.up*.66f,37,0);
+        }
         else CityShot();
     }
 
@@ -131,7 +147,7 @@ internal sealed partial class ObraSequence
     {
         if (orbs == null)
         {
-            orbs = new RastroCiudad(On(2.4f,RailTop+.9f,RailOut+.6f),invite.orbes,InviteFade-PanCut-3);
+            orbs = new RastroCiudad(invite.asiento.TransformPoint(3.5f,-.5f,6),invite.orbes,InviteFade-PanCut-3);
             lamps = Object.FindFirstObjectByType<FarolesNocturnos>();
             if (lamps) { lampReach = lamps.Alcance; lamps.Alcance = 330; }
             MoonLight(stage,250);
@@ -183,6 +199,10 @@ internal sealed partial class ObraSequence
         Gesture(tono,t,5.4f,8.1f,new(-.6f,1.8f,.7f));
         Gesture(tono,t,11.7f,14,new(-.4f,1.65f,.8f));
         Gesture(tono,t,18,20.4f,new(-.75f,2.05f,.55f));
+        // Lo miran a él; cuando habla el otro, un poco menos.
+        var eyes = maikol.Root.position+Vector3.up*2.35f;
+        if (fena.Look) fena.Look.Mirar(eyes,Ease(Part(t,2,2.8f)));
+        if (tono.Look) tono.Look.Mirar(eyes,Ease(Part(t,2.6f,3.4f)));
         // Choque de puños.
         float bump = Ease(Part(t,22.5f,23))*(1-Ease(Part(t,23.6f,24)));
         if (bump > 0)
@@ -218,11 +238,11 @@ internal sealed partial class ObraSequence
 
     void Sit(float t)
     {
-        maikol.Place(On(2.4f,0,RailOut),Yaw(0));
-        float swing = Mathf.Sin(t*1.7f), breath = Mathf.Sin(t*1.3f);
-        maikol.Take(new Pose { hips = new(0,RailTop+.17f,-.02f), bend = 14+breath, nod = -4+2*breath, twist = 5*Mathf.Sin(t*.6f),
-            left = new(-.46f,RailTop+.1f,-.02f), right = new(.46f,RailTop+.1f,-.02f),
-            leftFoot = new(-.2f,RailTop-.42f,.52f+.1f*swing), rightFoot = new(.2f,RailTop-.42f,.52f-.1f*swing) });
+        var chair = invite.asiento;
+        maikol.Place(chair.position+Vector3.up*sink,chair.eulerAngles.y);
+        maikol.Play(pose.SittingClip,(t-SitCut)*pose.SittingSpeed);
+        // Levanta la cabeza justo antes de que la cámara salga hacia la ciudad.
+        maikol.Lean(0,-9*Ease(Part(t,PanCut-1.6f,PanCut-.5f)));
     }
 
     // Queda en negro hasta que se cambie de escena.
@@ -233,6 +253,7 @@ internal sealed partial class ObraSequence
         if (dialogue) dialogue.text = "";
         if (bgm) bgm.volume = 0;
         if (lamps) lamps.Alcance = lampReach;
+        maikol?.Release();
         lamps = null;
         if (stage) stage.gameObject.SetActive(false);
         orbs?.Dispose();

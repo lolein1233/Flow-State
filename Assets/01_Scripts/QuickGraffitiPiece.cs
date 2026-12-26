@@ -42,10 +42,10 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     Texture2D paint;
     readonly System.Collections.Generic.List<Texture2D> earlier = new();
     float handIdle = 1, finish, drip, room, mist;
-    bool started;
+    bool started, sample;
     // Dónde apunta la boquilla, de 0 a 1 sobre la pieza.
     public Vector2 Nozzle { get; private set; } = SweepUV(0);
-    float Brush => Size.y / Rows * .95f;
+    internal float Brush => Size.y / Rows * .95f;
     float Pace => (Rows * Size.x + Size.y) / (Mathf.Max(.2f, entry.paintSeconds) * .95f);
     internal int PaintOrder => meshRenderer != null ? meshRenderer.sortingOrder : 0;
     public float Progress { get; private set; }
@@ -60,6 +60,7 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     public void Initialize(QuickGraffitiEntry artwork, Material material, RaycastHit hit, bool preview = false, float sizeMultiplier = 1f)
     {
         entry = artwork;
+        sample = preview;
         SizeMultiplier = Mathf.Max(0.01f, sizeMultiplier);
         Surface = hit.collider;
         transform.SetPositionAndRotation(hit.point + hit.normal * (preview ? 0.024f : 0.018f),
@@ -185,6 +186,9 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
             // Keep earlier passes below any paint placed while this piece was paused.
             Dry(1f);
             Upload();
+            // La plantilla la lleva sólo la capa de más arriba.
+            properties.SetFloat("_Guide", 0f);
+            meshRenderer.SetPropertyBlock(properties);
             earlier.Add(paint);
             properties.SetTexture("_Before", paint);
             NewPaint();
@@ -277,6 +281,8 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
         properties.SetVector("_Nozzle", new Vector4((1f - Nozzle.x) * Size.x, Nozzle.y * Size.y, Brush * 1.25f, mist));
         properties.SetFloat("_Finish", finish);
         properties.SetFloat("_Drip", drip);
+        // Mientras falte pintura se ve calcado lo que viene.
+        properties.SetFloat("_Guide", sample ? 0f : 1f - finish);
         properties.SetFloat("_Opacity", opacity);
         properties.SetColor("_Tint", tint);
         meshRenderer.SetPropertyBlock(properties);

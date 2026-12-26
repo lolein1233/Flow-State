@@ -6,8 +6,10 @@ internal sealed partial class ObraSequence
 {
     bool large, exposed, detected;
     int ending, painted;
-    StealthPatrol model;
-    Transform block, municipal, roller, handle, reader, skater, note, arm, forearm, hand;
+    Rostro readerFace, fenaFace;
+    Mirada readerLook;
+    ObraActor municipal;
+    Transform block, roller, handle, reader, skater, note, arm, forearm, hand;
     Quaternion readerRest;
     RectTransform ticket;
     TMP_Text dialogue;
@@ -22,9 +24,8 @@ internal sealed partial class ObraSequence
     Material paint, blue;
     readonly List<Material> finishes=new();
 
-    public void ConfigureStory(StealthPatrol actor,bool elaborate,bool seen)
+    public void ConfigureStory(bool elaborate,bool seen)
     {
-        model=actor;
         large=elaborate;
         exposed=seen;
     }
@@ -51,7 +52,7 @@ internal sealed partial class ObraSequence
         return obj.transform;
     }
 
-    public void PrepareBlock(ObraBarrio scene,bool identified)
+    public void PrepareBlock(ObraBarrio scene,Transform fena,bool identified)
     {
         detected=identified;
         block=new GameObject("Brigada de aseo").transform;
@@ -60,9 +61,10 @@ internal sealed partial class ObraSequence
         court=scene.cancha;
         towerView=scene.vistaTorre;
         reader=scene.lector;
+        readerFace=reader.GetComponentInChildren<Rostro>();
+        fenaFace=fena.GetComponentInChildren<Rostro>();
+        readerLook=reader.GetComponentInChildren<Mirada>();
         skater=scene.patinador;
-        // La portada sólo sale en el plano animado, nunca colgada de Lucho.
-        if(scene.diario) scene.diario.gameObject.SetActive(false);
         if(skater)
         {
             skateOrigin=skater.position;
@@ -102,15 +104,10 @@ internal sealed partial class ObraSequence
     void BuildBrigade()
     {
         right=Vector3.Cross(normal,Vector3.up);
-        var actor=Object.Instantiate(model.GetComponentInChildren<Animator>(true),
-            wall+normal*1.3f-Vector3.up*5.36f,Quaternion.LookRotation(-normal),block);
-        actor.name="Brigada de aseo";
-        actor.cullingMode=AnimatorCullingMode.AlwaysAnimate;
-        municipal=actor.transform;
-        municipal.localScale=model.transform.lossyScale;
+        municipal=new ObraActor("Brigada de aseo",Cast.brigada,block);
         roller=Prop("Rodillo",wall,new(1.78f,.39f,.39f),paint);
         handle=Prop("Pértiga",wall,Vector3.one,blue);
-        municipal.gameObject.SetActive(false);
+        municipal.Show(false);
         roller.gameObject.SetActive(false);
         handle.gameObject.SetActive(false);
     }
@@ -127,7 +124,7 @@ internal sealed partial class ObraSequence
         var free=player.GetComponent<Pintando>();
         GraffitiSurfaceCanvas.BeginArtworkLayer(sign.transform);
         if(free) primer=GraffitiSurfaceCanvas.GetOrCreate(sign.transform,free.StampMaterial);
-        municipal.gameObject.SetActive(true);
+        municipal.Show(true);
         roller.gameObject.SetActive(true);
         handle.gameObject.SetActive(true);
         Wash(0);
@@ -189,12 +186,21 @@ internal sealed partial class ObraSequence
         }
         var pt=Spot(Mathf.Min(total,Rows*Passes-1));
         var basePoint=wall+right*Mathf.Lerp(-7.42f,7.42f,u)+normal*1.06f-Vector3.up*5.36f;
-        municipal.position=basePoint;
-        var hand=basePoint+Vector3.up*1.88f-normal*.32f;
+        municipal.Place(basePoint,Quaternion.LookRotation(-normal).eulerAngles.y);
+        var hand=basePoint+Vector3.up*2.05f-normal*.34f;
         roller.SetPositionAndRotation(pt+normal*.25f,Quaternion.LookRotation(-normal));
         var end=roller.position;
         handle.SetPositionAndRotation((end+hand)*.5f,Quaternion.LookRotation(end-hand));
         handle.localScale=new Vector3(.09f,.09f,(end-hand).magnitude);
+        // Las dos manos en la pértiga, con el cuerpo cargado hacia el muro.
+        var push=ObraActor.Pose.Stand;
+        push.bend=8;
+        push.nod=-16;
+        push.leftFoot=new Vector3(-.22f,.24f,.26f);
+        push.rightFoot=new Vector3(.22f,.24f,-.22f);
+        municipal.Take(push);
+        municipal.GrabRight(hand);
+        municipal.GrabLeft(hand+(end-hand).normalized*.55f);
     }
 
     const float CrewSeconds=18.8f, WashStart=.4f, WashEnd=9, CrewCut=9.4f, HandCut=11.6f, NoteAt=13.4f, TowerAt=15.7f;
@@ -208,6 +214,7 @@ internal sealed partial class ObraSequence
         if (ending==7) { MeetShot(); return; }
         if(bgm) bgm.volume=oldVolume*(1-.85f*Ease(time/1.2f)+.85f*Ease((time-CrewCut)/1.6f));
         Talk();
+        CrewFaces(fenaFace,readerFace);
         if(time<CrewCut) { CoverMural(); return; }
         if(painted<Rows*Passes) CoverMural();
         // Alturas desde el suelo de la calle.
@@ -217,7 +224,10 @@ internal sealed partial class ObraSequence
             Shot(At(.6f,2.3f,3.6f),At(-.4f,1.6f,-1),Mathf.Lerp(42,39,Ease((time-CrewCut)/2.2f)),0);
             return;
         }
-        Shot(At(1.2f,2,1.15f),At(-1.55f,1.8f,-.82f),Mathf.Lerp(36,28,Ease((time-HandCut)/1.8f)),0);
+        // Entran la cara del que habla y el papel.
+        Shot(At(1.55f,2.15f,1.5f),At(-1.5f,2.02f,-.82f),Mathf.Lerp(42,35,Ease((time-HandCut)/1.8f)),0);
+        // De perfil no se le ve la boca: se vuelve un poco hacia la cámara.
+        if (readerLook) readerLook.Mirar(camera.transform.position,.35f*Ease((time-HandCut)/.7f));
         HandOver(At(-1.55f,1.75f,-.82f));
         if(towerView && time>TowerAt) TowerShot(time-TowerAt);
     }
@@ -279,7 +289,7 @@ internal sealed partial class ObraSequence
         dialogue.text=time<.5f ? "" : time<2.7f ? fena+"Ya están tapando el de la obra." :
             time<5 ? tono+"Duró menos que el diario." :
             time<7.3f ? fena+"Dicen que fue un cabro solo." :
-            time<CrewCut ? tono+(detected ? "Le sacaron hasta una foto." : "Y ni los de Ciudad Clara lo vieron.") :
+            time<CrewCut ? tono+(detected ? "Le sacaron hasta una foto." : "Y ni las cámaras lo pillaron.") :
             time<HandCut ? fena+"¿Tú eres el de la máscara?" :
             time<NoteAt+.3f ? tono+"Toma. La Feña te lo anotó." :
             fena+"Te esperamos en la Torre Pardel.";
@@ -314,7 +324,7 @@ internal sealed partial class ObraSequence
         {
             Wash(1);
             if(bgm) bgm.volume=oldVolume;
-            municipal.gameObject.SetActive(false);
+            municipal.Show(false);
             roller.gameObject.SetActive(false);
             handle.gameObject.SetActive(false);
             reader.rotation=readerRest;

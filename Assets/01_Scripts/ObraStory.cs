@@ -63,7 +63,7 @@ public sealed partial class ObraMission
     {
         bool elaborate = signCoverage.Count>=28 || paintBounds.size.magnitude>=4;
         bool exposed = dawn>=1;
-        sequence.ConfigureStory(workers[0],elaborate,exposed);
+        sequence.ConfigureStory(elaborate,exposed);
         Reward("cartel",6,2);
         if (elaborate) Reward("pieza",4,4);
         if (usarAndamiosInteriores || climb>1) Reward("altura",0,3);
@@ -96,14 +96,13 @@ public sealed partial class ObraMission
         }
     }
 
-    // Del último techo, directo a los dos personajes de la calle.
+    // De la cornisa, por el techo, a los dos personajes de la calle.
     void ReachCrew()
     {
         court=barrio.cancha;
         conversation=barrio.conversacion;
-        sequence.PrepareBlock(barrio,spotted);
+        sequence.PrepareBlock(barrio,invitacion.fena,spotted);
         Reward("fuga",spotted ? 5 : 2,spotted ? 0 : 5);
-        recovery=barrio.bajada;
         ChangeStep(Step.Court);
     }
 
@@ -154,10 +153,8 @@ public sealed partial class ObraMission
         foot.y = Feet+.1f;
         if ((techoAuto.ClosestPoint(foot)-foot).sqrMagnitude > .0001f) return;
         Reward("auto",1,2);
-        // Turno de Ciudad Clara: mismo uniforme que los guardias de la obra.
         if (!whistle) whistle = Whistle();
-        if (!uniform) uniform = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color32(24,34,66,255) };
-        sequence.ShowArrest(detencion,barrio.lector,uniform,whistle,quick.artworkMaterial,quick.library);
+        sequence.ShowArrest(detencion,whistle,quick.artworkMaterial,quick.library);
     }
 
     [Header("El callejón")]

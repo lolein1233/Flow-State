@@ -30,6 +30,13 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
     float currentCone = -1f;
     float currentDistance = -1f;
     float currentPressure = -1f;
+    float currentFootprint = -1f;
+    LineRenderer jet;
+    Material jetMaterial;
+    float jetForce;
+
+    // Metros que abarca el chorro donde pega. Con cero va sólo el rocío suelto de la lata libre.
+    internal float Footprint { get; set; }
 
     public ParticleSystem PrimarySystem => pigment;
     public bool IsConfigured => configured;
@@ -75,6 +82,8 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
         if (!visible)
         {
             SetEmission(false);
+            jetForce = 0f;
+            if (jet) jet.enabled = false;
             StopAndClear(pigment);
             StopAndClear(mist);
             StopAndClear(droplets);
@@ -101,7 +110,7 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
             up = Vector3.ProjectOnPlane(Vector3.forward, direction);
         effectRoot.SetPositionAndRotation(sprayRay.origin, Quaternion.LookRotation(direction, up.normalized));
 
-        targetDistance = Mathf.Clamp(targetDistance, 0.16f, 3.5f);
+        targetDistance = Mathf.Clamp(targetDistance, 0.16f, Footprint > 0f ? 9f : 3.5f);
         cone01 = Mathf.Clamp01(cone01);
         pressure = Mathf.Clamp01(pressure);
         sprayColor.a = 1f;
@@ -110,6 +119,7 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
             Mathf.Abs(cone01 - currentCone) > 0.012f ||
             Mathf.Abs(targetDistance - currentDistance) > 0.018f ||
             Mathf.Abs(pressure - currentPressure) > 0.015f ||
+            Mathf.Abs(Footprint - currentFootprint) > 0.01f ||
             !Approximately(sprayColor, currentColor);
         if (profileChanged)
         {
@@ -117,6 +127,7 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
             currentCone = cone01;
             currentDistance = targetDistance;
             currentPressure = pressure;
+            currentFootprint = Footprint;
             currentColor = sprayColor;
             ApplyDynamicProfile();
             profileReady = true;
@@ -129,7 +140,40 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
         }
 
         TryEmitValvePulse();
+        DrawJet(sprayRay.origin, direction, targetDistance);
     }
+
+    // El chorro entero, de la boquilla a la pared: angosto al salir y del ancho de la pasada al pegar.
+    void DrawJet(Vector3 from, Vector3 direction, float distance)
+    {
+        jetForce = Mathf.MoveTowards(jetForce, emitting && Footprint > 0f ? 1f : 0f, Time.deltaTime / (emitting ? .06f : .14f));
+        if (jet == null)
+        {
+            if (jetForce <= 0f) return;
+            var shader = Resources.Load<Shader>("Graffiti/ChorroAerosol");
+            if (!shader) return;
+            jetMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            jet = new GameObject("Chorro").AddComponent<LineRenderer>();
+            jet.transform.SetParent(effectRoot, false);
+            jet.sharedMaterial = jetMaterial;
+            jet.useWorldSpace = true;
+            jet.positionCount = 9;
+            jet.textureMode = LineTextureMode.Stretch;
+            jet.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            jet.receiveShadows = false;
+            jet.sortingOrder = 1;
+        }
+        jet.enabled = jetForce > 0f;
+        if (!jet.enabled) return;
+        if (Footprint > 0f) jet.widthMultiplier = Footprint;
+        jet.widthCurve = JetShape;
+        for (int i = 0; i < 9; i++) jet.SetPosition(i, from + direction * ((distance - WallClearance) * i / 8f));
+        jetMaterial.SetColor("_Tone", currentColor);
+        jetMaterial.SetFloat("_Force", jetForce);
+        jetMaterial.SetFloat("_Reach", distance);
+    }
+
+    static readonly AnimationCurve JetShape = new AnimationCurve(new Keyframe(0f, .03f, 0f, .5f), new Keyframe(.35f, .3f, .95f, .95f), new Keyframe(1f, 1f, 1.1f, 0f));
 
     public void SetEmission(bool active)
     {
@@ -361,12 +405,21 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
         float sizeScale = Mathf.Lerp(0.72f, 1.3f, currentCone) * nozzle.y;
         float density = Mathf.Lerp(0.38f, 1f, currentPressure) * nozzle.z;
         float pressureAlpha = Mathf.Lerp(0.62f, 1f, currentPressure);
+        float mistAlpha = 0.22f;
+        if (currentFootprint > 0f)
+        {
+            // Pintando una pieza el rocío llega entero a la pared, abre lo que mide la pasada y se nota.
+            speed = Mathf.Max(speed, travel / .36f);
+            coneAngle = Mathf.Clamp(Mathf.Atan2(currentFootprint * .42f, currentDistance) * Mathf.Rad2Deg, 2f, 16f);
+            sizeScale *= Mathf.Lerp(1.6f, 2.8f, distance01);
+            mistAlpha = 0.34f;
+        }
 
         ApplyLayerProfile(pigment, speed, travel, coneAngle * 0.82f, aspect, 420f * density,
             0.006f * sizeScale, 0.016f * sizeScale, WithAlpha(currentColor, 0.98f * pressureAlpha));
         ApplyLayerProfile(mist, speed * 0.68f, travel, coneAngle,
             Vector2.Lerp(Vector2.one, aspect, 0.48f), 115f * density,
-            0.038f * sizeScale, 0.105f * sizeScale, WithAlpha(currentColor, 0.22f * pressureAlpha));
+            0.038f * sizeScale, 0.105f * sizeScale, WithAlpha(currentColor, mistAlpha * pressureAlpha));
         ApplyLayerProfile(droplets, speed * 1.12f, travel, coneAngle * 1.2f,
             Vector2.Lerp(Vector2.one, aspect, 0.68f), 36f * density,
             0.0045f * sizeScale, 0.014f * sizeScale, WithAlpha(currentColor, 0.9f * pressureAlpha));
@@ -488,6 +541,7 @@ public sealed class GraffitiSprayVFX : MonoBehaviour
 
     void OnDestroy()
     {
+        DestroyRuntimeMaterial(jetMaterial);
         DestroyRuntimeMaterial(pigmentMaterial);
         DestroyRuntimeMaterial(mistMaterial);
         DestroyRuntimeMaterial(dropletMaterial);

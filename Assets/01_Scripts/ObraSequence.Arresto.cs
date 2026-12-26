@@ -35,7 +35,7 @@ internal sealed partial class ObraSequence
     int beats;
     bool arrested;
 
-    public void ShowArrest(Arresto where, Transform lector, Material uniform, AudioClip alarm, Material spray, QuickGraffitiEntry[] book)
+    public void ShowArrest(Arresto where, AudioClip alarm, Material spray, QuickGraffitiEntry[] book)
     {
         if (Playing) return;
         if (!screen) BuildOverlay();
@@ -59,13 +59,9 @@ internal sealed partial class ObraSequence
         if (Physics.Raycast(foot,Vector3.down,out var floor,9,~0,QueryTriggerInteraction.Ignore)) foot = floor.point;
         stage.SetPositionAndRotation(foot-scene.muro.forward*2,Quaternion.LookRotation(scene.muro.forward));
 
-        writer = new ObraActor("Grafitero de otra crew",lector.GetComponentInChildren<Animator>(true),stage);
-        writer.Remove("Diario");
-        writer.Dye("Lucho",new Color(1,.66f,.1f));
-        writer.Dye("PANTALON",new Color(.34f,.3f,.27f));
-        writer.Paint("casco",Finish(new Color32(196,44,38,255)));
-        grabber = Agent("Ciudad Clara 1",uniform);
-        looter = Agent("Ciudad Clara 2",uniform);
+        writer = new ObraActor("Grafitero de otra crew",Cast.grafitero,stage);
+        grabber = Agent("Ciudad Clara 1",Cast.guardia);
+        looter = Agent("Ciudad Clara 2",Cast.guardia);
         for (int i = 0; i < torches.Length; i++) torches[i] = new ObraReflector(stage);
 
         pack = Object.Instantiate(scene.mochila,stage);
@@ -104,10 +100,9 @@ internal sealed partial class ObraSequence
         Perform();
     }
 
-    ObraActor Agent(string name, Material uniform)
+    ObraActor Agent(string name, Animator source)
     {
-        var agent = new ObraActor(name,model.GetComponentInChildren<Animator>(true),stage);
-        ObraGuardia.Dress(agent.animator,uniform);
+        var agent = new ObraActor(name,source,stage);
         agent.Show(false);
         return agent;
     }
@@ -125,6 +120,7 @@ internal sealed partial class ObraSequence
             time > Pin && time < 11.3f ? "<color=#FFB43A>GRAFITERO</color>   ¡Suéltenme! ¡No hice nada!" :
             time > 11.4f && time < March ? "<color=#6FB7FF>CIUDAD CLARA</color>   Este muro ya tiene dueño." :
             time > March+.3f && time < Trunk-.3f ? "<color=#6FB7FF>CIUDAD CLARA</color>   Al auto. Camina." : "";
+        ArrestFaces();
 
         float shake = motion*.09f*Mathf.Max(0,1-Mathf.Abs(time-9.15f)/.28f);
         var jolt = new Vector3(Mathf.Sin(time*91),Mathf.Sin(time*77),0)*shake;
@@ -142,7 +138,7 @@ internal sealed partial class ObraSequence
         else if (time < Impact) Film(On(-9.5f,2.5f,6.6f),On(-8.3f,2.3f,6.1f),On(-.4f,1.6f,1.2f),44,Part(time,Alert,Impact));
         else if (time < Throw) Film(On(4.1f,2.1f,3.7f),On(3.6f,2,3.5f),On(.4f,1.7f,.9f),42,Part(time,Impact,Throw));
         else if (time < Pin) Film(On(4.4f,.6f,5.4f),On(4.2f,.55f,5.2f),On(.5f,1,2.3f),48,Part(time,Throw,Pin));
-        else if (time < March) Film(On(5.4f,1.9f,3.9f),On(4.7f,1.6f,3.7f),On(.4f,1,3.1f),48,Part(time,Pin,March));
+        else if (time < March) Film(On(5.4f,1.9f,3.9f),On(4.7f,1.6f,3.7f),On(.4f,1.35f,3.1f),54,Part(time,Pin,March));
         else if (time < Trunk) Film(On(3.6f,.75f,3.1f),On(3.2f,.8f,3.2f),On(-7,1.6f,5),40,Part(time,March,Trunk));
         else if (time < Witness)
         {
@@ -233,6 +229,8 @@ internal sealed partial class ObraSequence
             pinned.turn.z = 6*fight; pinned.leftFoot.y += .22f*Mathf.Max(0,fight); pinned.rightFoot.y += .22f*Mathf.Max(0,-fight);
             var pose = fall < 1 ? Pose.Lerp(Pose.Lerp(stand,thrown,Part(t,Throw,8.75f)),down,fall*fall) : Pose.Lerp(down,pinned,Part(t,9.6f,9.95f));
             writer.Take(pose);
+            // En el suelo da vuelta la cara hacia la cámara: ahí se le ve la expresión.
+            if (writer.Look) writer.Look.Mirar(On(5.4f,1.9f,3.9f),.9f*Ease(Part(t,9.3f,9.8f)));
         }
         else if (t < Trunk) WalkAway(writer,t,0,-.15f);
         else ToTrunk(writer,t,0,0,true);

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Guardia nocturno de la obra. Ronda con linterna y, desde la alarma, pisa donde pisó el jugador.
+// Obrero del turno de noche que cuida la obra. Ronda con linterna y, desde la alarma, pisa donde pisó el jugador.
 internal sealed class ObraGuardia
 {
     const float Sight = 34, CrouchedSight = 16, HalfView = .64f; // coseno de 50°
@@ -10,28 +10,33 @@ internal sealed class ObraGuardia
     static readonly int Rate = Animator.StringToHash("LocomotionRate");
     static readonly int Grounded = Animator.StringToHash("Grounded");
     static readonly int Jump = Animator.StringToHash("Jump");
-    static readonly int Tint = Shader.PropertyToID("_BaseColor");
 
     public readonly Transform Root;
     readonly Animator animator;
+    readonly Rostro face;
     readonly ObraReflector torch;
     readonly AudioSource voice;
     readonly List<Vector3> path = new();
     Vector3 from, to, hopStart, hopEnd, look;
     int step;
     float hop, hopTime, wait, nextLook, clock, seen;
+    // Cuánto más alto es que Maikol: el paso, la linterna y la pose van con su cuerpo.
+    readonly float size, voicePhase;
+    bool startled;
+    float slowUntil;
 
-    public ObraGuardia(StealthPatrol worker, Transform parent, Material uniform, AudioClip whistle, float phase)
+    public ObraGuardia(Animator source, Transform parent, AudioClip whistle, float phase)
     {
-        Root = new GameObject("Guardia nocturno").transform;
+        Root = new GameObject("Obrero del turno de noche").transform;
         Root.SetParent(parent,false);
-        var source = worker.GetComponentInChildren<Animator>(true);
         animator = Object.Instantiate(source,Root);
         animator.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
         animator.transform.localScale = source.transform.lossyScale;
-        animator.SetFloat(Rate,1);
+        size = source.transform.lossyScale.y/ObraActor.PlayerScale;
+        voicePhase = phase;
+        animator.SetFloat(Rate,1/size);
         animator.SetBool(Grounded,true);
-        Dress(animator,uniform);
+        face = animator.GetComponent<Rostro>();
         torch = new ObraReflector(parent);
         voice = Root.gameObject.AddComponent<AudioSource>();
         voice.clip = whistle;
@@ -41,22 +46,6 @@ internal sealed class ObraGuardia
         voice.maxDistance = 70;
         voice.playOnAwake = false;
         clock = phase;
-    }
-
-    // Uniforme azul marino. La cinta reflectante del chaleco se conserva.
-    public static void Dress(Animator actor, Material uniform)
-    {
-        foreach (var part in actor.GetComponentsInChildren<MeshRenderer>(true))
-            if (part.name.Contains("casco")) part.sharedMaterial = uniform;
-        var cloth = new MaterialPropertyBlock();
-        cloth.SetColor(Tint,new Color(.16f,.24f,.46f));
-        foreach (var skin in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            var mats = skin.sharedMaterials;
-            for (int i=0; i<mats.Length; i++)
-                if (mats[i] && (mats[i].name.StartsWith("PANTALON") || mats[i].name.StartsWith("TORSO") ||
-                    mats[i].name.StartsWith("ZAPATOS") || mats[i].name.StartsWith("GORRO"))) skin.SetPropertyBlock(cloth,i);
-        }
     }
 
     Vector3 Eyes => Root.position + Vector3.up*2.55f;
@@ -105,6 +94,9 @@ internal sealed class ObraGuardia
         Vector3 ahead = Quaternion.Euler(0,30*Mathf.Sin(clock*1.1f),0)*Root.forward;
         Light(visible ? player.transform.position : Root.position+ahead*11,seen*2,dt);
         Animate(moved/dt,dt);
+        // Con holgura: en el borde de lo que alcanza a ver, la cara parpadeaba.
+        startled = seen > (startled ? 0 : .1f);
+        if (face) face.Poner(startled ? Rostro.Gesto.Sorpresa : Rostro.Gesto.Neutral);
         return seen > .35f;
     }
 
@@ -131,6 +123,9 @@ internal sealed class ObraGuardia
         step = 0;
     }
 
+    // Pisa la valla caída y pierde el paso.
+    public void Stumble(float seconds) => slowUntil = Time.time+seconds;
+
     public void AddPrint(Vector3 point) => path.Add(point);
 
     // Reaparece sobre el camino, unos metros detrás del punto de control.
@@ -149,6 +144,7 @@ internal sealed class ObraGuardia
         path.Clear();
         for (int j=Mathf.Max(i,1); j<lane.Count; j++) path.Add(lane[j]);
         step = 0;
+        slowUntil = 0;
         Place(point,path.Count > 0 ? path[0] : lane[lane.Count-1]);
     }
 
@@ -156,6 +152,10 @@ internal sealed class ObraGuardia
     public bool Chase(FPSController player, Vector3 feet, float lowest, bool hold, float dt)
     {
         Light(player.transform.position,1,dt);
+        // Grita a ratos mientras corre, cada uno a su tiempo.
+        float shout = Mathf.Repeat(Time.time+voicePhase,2.6f);
+        if (face && shout < 1.1f) face.Hablar(Rostro.Gesto.Enojo,Time.time);
+        else if (face) face.Poner(Rostro.Gesto.Enojo);
         float moved = 0;
         if (hop > 0)
         {
@@ -181,6 +181,7 @@ internal sealed class ObraGuardia
             float flat = new Vector2(gap.x,gap.z).magnitude;
             // Trota si va encima, corre si se queda atrás: alcanza al que camina, no al que corre.
             float pace = Mathf.Lerp(4.8f,7.2f,Mathf.InverseLerp(5,22,Vector3.Distance(Root.position,feet)));
+            if (Time.time < slowUntil) pace *= .35f;
             if (flat < 7 && (Mathf.Abs(gap.y) > .9f || flat > 1.6f && !CanWalk(Root.position,path[step])))
                 Leap(path[step]);
             else moved = Walk(path[step],pace,dt);
@@ -235,7 +236,7 @@ internal sealed class ObraGuardia
     void Light(Vector3 target, float danger, float dt)
     {
         look = Vector3.Lerp(look,target,1-Mathf.Exp(-7*dt));
-        var hand = Root.position+Vector3.up*1.9f+Root.forward*.55f+Root.right*.38f;
+        var hand = Root.position+(Vector3.up*1.9f+Root.forward*.55f+Root.right*.38f)*size;
         var axis = look-hand;
         // El haz nunca se encoge hasta el puño ni atraviesa la losa.
         if (axis.magnitude < 3) axis = (axis.sqrMagnitude > .01f ? axis.normalized : Root.forward)*3;

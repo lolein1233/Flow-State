@@ -304,7 +304,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         {
             Vector3 axis = rollerAxis.sqrMagnitude > 0f ? Vector3.ProjectOnPlane(rollerAxis, hit.normal).normalized : SurfaceRight(hit.normal);
             rotation = Quaternion.LookRotation(-hit.normal, Vector3.Cross(axis, hit.normal));
-            point = hit.point + hit.normal * (0.203f * modelScale);
+            point = hit.point + hit.normal * (0.167f * modelScale);
         }
         else if (touching)
         {

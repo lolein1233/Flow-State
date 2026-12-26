@@ -10,6 +10,8 @@ public sealed class ObraHerramienta : MonoBehaviour
     [SerializeField] BackpackItem util;
     [Tooltip("Lo que se ve y se recoge. Para cambiar el modelo, reemplaza a los hijos de este objeto: el tamaño se ajusta solo.")]
     [SerializeField] Transform modelo;
+    [Tooltip("Cuánto más grande sale en la ficha. Sube si algo suelto, como una correa, lo achica.")]
+    [SerializeField, Min(.1f)] float enFicha = 1;
     [Tooltip("Su zona de toma es el BoxCollider de este objeto.")]
     [SerializeField] CiudadNuevaWorldCue burbuja;
     [SerializeField] AudioClip sonido;
@@ -68,7 +70,7 @@ public sealed class ObraHerramienta : MonoBehaviour
         Vector3 origin = modelo.position, scale = modelo.localScale, middle = modelo.InverseTransformPoint(box.center);
         var rest = modelo.rotation;
         float half = Depth*Mathf.Tan(obra.View.fieldOfView*.5f*Mathf.Deg2Rad)*ObraFicha.Fit(obra.View);
-        float fit = half/Mathf.Max(.01f,box.extents.magnitude*1.6f);
+        float fit = enFicha*half/Mathf.Max(.01f,box.extents.magnitude*1.6f);
         var face = Quaternion.LookRotation(Vector3.ProjectOnPlane(-view.forward,Vector3.up))*Quaternion.Euler(-12,24,14);
         card = new ObraFicha(obra.View,util,nombre,uso,diferencia,teclas,rotulo,obra.CardFont);
 

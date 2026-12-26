@@ -31,6 +31,8 @@ public sealed class RenderPoseController : MonoBehaviour
     float targetWeight;
 
     public bool IsSitting => wantsSitting;
+    internal AnimationClip SittingClip => sittingClip;
+    internal float SittingSpeed => playbackSpeed;
 
     void Awake()
     {

@@ -173,6 +173,9 @@ public sealed class GraffitiBackpack : MonoBehaviour
         return true;
     }
 
+    // Las letras de la mochila, para el resto de los menús.
+    internal static BackpackPresentation Lettering => Resources.Load<BackpackPresentation>(PresentationPath);
+
     bool EnsureView()
     {
         if (view != null) return true;

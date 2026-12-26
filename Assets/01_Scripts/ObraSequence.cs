@@ -17,6 +17,7 @@ internal sealed partial class ObraSequence
     Material mural, originalNotice;
     RawImage billboardImage;
     AudioSource sound;
+    public Reparto Cast { get; set; }
     AudioClip address, clatter;
     bool flipping, returning;
     bool swept, official, couldMove, couldPaint, secondShot, paused;

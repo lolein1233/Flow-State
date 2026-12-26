@@ -1931,7 +1931,7 @@ AnimatorState:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: LedgeTopOut
-  m_Speed: 3.3113632
+  m_Speed: 5.06
   m_CycleOffset: 0
   m_Transitions:
   - {fileID: 8576403857796353401}

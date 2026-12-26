@@ -35,7 +35,6 @@ public sealed class PauseMenuController : MonoBehaviour
     [SerializeField] private Button mainMenuButton;
     [SerializeField] private Button quitButton;
     [SerializeField] private Button controlsButton;
-    [SerializeField] private Button controlsCloseButton;
     private FPSController fpsController;
     private GraffitiPainter graffitiPainter;
     private float previousTimeScale = 1f;
@@ -107,22 +106,22 @@ public sealed class PauseMenuController : MonoBehaviour
         Instance = this;
         fpsController = Object.FindFirstObjectByType<FPSController>(FindObjectsInactive.Include);
         graffitiPainter = Object.FindFirstObjectByType<GraffitiPainter>(FindObjectsInactive.Include);
-        if (menuRoot == null || controlsRoot == null)
+        if (menuRoot == null)
             CreateEditableMenus();
-        AddStealthControls();
+        // Las escenas viejas todavía guardan la ayuda anterior.
+        var before = transform.Find("ControlsMenu - Original Pause Design");
+        if (before) Destroy(before.gameObject);
         menuRoot.SetActive(false);
-        controlsRoot.SetActive(false);
         WireMenuCallbacks();
     }
 
     public void CreateEditableMenus()
     {
-        if (menuRoot != null || controlsRoot != null) return;
+        if (menuRoot != null) return;
         fpsController = Object.FindFirstObjectByType<FPSController>(FindObjectsInactive.Include);
         graffitiPainter = Object.FindFirstObjectByType<GraffitiPainter>(FindObjectsInactive.Include);
         BuildMenu();
         menuRoot.SetActive(false);
-        BuildControlsFromOriginal();
         EnhancePausePresentation();
         WireMenuCallbacks();
     }
@@ -137,14 +136,6 @@ public sealed class PauseMenuController : MonoBehaviour
         quitButton.onClick.AddListener(QuitGame);
         controlsButton.onClick.RemoveAllListeners();
         controlsButton.onClick.AddListener(ShowControlsMenu);
-        controlsCloseButton.onClick.RemoveAllListeners();
-        controlsCloseButton.onClick.AddListener(ResumeGame);
-        for (int i = 0; i < controlsTabs.Length; i++)
-        {
-            int page = i;
-            controlsTabs[i].onClick.RemoveAllListeners();
-            controlsTabs[i].onClick.AddListener(() => SetControlsPage(page));
-        }
     }
 
     private void Update()
@@ -165,9 +156,10 @@ public sealed class PauseMenuController : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.Escape))
                 ResumeGame();
 
-            if (IsControlsOpen && Input.GetKeyDown(KeyCode.RightArrow)) SetControlsPage(1);
-            if (IsControlsOpen && Input.GetKeyDown(KeyCode.LeftArrow)) SetControlsPage(0);
+            if (IsControlsOpen && Input.GetKeyDown(KeyCode.RightArrow)) SetControlsPage(controls.Page+1);
+            if (IsControlsOpen && Input.GetKeyDown(KeyCode.LeftArrow)) SetControlsPage(controls.Page-1);
 
+            if (IsControlsOpen) controls.Tick(Time.unscaledDeltaTime);
             return;
         }
 
@@ -199,7 +191,7 @@ public sealed class PauseMenuController : MonoBehaviour
             BeginPause();
 
         IsControlsOpen = false;
-        controlsRoot.SetActive(false);
+        controls?.Root.SetActive(false);
         menuRoot.SetActive(true);
         SelectMenuButton(resumeButton);
     }
@@ -250,12 +242,17 @@ public sealed class PauseMenuController : MonoBehaviour
     {
         closing = true;
         SelectMenuButton(null);
-        var motion = (IsControlsOpen ? controlsRoot : menuRoot).GetComponent<PunkMenuMotion>();
+        var motion = IsControlsOpen ? null : menuRoot.GetComponent<PunkMenuMotion>();
         if (motion != null) motion.PlayClose();
-        yield return new WaitForSecondsRealtime(motion && motion.Bound ? BlackbookBinder.CloseSeconds : 0.18f);
+        if (IsControlsOpen) controls.Close();
+        for (float left = motion && motion.Bound ? BlackbookBinder.CloseSeconds : 0.18f; left > 0; left -= Time.unscaledDeltaTime)
+        {
+            if (IsControlsOpen) controls.Tick(Time.unscaledDeltaTime);
+            yield return null;
+        }
         RestoreGameplayState();
         menuRoot.SetActive(false);
-        controlsRoot.SetActive(false);
+        controls?.Root.SetActive(false);
         closing = false;
     }
 
@@ -316,7 +313,7 @@ public sealed class PauseMenuController : MonoBehaviour
 
         if (IsPaused)
             RestoreGameplayState();
-
+        controls?.Dispose();
     }
 
     private void BuildMenu()
@@ -513,10 +510,7 @@ public sealed class PauseMenuController : MonoBehaviour
         GameObject eventSystem = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         if (Application.isPlaying) Object.DontDestroyOnLoad(eventSystem);
     }
-    [SerializeField] private GameObject controlsRoot;
-    [SerializeField] private GameObject[] controlsPages;
-    [SerializeField] private Button[] controlsTabs;
-    [SerializeField] private TextMeshProUGUI controlsPageLabel;
+    private MenuBotones controls;
 
     public void ShowControlsMenu()
     {
@@ -524,212 +518,22 @@ public sealed class PauseMenuController : MonoBehaviour
         if (!IsPaused) BeginPause();
         IsControlsOpen = true;
         menuRoot.SetActive(false);
-        controlsRoot.SetActive(true);
-        SetControlsPage(0);
-        SelectMenuButton(controlsTabs[0]);
-    }
-
-    public void SetControlsPage(int page)
-    {
-        page = Mathf.Clamp(page, 0, controlsPages.Length - 1);
-        for (int i = 0; i < controlsPages.Length; i++)
+        if (controls == null)
         {
-            controlsPages[i].SetActive(i == page);
-            controlsTabs[i].transform.Find("Accent").GetComponent<UnityEngine.UI.Image>().color =
-                i == page ? OrangeBright : PaperMuted;
+            var lettering = GraffitiBackpack.Lettering;
+            controls = new MenuBotones(transform, lettering.TitleFont, lettering.TextFont, ResumeGame);
         }
-        controlsPageLabel.text = page == 0 ? "GUÍA DE CALLE / 01 · MOVIMIENTO + GRAFFITI" : "GUÍA DE CALLE / 02 · MÚSICA + PRESENTACIÓN";
+        controls.Open();
+        SelectMenuButton(controls.First);
     }
 
-    private void BuildControlsFromOriginal()
-    {
-        // Duplicar antes de añadir animaciones: conservar el diseño original de pausa.
-        controlsRoot = Instantiate(menuRoot, transform, false);
-        controlsRoot.name = "ControlsMenu - Original Pause Design";
-        controlsRoot.GetComponent<Canvas>().sortingOrder = 32000;
-        var shade = (RectTransform)controlsRoot.transform.Find("NightShade");
-        var panel = (RectTransform)shade.Find("GraffitiPaper");
-        var shadow = (RectTransform)shade.Find("PanelShadow");
-        panel.sizeDelta = shadow.sizeDelta = new Vector2(1460f, 940f);
-
-        var title = panel.Find("Title").GetComponent<TextMeshProUGUI>();
-        title.text = "MENÚ DE BOTONES";
-        title.fontSize = 85f;
-        SetRect(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(70f, -216f), new Vector2(-70f, -102f));
-        panel.Find("Divider").GetComponent<RectTransform>().anchoredPosition = new Vector2(62f, -226f);
-        panel.Find("MainMenuButton").gameObject.SetActive(false);
-        panel.Find("QuitButton").gameObject.SetActive(false);
-
-        var close = panel.Find("ResumeButton").GetComponent<UnityEngine.UI.Button>();
-        controlsCloseButton = close;
-        close.onClick.RemoveAllListeners();
-        close.onClick.AddListener(ResumeGame);
-        close.GetComponent<RectTransform>().anchoredPosition = new Vector2(455f, -838f);
-        close.GetComponent<RectTransform>().sizeDelta = new Vector2(390f, 74f);
-        close.transform.Find("Label").GetComponent<TMP_Text>().text = "VOLVER AL JUEGO";
-        close.transform.Find("Number").GetComponent<TMP_Text>().text = "B";
-        panel.Find("Hint").GetComponent<TMP_Text>().text = "B / ESC · CERRAR     |     ← → · CAMBIAR PÁGINA     |     EL JUEGO ESTÁ EN PAUSA";
-
-        TMP_FontAsset bodyFont = ResolveReadableFont();
-        controlsPageLabel = CreateText("PageLabel", panel.Find("TopInk"), bodyFont, string.Empty, 23f, Paper,
-            TextAlignmentOptions.Left, FontStyles.Bold);
-        SetRect(controlsPageLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(64f, 0f), new Vector2(-40f, 0f));
-
-        controlsPages = new GameObject[2];
-        controlsTabs = new Button[2];
-        string[] tabs = { "MOVERSE / PINTAR", "MÚSICA / DEMO" };
-        for (int i = 0; i < 2; i++)
-        {
-            controlsPages[i] = CreateRect("ControlsPage" + (i + 1), panel, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero).gameObject;
-            controlsPages[i].transform.SetAsFirstSibling();
-            // Detrás del texto fijo, pero sobre el papel del padre.
-            controlsTabs[i] = CreateButton("ControlsTab" + i, panel, title.font, tabs[i], (i + 1).ToString("00"), new Vector2(-455f + i * 455f, -838f));
-            controlsTabs[i].GetComponent<RectTransform>().sizeDelta = new Vector2(430f, 74f);
-            int page = i;
-            controlsTabs[i].onClick.AddListener(() => SetControlsPage(page));
-        }
-        WireNavigation(controlsTabs[0], controlsTabs[1], close);
-
-        string jump = KeyLabel(fpsController != null ? fpsController.jumpKey : KeyCode.Space);
-        string sprint = KeyLabel(fpsController != null ? fpsController.sprintKey : KeyCode.LeftShift);
-        string graffiti = KeyLabel(fpsController != null ? fpsController.graffitiModeKey : KeyCode.Q);
-        var drawer = fpsController != null ? fpsController.GetComponentInChildren<GraffitiMenuDrawer>(true) : null;
-        var resources = graffitiPainter != null ? graffitiPainter.sprayResources : null;
-        // Estos sistemas pueden crearse en Awake después del menú de pausa.
-        string shake = KeyLabel(resources != null ? resources.ShakeKey : KeyCode.R);
-        string can = KeyLabel(resources != null ? resources.ChangeCanKey : KeyCode.F);
-
-        AddControlsColumn(controlsPages[0].transform, bodyFont, "01 / MUÉVETE POR LA CIUDAD", 0, new string[,]
-        {
-            { "W A S D", "Moverte" },
-            { "MOUSE", "Mirar y orientar la cámara" },
-            { sprint, "Correr" },
-            { jump, "Saltar" },
-            { jump + " / PARED", "Frente a un obstáculo: parkour / escalar" },
-            { jump + " x2", "Doble toque rápido: rodada aérea" },
-            { "W A S D / PARED", "Mientras cuelgas: moverte por la pared" },
-            { jump + " / COLGADO", "Subir al borde o saltar entre paredes" },
-            { "CTRL / ESC", "Soltarte de la pared" },
-            { "ESC", "Pausa / volver al juego" }
-        });
-        AddControlsColumn(controlsPages[0].transform, bodyFont, "02 / DEJA TU MARCA", 1, new string[,]
-        {
-            { graffiti + " / PARED", "Entrar al modo graffiti" },
-            { "I", "Abrir mochila, herramientas y libreta" },
-            { graffiti + " OTRA VEZ", "Abrir colores en modo libre" },
-            { "MANTÉN CLIC", "Pintar; suelta para pausar la pieza" },
-            { KeyLabel(drawer != null ? drawer.selectKey : KeyCode.E) + " / CLIC", "Elegir dibujo, color o boquilla" },
-            { "← / →", "Pasar páginas de la libreta" },
-            { "TAB", "Cambiar boquilla en modo libre" },
-            { shake, "Agitar y recuperar la mezcla" },
-            { can, "Cambiar la lata cuando esté vacía" },
-            { "RUEDA MOUSE", "Cambiar tamaño del graffiti rápido" },
-            { "ESC", "Cerrar menú; otra vez: salir de graffiti" },
-            { "B", "Abrir / cerrar esta ayuda" }
-        });
-        var music = fpsController != null ? fpsController.GetComponent<DiegeticMusicPlayer>() : null;
-        AddControlsColumn(controlsPages[1].transform, bodyFont, "03 / LLEVA TU RITMO", 0, new string[,]
-        {
-            { KeyLabel(music != null ? music.toggleKey : KeyCode.M), "Abrir / guardar el reproductor" },
-            { KeyLabel(music != null ? music.playKey : KeyCode.P), "Reproducir / pausar música (abierto)" },
-            { "← / →", "Cambiar de canción (abierto)" },
-            { "↑ / ↓", "Subir / bajar volumen (abierto)" },
-            { "CLIC DERECHO", "Fijar / soltar un objetivo cercano" },
-            { "F / FUERA GRAFFITI", "Sentarte / levantarte para una pose" }
-        });
-        AddControlsColumn(controlsPages[1].transform, bodyFont, "04 / PRESENTACIÓN", 1, new string[,]
-        {
-            { "F7", "Volver a Lugar 1" },
-            { "F8", "Ir a Lugar 2" },
-            { "F1", "Abrir / cerrar menú de emociones" },
-            { "F2 / F3 / F4", "Comic / neutral / ira (menú abierto)" },
-            { "F5", "Flow creativo (menú abierto)" },
-            { "B / ESC", "Cerrar esta ayuda y volver al juego" }
-        });
-        var note = CreateText("ContextNote", controlsPages[1].transform, bodyFont,
-            "LOS ATAJOS DE PINTURA FUNCIONAN EN MODO GRAFFITI.\nACÉRCATE A UNA SUPERFICIE PINTABLE Y MÍRALA PARA EMPEZAR.",
-            25f, Ink, TextAlignmentOptions.Center, FontStyles.Bold);
-        SetRect(note.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(75f, -770f), new Vector2(-75f, -670f));
-
-        var motion = controlsRoot.AddComponent<PunkMenuMotion>();
-        motion.Configure(panel, shadow, null, controlsRoot.GetComponent<CanvasGroup>(), false);
-        controlsRoot.SetActive(false);
-        SetControlsPage(0);
-    }
-
-    private static void AddControlsColumn(Transform parent, TMP_FontAsset font, string heading, int column, string[,] rows)
-    {
-        float left = 70f + column * 690f;
-        var section = CreateText(heading, parent, font, heading, 28f, Ink, TextAlignmentOptions.Left, FontStyles.Bold);
-        SetRect(section.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(left, -284f), new Vector2(left + 650f, -244f));
-        for (int i = 0; i < rows.GetLength(0); i++)
-        {
-            float y = -316f - i * (rows.GetLength(0) > 10 ? 39f : 47f);
-            AddControlRow(parent, font, left, y, i.ToString(), rows[i, 0], rows[i, 1]);
-        }
-    }
-
-    private void AddStealthControls()
-    {
-        if (controlsPages == null || controlsPages.Length == 0 || controlsPages[0] == null || controlsPageLabel == null)
-            return;
-
-        Transform page = controlsPages[0].transform;
-        string crouch = KeyLabel(fpsController != null ? fpsController.crouchKey : KeyCode.LeftControl);
-        string listen = KeyLabel(fpsController != null ? fpsController.listenKey : KeyCode.X);
-        AddControlRow(page, controlsPageLabel.font, 70f, -784f, "Stealth", crouch + " / " + listen,
-            "Agacharte (SHIFT apura) / mantén " + listen + ": escuchar");
-        AddControlRow(page, controlsPageLabel.font, 760f, -784f, "Rastro", "V", "Marcar el rastro al objetivo");
-    }
-
-    private void Start()
-    {
-        if (controlsPages == null || controlsPages.Length == 0 || controlsPages[0] == null) return;
-        string backpackKey = fpsController != null && fpsController.Backpack != null
-            ? KeyLabel(fpsController.Backpack.OpenKey) : "I";
-        foreach (var label in controlsPages[0].GetComponentsInChildren<TMP_Text>(true))
-        {
-            if (label.text == "Alternar graffiti libre / rápido")
-                label.text = "Abrir mochila, herramientas y libreta";
-            else if (label.text == "Colores (libre) / libreta (rápido)")
-                label.text = "Abrir colores en modo libre";
-            if (label.transform.parent.name == "Key1" &&
-                label.transform.parent is RectTransform key && key.anchoredPosition.x > 690f)
-                label.text = backpackKey;
-        }
-    }
-
-    private static void AddControlRow(Transform parent, TMP_FontAsset font, float left, float y, string suffix,
-        string keyLabel, string actionLabel)
-    {
-        var key = CreateRect("Key" + suffix, parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(left + 112f, y), new Vector2(224f, 37f));
-        key.gameObject.AddComponent<UnityEngine.UI.Image>().color = Ink;
-        var keyText = CreateText("KeyLabel", key, font, keyLabel, 22f, Paper, TextAlignmentOptions.Center, FontStyles.Bold);
-        keyText.enableAutoSizing = true;
-        keyText.fontSizeMin = 16f;
-        keyText.fontSizeMax = 22f;
-        var description = CreateText("Action" + suffix, parent, font, actionLabel, 23f, Ink, TextAlignmentOptions.Left, FontStyles.Normal);
-        SetRect(description.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(left + 239f, y - 20f), new Vector2(left + 650f, y + 20f));
-        description.enableAutoSizing = true;
-        description.fontSizeMin = 19f;
-        description.fontSizeMax = 23f;
-    }
+    public void SetControlsPage(int page) => controls.Show(page);
 
     private static TMP_FontAsset ResolveReadableFont()
     {
         foreach (TMP_FontAsset font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
             if (font != null && font.name == "SpaceGrotesk-Bold SDF") return font;
         return TMP_Settings.defaultFontAsset;
-    }
-
-    private static string KeyLabel(KeyCode key)
-    {
-        if (key == KeyCode.Space) return "ESPACIO";
-        if (key == KeyCode.LeftShift || key == KeyCode.RightShift) return "SHIFT";
-        if (key == KeyCode.LeftControl || key == KeyCode.RightControl) return "CTRL";
-        return key.ToString().ToUpperInvariant();
     }
 
     private static void WireNavigation(params Button[] buttons)

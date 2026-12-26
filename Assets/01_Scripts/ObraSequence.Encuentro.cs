@@ -2,7 +2,7 @@ using TMPro;
 using UnityEngine;
 using Pose = ObraActor.Pose;
 
-// En la esquina antes de bajar al piso 3: Maikol se topa con los guardias, lo alumbran y sale corriendo hacia el andamio.
+// En la esquina antes de bajar al piso 3: Maikol se topa con dos obreros del turno de noche, lo alumbran y sale corriendo hacia el andamio.
 internal sealed partial class ObraSequence
 {
     const float Spotted = 1.3f, Fright = 2.2f, Bolt = 2.9f, Behind = 4, MeetSeconds = 4.9f;
@@ -17,11 +17,10 @@ internal sealed partial class ObraSequence
     // Dónde queda cada guardia cuando el jugador retoma el control.
     public static Vector3 ChaseStart(Transform corner, int guard) => corner.TransformPoint(GuardRun[guard][2]);
 
-    public void ShowEncounter(Transform corner, Transform control, StealthPatrol worker, Material uniform, AudioClip alarm)
+    public void ShowEncounter(Transform corner, Transform control, AudioClip alarm)
     {
         if (Playing) return;
         if (!screen) BuildOverlay();
-        model = model ? model : worker;
         whistle = alarm;
         ending = 7;
         official = paused = secondShot = false;
@@ -41,7 +40,7 @@ internal sealed partial class ObraSequence
         HidePlayer(true);
         for (int i = 0; i < 2; i++)
         {
-            sentries[i] = Agent("Guardia "+(i+1),uniform);
+            sentries[i] = Agent("Obrero "+(i+1),Cast.obreros[i]);
             sentries[i].Show(true);
             beams[i] = new ObraReflector(stage);
         }
@@ -69,7 +68,8 @@ internal sealed partial class ObraSequence
         float t = time;
         Meet(t);
         if (beats == 0 && t > Spotted+.12f) { beats = 1; if (whistle) sound.PlayOneShot(whistle,.55f); }
-        dialogue.text = t < Spotted+.1f ? "" : t < Bolt ? "<color=#6FB7FF>GUARDIA</color>   ¡Oye, tú! ¡Quieto ahí!" : "<color=#6FB7FF>GUARDIA</color>   ¡Se arranca! ¡Agárralo!";
+        dialogue.text = t < Spotted+.1f ? "" : t < Bolt ? "<color=#FF9B54>OBRERO</color>   ¡Oye, cabro! ¿Qué haces aquí?" : "<color=#FF9B54>OBRERO</color>   ¡Se arranca! ¡Agárralo!";
+        GuardFaces(t);
         void Film(Vector3 from, Vector3 to, Vector3 look, float lens, float start, float end) =>
             Shot(Vector3.Lerp(On(from.x,from.y,from.z),On(to.x,to.y,to.z),Part(t,start,end)*motion),On(look.x,look.y,look.z),lens,0);
         if (t < Spotted)

@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 // Actor de una película. Camina con su Animator o toma poses dibujadas aquí: cadera, torso, manos y pies.
 // Las medidas son metros reales desde el suelo, con el actor mirando hacia +z.
@@ -36,14 +38,19 @@ internal sealed class ObraActor
     }
 
     static readonly int Speed = Animator.StringToHash("Speed"), Rate = Animator.StringToHash("LocomotionRate"), Grounded = Animator.StringToHash("Grounded");
-    static readonly int Tint = Shader.PropertyToID("_BaseColor");
+    // La escala de Maikol en el mundo: las poses están escritas para su cuerpo.
+    internal const float PlayerScale = 1.51304f;
     public readonly Transform Root;
     public readonly Animator animator;
+    public readonly Rostro Face;
+    public readonly Mirada Look;
     readonly Transform[] bones, spine = new Transform[3];
     readonly Quaternion[] rest;
     readonly Transform hips, head;
     internal readonly Transform[] leftArm, rightArm, leftLeg, rightLeg;
     readonly Quaternion hipsRest, leftSole, rightSole;
+    // Cuánto más ancho de hombros que Maikol: las manos de las poses se abren lo mismo, para no entrar al cuerpo.
+    readonly float girth = 1;
     // Sólo el jugador: cuatro dedos por mano, tres falanges cada uno, y las clavículas.
     readonly Transform[][] fingers;
     readonly Transform[] collar;
@@ -68,12 +75,20 @@ internal sealed class ObraActor
         Root = new GameObject(name).transform;
         Root.SetParent(parent,false);
         animator = Object.Instantiate(source,Root);
+        Face = animator.GetComponent<Rostro>();
+        Look = animator.GetComponent<Mirada>();
+        // En la película la dirige el reloj, no la escena de donde se copió.
+        if (Look) Look.enabled = false;
         animator.gameObject.SetActive(true);
         animator.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-        animator.transform.localScale = source.transform.lossyScale;
+        // Más alto o más bajo que Maikol: la pose entera crece con el cuerpo, desde los pies.
+        float size = source.transform.lossyScale.y/PlayerScale;
+        if (Mathf.Abs(size-1) < .005f) size = 1;
+        Root.localScale = Vector3.one*size;
+        animator.transform.localScale = source.transform.lossyScale/size;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.applyRootMotion = false;
-        animator.SetFloat(Rate,1);
+        animator.SetFloat(Rate,1/size);
         animator.SetBool(Grounded,true);
         animator.Play("Idle",0,0);
         animator.Update(0);
@@ -81,6 +96,7 @@ internal sealed class ObraActor
             foreach (var bone in animator.GetComponentsInChildren<Transform>())
                 if (bone.name.EndsWith(":LeftForeArm")) bone.localPosition = authored.left; else if (bone.name.EndsWith(":RightForeArm")) bone.localPosition = authored.right;
         (bones,rest,hips,head,leftArm,rightArm,leftLeg,rightLeg,hipsRest,leftSole,rightSole) = Bind(animator.GetComponentsInChildren<Transform>());
+        girth = Mathf.Max(1,Vector3.Distance(leftArm[0].position,rightArm[0].position)/(.568f*size));
     }
 
     // Sobre un Animator que sigue vivo y ya está en su pose de reposo: el jugador. Root lleva la medida real, sin la escala del cuerpo.
@@ -288,31 +304,6 @@ internal sealed class ObraActor
 
     public Quaternion Sole(int side) => Root.rotation*(side == 0 ? leftSole : rightSole);
 
-    // Color de las prendas cuyo material empieza así.
-    public void Dye(string material, Color color)
-    {
-        var cloth = new MaterialPropertyBlock();
-        cloth.SetColor(Tint,color);
-        foreach (var skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            var mats = skin.sharedMaterials;
-            for (int i = 0; i < mats.Length; i++)
-                if (mats[i] && mats[i].name.StartsWith(material)) skin.SetPropertyBlock(cloth,i);
-        }
-    }
-
-    public void Paint(string part, Material finish)
-    {
-        foreach (var piece in animator.GetComponentsInChildren<MeshRenderer>(true))
-            if (piece.name.Contains(part)) piece.sharedMaterial = finish;
-    }
-
-    public void Remove(string part)
-    {
-        foreach (var piece in animator.GetComponentsInChildren<Transform>(true))
-            if (piece && piece.name.Contains(part)) Object.Destroy(piece.gameObject);
-    }
-
     public void Place(Vector3 ground, float yaw) => Root.SetPositionAndRotation(ground,Quaternion.Euler(0,yaw,0));
 
     // Paso natural a esa velocidad. Lo que se incline o agarre después va encima.
@@ -364,6 +355,8 @@ internal sealed class ObraActor
         }
         else
         {
+            pose.left.x *= girth;
+            pose.right.x *= girth;
             Vector3 leftHand = Root.TransformPoint(pose.left), rightHand = Root.TransformPoint(pose.right);
             if (collar != null)
             {
@@ -418,6 +411,27 @@ internal sealed class ObraActor
         a.rotation = Quaternion.FromToRotation(b.position-a.position,joint-a.position)*a.rotation;
         b.rotation = Quaternion.FromToRotation(c.position-b.position,a.position+way.normalized*distance-b.position)*b.rotation;
     }
+
+    // Un clip entero, parado en el segundo que diga la película.
+    PlayableGraph film;
+    AnimationClipPlayable reel;
+
+    public void Play(AnimationClip clip, float seconds)
+    {
+        if (!film.IsValid())
+        {
+            animator.enabled = true;
+            film = PlayableGraph.Create("Clip de la película");
+            film.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            reel = AnimationClipPlayable.Create(film,clip);
+            reel.SetApplyFootIK(false);
+            AnimationPlayableOutput.Create(film,"Actor",animator).SetSourcePlayable(reel);
+        }
+        reel.SetTime(Mathf.Repeat(seconds,clip.length));
+        film.Evaluate();
+    }
+
+    public void Release() { if (film.IsValid()) film.Destroy(); }
 
     public void Show(bool on)
     {

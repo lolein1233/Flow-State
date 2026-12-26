@@ -283,9 +283,15 @@ public partial class FPSController : MonoBehaviour
     float jumpPressedTime = -999f;
     // Pausa entre un salto libre y el siguiente, contada desde que pisa. La pone la misión: en la calle sí, en la fuga y en los techos no.
     internal float JumpRest { get; set; }
+    // En la huida se pasan de una las vallas y cajas que de otro modo habría que subir; corriendo, además, desde más lejos.
+    internal bool Fleeing { get; set; }
+    bool Rushing => Fleeing && currentPlanarSpeed >= 5f;
+    const float RushHeight = 3f, RushDepth = 2.4f, RushReach = 2.8f, RushNotice = 4.8f;
+    float rushAskedUntil = -999f;
     bool freeJump, jumpWaited;
     float restUntil;
     int groundAlignmentFramesRemaining;
+    float groundAlignmentSettles;
     Vector3 previousCameraPlayerPosition;
     Vector3 smoothedCameraTarget;
     Vector3 cameraTargetVelocity;
@@ -320,6 +326,7 @@ public partial class FPSController : MonoBehaviour
     float lastAirborneVerticalSpeed;
     float airborneAnimationTime;
     float lastJumpStartedTime = -999f;
+    float takeoffHeight;
     float airRollEndTime = -999f;
     Vector3 climbNormal;
     Collider climbCollider;
@@ -602,11 +609,19 @@ public partial class FPSController : MonoBehaviour
         // consumian durante la caida inicial y el visual podia quedar con el
         // offset de importacion, separado del suelo al aterrizar.
         if (controller != null && !controller.isGrounded && !stableGrounded)
+        {
+            groundAlignmentSettles = Time.time + 1.2f;
+            return;
+        }
+
+        bool aligned = AlignVisualFeetToGround();
+        // Recien caido trae las piernas recogidas: se sigue calzando hasta que queda de pie. Si no, queda hundido.
+        if (Time.time < groundAlignmentSettles)
             return;
 
         groundAlignmentFramesRemaining--;
 
-        if (AlignVisualFeetToGround())
+        if (aligned)
             groundAlignmentFramesRemaining = 0;
     }
 
@@ -619,6 +634,10 @@ public partial class FPSController : MonoBehaviour
         float footY;
 
         if (!TryFindGroundBelowPlayer(out groundY) || !TryFindLowestFootY(out footY))
+            return false;
+
+        // Recien teletransportado, el controlador todavia dice que pisa: en el aire no hay suelo con que calzar.
+        if (controller != null && Mathf.Abs(GetControllerBottomY() - groundY) > 0.2f)
             return false;
 
         float targetFootY = groundY + footGroundPadding;
@@ -1026,9 +1045,16 @@ public partial class FPSController : MonoBehaviour
             jumpPressed |= Time.time - jumpPressedTime <= jumpBufferTime;
         }
 
+        // ESPACIO apretado un poco antes: se guarda hasta tener el obstáculo a mano, en vez de gastarse en un salto contra él.
+        if (Time.time < rushAskedUntil && grounded && TryStartParkour(GetThirdPersonMoveDirection(rawInput)))
+        {
+            rushAskedUntil = -999f;
+            return;
+        }
+
         if (jumpPressed && canMove)
         {
-            bool startedAirRoll = !skating && TryStartAirRoll(grounded);
+            bool startedAirRoll = !skating && TryStartAirRoll(grounded, rawInput.sqrMagnitude > 0.01f ? GetThirdPersonMoveDirection(rawInput) : transform.forward);
 
             if (!startedAirRoll)
             {
@@ -1042,7 +1068,10 @@ public partial class FPSController : MonoBehaviour
                     TryStartParkour(rawInput.sqrMagnitude > 0.01f ? GetThirdPersonMoveDirection(rawInput) : forward))
                     return;
 
-                jumpPressedTime = Time.time;
+                if (grounded && Rushing && !skating && RushAhead(GetThirdPersonMoveDirection(rawInput)))
+                    rushAskedUntil = Time.time + 0.4f;
+                else
+                    jumpPressedTime = Time.time;
             }
         }
 
@@ -1072,6 +1101,7 @@ public partial class FPSController : MonoBehaviour
             verticalVelocity = Mathf.Sqrt((skating ? skateOllieHeight : jumpHeight) * -2f * gravity);
             jumpPressedTime = -999f;
             lastJumpStartedTime = Time.time;
+            takeoffHeight = GetControllerBottomY();
             isAirRolling = false;
             stableGrounded = false;
             hasStableGroundHit = false;
@@ -1311,14 +1341,36 @@ public partial class FPSController : MonoBehaviour
         return normal.y >= Mathf.Max(minimumGroundNormal, slopeNormal);
     }
 
-    bool TryStartAirRoll(bool grounded)
+    // Algo delante que se pueda pasar por encima: un salto brusco de altura en el camino, más alto que un peldaño y más bajo que el salto.
+    // Una muralla, una rampa o el vacío entre dos techos no cuentan.
+    bool ObstacleToClear(Vector3 way)
+    {
+        const float reach = 4f, step = 0.45f, radius = 0.25f, lowest = 0.4f;
+        float highest = jumpHeight + 0.4f, before = takeoffHeight;
+        for (float ahead = 0f; ahead <= reach; ahead += step)
+        {
+            Vector3 origin = transform.position + way * ahead;
+            origin.y = takeoffHeight + highest + radius;
+            int hitCount = Physics.SphereCastNonAlloc(origin, radius, Vector3.down, physicsHitBuffer, highest + 1f,
+                movementCollisionMask, QueryTriggerInteraction.Ignore);
+            float top = takeoffHeight - 1f;
+            for (int index = 0; index < hitCount; index++)
+                if (physicsHitBuffer[index].distance > 0f && !IsSelf(physicsHitBuffer[index].collider))
+                    top = Mathf.Max(top, physicsHitBuffer[index].point.y);
+            if (top - Mathf.Max(before, takeoffHeight) >= lowest) return true;
+            before = top;
+        }
+        return false;
+    }
+
+    bool TryStartAirRoll(bool grounded, Vector3 way)
     {
         float timeSinceJump = Time.time - lastJumpStartedTime;
         bool insideDoubleTapWindow =
             timeSinceJump >= 0.04f &&
             timeSinceJump <= Mathf.Max(0.08f, airRollDoubleTapWindow);
 
-        if (!enableAirRoll || grounded || !insideDoubleTapWindow || graffitiMode || isParkouring || isClimbing || isAirRolling || landingAnimationQueued)
+        if (!enableAirRoll || grounded || !insideDoubleTapWindow || graffitiMode || isParkouring || isClimbing || isAirRolling || landingAnimationQueued || !ObstacleToClear(way))
             return false;
 
         isAirRolling = true;
@@ -1441,6 +1493,11 @@ public partial class FPSController : MonoBehaviour
             Mathf.Abs(desiredForward.z) * extents.z;
         float obstacleDepth = Mathf.Max(0f, projectedCenter + projectedExtent);
 
+        if (Fleeing && obstacleHeight > vaultMaxHeight && TryRushOver(wallHit, desiredForward, bounds, obstacleHeight, obstacleDepth))
+            return true;
+        if (wallHit.distance > wallCheckDistance)
+            return false;
+
         if (obstacleHeight <= vaultMaxHeight && obstacleDepth <= vaultMaxDepth)
         {
             float landingDistance = Mathf.Max(
@@ -1480,6 +1537,31 @@ public partial class FPSController : MonoBehaviour
         // Una pared de graffiti más alta que el salto no se trepa: sin amago de colgarse.
         if (!wallHit.collider.CompareTag("Wall")) TriggerAnimator(HangHash);
         return false;
+    }
+
+    // Pasa por encima sin subirse. Falso si no cabe o no hay dónde caer: entonces se sube como siempre.
+    bool TryRushOver(RaycastHit wall, Vector3 forward, Bounds bounds, float height, float depth)
+    {
+        if (height > RushHeight || depth > RushDepth)
+            return false;
+
+        Vector3 crest = wall.point + forward * (depth * 0.5f);
+        crest.y = bounds.max.y;
+        Vector3 beyond = wall.point + forward * Mathf.Max(vaultForwardDistance, depth + GetControllerWorldRadius() + 0.35f);
+        if (!HasParkourClearance(BuildGroundedRootPosition(crest), wall.collider) ||
+            !TryFindGround(beyond, out Vector3 landing) || Mathf.Abs(landing.y - transform.position.y) > 1.2f)
+            return false;
+
+        StartCoroutine(ParkourMove(landing, highVaultDuration, highVaultArcHeight + (height - vaultMaxHeight) * 1.15f + 0.12f, VaultHighHash, forward, wall, crest, depth));
+        return true;
+    }
+
+    bool RushAhead(Vector3 forward)
+    {
+        Vector3 origin = transform.position;
+        origin.y = GetControllerBottomY() + wallCheckHeight;
+        return TryFindParkourWall(origin, forward, out RaycastHit wall, RushNotice) &&
+            GetParkourSurfaceBounds(wall.collider).max.y - GetControllerBottomY() <= RushHeight + 0.5f;
     }
 
     void SelectVaultProfile(float obstacleHeight, out float duration, out float arcHeight, out int triggerHash)
@@ -1560,7 +1642,7 @@ public partial class FPSController : MonoBehaviour
         TriggerAnimator(HangHash);
     }
 
-    bool TryFindParkourWall(Vector3 origin, Vector3 desiredForward, out RaycastHit bestHit)
+    bool TryFindParkourWall(Vector3 origin, Vector3 desiredForward, out RaycastHit bestHit, float reach = 0f)
     {
         float probeRadius = Mathf.Max(0.01f, wallProbeRadius);
         int hitCount = Physics.SphereCastNonAlloc(
@@ -1568,7 +1650,7 @@ public partial class FPSController : MonoBehaviour
             probeRadius,
             desiredForward,
             physicsHitBuffer,
-            wallCheckDistance,
+            reach > 0f ? reach : Rushing ? RushReach : wallCheckDistance,
             parkourMask,
             QueryTriggerInteraction.Collide);
         float bestScore = float.MaxValue;
@@ -1597,6 +1679,10 @@ public partial class FPSController : MonoBehaviour
                 bestHit = hit;
             }
         }
+
+        // Tablón arriba, el rayo pasa por debajo de lo que está más allá: en la huida se mira también a la altura del pecho.
+        if (bestScore == float.MaxValue && Fleeing && origin.y < GetControllerBottomY() + 1f)
+            return TryFindParkourWall(origin + Vector3.up * 0.85f, desiredForward, out bestHit, reach);
 
         return bestScore < float.MaxValue;
     }
@@ -2370,7 +2456,7 @@ public partial class FPSController : MonoBehaviour
             controller.Move(Vector3.down * Mathf.Max(0.01f, landingClearance * 0.5f));
 
         verticalVelocity = -2f;
-        currentPlanarSpeed = carried * 0.85f;
+        currentPlanarSpeed = carried * (Fleeing ? 0.92f : 0.85f);
         currentPlanarVelocity = endRotation * Vector3.forward * currentPlanarSpeed;
         isParkouring = false;
         bodyFlowTraversal = default;
@@ -2497,10 +2583,8 @@ public partial class FPSController : MonoBehaviour
         Vector3 offset = thirdPersonOffset + thirdPersonShoulderOffset + Vector3.back * (climbCameraBack * Mathf.SmoothStep(0f, 1f, climbView));
         Vector3 desiredPosition = target + orbit * offset;
         Vector3 resolvedPosition = ResolveCameraCollision(target, desiredPosition, deltaTime);
-        Vector3 lookDirection = target - resolvedPosition;
-
-        if (lookDirection.sqrMagnitude < 0.0001f)
-            lookDirection = orbit * Vector3.forward;
+        // Mira paralela al hombro, no al cuerpo: el jugador queda a un lado y el camino, despejado, al centro.
+        Vector3 lookDirection = orbit * new Vector3(0f, -offset.y, -offset.z);
 
         Quaternion desiredRotation = Quaternion.LookRotation(lookDirection.normalized, Vector3.up);
         if (cameraModeTransitioning)
@@ -2661,7 +2745,7 @@ public partial class FPSController : MonoBehaviour
             Vector3 offset = thirdPersonOffset + thirdPersonShoulderOffset;
 
             cameraTransform.position = target + orbit * offset;
-            cameraTransform.rotation = Quaternion.LookRotation(target - cameraTransform.position, Vector3.up);
+            cameraTransform.rotation = Quaternion.LookRotation(orbit * new Vector3(0f, -offset.y, -offset.z), Vector3.up);
             cameraDistance = Vector3.Distance(target, cameraTransform.position);
 
             if (playerCamera != null)
@@ -3025,6 +3109,7 @@ public partial class FPSController : MonoBehaviour
         turnVelocity = 0f;
         jumpPressedTime = lastGroundedTime = -999f;
         groundAlignmentFramesRemaining = alignFeetToGroundOnStart ? 12 : 0;
+        groundAlignmentSettles = Time.time + 1.2f;
         airborneAnimationTime = lastAirborneVerticalSpeed = 0f;
         airborneDropDistance = 0f;
         stableGrounded = false;

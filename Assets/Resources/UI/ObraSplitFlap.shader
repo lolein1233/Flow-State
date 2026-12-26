@@ -16,7 +16,7 @@ Shader "FLOWSTATE/Panel de solapas"
         _To ("Afiche de llegada", Float) = 1
         _Reveal ("Giro", Range(0,1)) = 0
         _Order ("Orden municipal", 2D) = "black" {}
-        _Cross ("Impresión de la orden", Range(0,1)) = 0
+        _Cut ("Dónde se parte la palabra, en la orden", Range(0,1)) = .36
         _Return ("Retorno a la campaña", Range(0,1)) = 0
         _PrintScale ("Encuadre de la pieza", Vector) = (1,.528,0,0)
     }
@@ -33,8 +33,8 @@ Shader "FLOWSTATE/Panel de solapas"
             #pragma target 3.5
             #include "UnityCG.cginc"
             sampler2D _MainTex, _Campaign, _Slogan, _AdA, _AdB, _Order;
-            float _Reveal, _Cross, _Return, _From, _To, _Rotated, _Loop;
-            float _Rows;
+            float _Reveal, _Return, _From, _To, _Rotated, _Loop;
+            float _Rows, _Cut;
             float4 _PrintScale;
             // Consecutive slats show the same incoming row until their own row locks.
             // The first blank is the dark reverse of the old advertisement.
@@ -75,20 +75,18 @@ Shader "FLOWSTATE/Panel de solapas"
                 float3 ink=tex2Dgrad(_MainTex,saturate(st),dx*_PrintScale.xy,dy*_PrintScale.xy).rgb;
                 float grain=randCell(floor(uv*float2(1820,866)));
                 ink*=.988+.024*grain;
-                if (_Cross<=0) return ink;
-                // Sello en coordenadas del pliego, antes de girar cada solapa.
-                float2x2 turn=float2x2(.987,.16,-.16,.987);
-                float2x2 frame=mul(float2x2(.96,0,0,2.99),mul(turn,float2x2(2.08,0,0,1)));
-                float2 q=mul(frame,uv-.5)+.5;
+                // Sello en coordenadas del pliego, antes de girar cada solapa. El hueco de la palabra cae en la junta de las dos mitades.
+                float2x2 turn=float2x2(.9986,.0523,-.0523,.9986);
+                float2x2 frame=mul(float2x2(.728,0,0,2.27),mul(turn,float2x2(2.08,0,0,1)));
+                float2 q=mul(frame,uv-.5)+float2(_Cut,.5);
                 float2 edge=min(q,1-q)*float2(3.12,1);
                 float d=min(edge.x,edge.y);
                 float pressure=smoothstep(-.006,.006,d+(grain-.5)*.012);
-                float sweep=saturate(_Cross*1.2-q.x+.035*(grain-.5));
                 float text=tex2Dgrad(_Order,q,mul(frame,dx),mul(frame,dy)).r;
                 float rule=1-smoothstep(.003,.009,abs(d-.033));
                 float3 red=float3(.67,.016,.023)*(.9+.18*grain);
                 float3 stamp=lerp(red,float3(1,.91,.74),max(rule,text));
-                return lerp(ink,stamp,pressure*smoothstep(0,.09,sweep)*(.97-.28*step(.976,grain)));
+                return lerp(ink,stamp,pressure*(.97-.28*step(.976,grain)));
             }
             // El lienzo de UI no recibe iluminación de URP. Proyectar la huella
             // de los cinco focos sobre el metal y las láminas en coordenadas fijas.
@@ -168,8 +166,10 @@ Shader "FLOWSTATE/Panel de solapas"
                         progress=_Return;
                     }
                     float bank=step(.5,uv.x);
-                    float delay=bank*.27+.49*row/(rows-1);
-                    u=saturate((progress-delay)/.235);
+                    // De ida, primero la izquierda entera, un respiro, y después la derecha: cada una trae su parte de la palabra.
+                    float3 beat=_Return>0 ? float3(.27,.49,.235) : float3(.57,.291,.14);
+                    float delay=bank*beat.x+beat.y*row/(rows-1);
+                    u=saturate((progress-delay)/beat.z);
                     oldStrip=float3(from,0,1);
                     nextStrip=float3(to,0,1);
                 }

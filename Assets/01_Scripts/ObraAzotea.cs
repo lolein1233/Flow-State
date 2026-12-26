@@ -74,7 +74,7 @@ public sealed partial class ObraMission
         }
         string title = $"CARTEL {routeIndex+1} DE {cartelesAzotea.Length}";
         if (marked) sticker.Show(title,"Cartel listo",painting ? SaveHint : "Pisa la pasarela");
-        else if (AtBoard) sticker.Show(title,painting ? wallLabels[Mathf.Min(districtInk.Count,SignCells)] : "Deja tu pieza",PaintHint(Board,painting));
+        else if (AtBoard) sticker.Show(title,painting ? Inked(Board,districtInk) : "Deja tu pieza",PaintHint(Board,painting));
         else if (player.IsClimbing()) sticker.Show(title,"Sube a la pasarela",HoldHint);
         else if (Near(escalasAzotea[routeIndex],4)) sticker.Show(title,"Sube la escala",GrabHint);
         else sticker.Show(title,BoardSpots[Mathf.Min(routeIndex,BoardSpots.Length-1)],TrailHint);

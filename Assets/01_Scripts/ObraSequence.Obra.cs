@@ -96,15 +96,15 @@ internal sealed partial class ObraSequence
         foreach (var _ in guards)
         {
             var arrow = Panel("Flecha",screen,0,0,0,0);
-            arrow.pivot = new Vector2(.5f,.13f);
-            arrow.sizeDelta = new Vector2(216,270);
+            arrow.pivot = new Vector2(.5f,.12f);
+            arrow.sizeDelta = new Vector2(158,198);
             var paint = arrow.gameObject.AddComponent<RawImage>();
             paint.raycastTarget = false;
             paint.material = new Material(Resources.Load<Shader>("Graffiti/FlechaAerosol"));
             paint.material.SetColor("_Main",SprayRed);
             paint.material.SetFloat("_ZTest",8);
+            paint.material.SetFloat("_Tip",1);
             paint.material.SetFloat("_Seed",arrows.Count);
-            paint.material.SetFloat("_Reduced",motion < .8f ? 1 : 0);
             arrow.gameObject.SetActive(false);
             arrows.Add(arrow);
         }
@@ -192,18 +192,14 @@ internal sealed partial class ObraSequence
         for (int i = 0; i < arrows.Count; i++)
         {
             float age = time-wallsEnd-.3f-.3f*i;
-            var head = guards[i].transform.position+Vector3.up*3.8f;
+            var head = guards[i].transform.position+Vector3.up*3.65f;
             bool shown = on && age > 0 && InView(guards[i],camera.transform.position);
             if (arrows[i].gameObject.activeSelf != shown) arrows[i].gameObject.SetActive(shown);
             if (!shown) continue;
             if (sprayed <= i) { sprayed = i+1; if (hiss) sound.PlayOneShot(hiss,.22f); }
             Vector2 view = camera.WorldToViewportPoint(head);
             arrows[i].anchoredPosition = Vector2.Scale(view-Vector2.one*.5f,screen.rect.size)+Vector2.up*(7*motion*Mathf.Sin(time*7));
-            // Se pinta de un tirón, da el golpe al llegar la punta y queda meciéndose.
-            float hit = motion*Mathf.Exp(-9*Mathf.Max(0,age-.34f))*(age > .34f ? 1 : 0);
-            arrows[i].localScale = Vector3.one*(1+.16f*hit);
-            arrows[i].localRotation = Quaternion.Euler(0,0,(i%2 == 0 ? 5 : -5)+motion*(2*Mathf.Sin(time*3+i)-6*hit));
-            arrows[i].GetComponent<RawImage>().material.SetFloat("_Beat",age);
+            arrows[i].localScale = Vector3.one*(1+.6f*(1-Ease(age/.22f)));
         }
     }
 

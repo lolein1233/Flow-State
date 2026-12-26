@@ -10,9 +10,6 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     public QuickGraffitiBook book;
     public Material artworkMaterial;
     public QuickGraffitiEntry[] library;
-    public GameObject modeHud;
-    public TMP_Text modeLabel;
-    public GameObject freeModeHint;
     [Header("Tamaño con rueda - Antes de pintar")]
     public Vector2 sizeMultiplierRange = new Vector2(0.4f, 2.5f);
     [Range(0.01f, 0.5f)] public float sizeChangePerStep = 0.12f;
@@ -30,6 +27,12 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     int menuClosedFrame = -1;
     int selectedFrame = -1;
     bool pendingNotebookArtwork;
+    // Lo que hace la mano mientras se pinta, en la misma tarjeta del inicio. La misión presta sus letras.
+    internal TMP_FontAsset cardTitle, cardText;
+    FichaTeclas card;
+    string cardKeys;
+    int cardFrame;
+    float cardSince;
 
     public bool IsQuickMode { get; private set; }
     public bool StrokeActive { get; private set; }
@@ -47,15 +50,6 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         if (player == null) player = GetComponent<FPSController>();
         if (painter == null) painter = GetComponent<GraffitiPainter>();
         drawer = GetComponentInChildren<GraffitiMenuDrawer>(true);
-        if (modeHud != null) modeHud.SetActive(false);
-        if (freeModeHint != null) freeModeHint.SetActive(false);
-    }
-
-    void Start()
-    {
-        if (freeModeHint == null || player == null || player.Backpack == null) return;
-        var hint = freeModeHint.GetComponentInChildren<TMP_Text>(true);
-        if (hint != null) hint.text = "GRAFFITI LIBRE   ·   [" + player.Backpack.OpenKey + "] MOCHILA";
     }
 
     void Update()
@@ -108,11 +102,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         IsQuickMode = quick;
         StrokeActive = false;
         if (quick && openBook) OpenBook();
-        else
-        {
-            HidePreview();
-            if (modeHud != null) modeHud.SetActive(false);
-        }
+        else HidePreview();
     }
 
     public void OpenFromBackpack()
@@ -222,23 +212,21 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
 
     public void RefreshPreview()
     {
-        if (freeModeHint != null) freeModeHint.SetActive(!IsQuickMode && player != null && player.IsGraffitiMode() &&
-            !PauseMenuController.GameplayInputBlocked && (painter == null || !painter.menuOpen));
+        if (!IsQuickMode && player != null && player.IsGraffitiMode() && painter != null && !painter.menuOpen && painter.raycastUI != null)
+            ShowCard("GRAFFITI", "[CLIC]  Pinta     [Q]  Color     [TAB]  Boquilla     " + BagKey, painter.SurfaceCapacityReached ? "Muro lleno" :
+                painter.raycastUI.CanPaint() ? "Libre" : painter.raycastUI.CanDetectGraffitiSurface() ? "Acércate" : "Apunta al muro");
         bool active = IsQuickMode && player != null && player.IsGraffitiMode() && !PauseMenuController.GameplayInputBlocked;
-        if (modeHud != null) modeHud.SetActive(active && !BookOpen);
         if (!active || BookOpen || painter == null || painter.raycastUI == null || Selected == null || artworkMaterial == null)
         { HidePreview(); return; }
         if (StrokeActive)
         {
             HidePreview();
-            if (modeLabel != null) modeLabel.text = "GRAFFITI RÁPIDO  /  " + Selected.title.ToUpperInvariant() +
-                "  ·  " + Mathf.RoundToInt(currentPiece.Progress * 100f) + "%\nMUEVE EL MOUSE PARA GUIAR LA LATA   ·   SUELTA EL CLIC PARA PAUSAR";
+            ShowFill();
             return;
         }
         if (remate)
         {
             // Recién terminada se mira sola, sin la próxima encima.
-            if (modeLabel != null) modeLabel.text = "¡PIEZA LISTA!  /  " + currentPiece.Entry.title.ToUpperInvariant() + "\n[ESC] GUARDA LA LATA";
             HidePreview();
             return;
         }
@@ -247,10 +235,9 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             painter.raycastUI.wallLayer, QueryTriggerInteraction.Ignore);
         bool resumes = hitWall && Resumes(hit);
         bool valid = hitWall && CanPlace(hit, Selected, selectedSizeMultiplier) && pieceCount < maximumPieces;
-        if (modeLabel != null) modeLabel.text = "GRAFFITI RÁPIDO  /  " + Selected.title.ToUpperInvariant() +
-            "  ·  " + Mathf.RoundToInt(selectedSizeMultiplier * 100f) + "%" +
-            "\n[" + (player.Backpack != null ? player.Backpack.OpenKey.ToString() : "I") +
-            "] MOCHILA   ·   RUEDA: TAMAÑO   ·   " + (resumes ? "MANTÉN CLIC Y TERMÍNALA" : valid ? "MANTÉN CLIC PARA PINTAR" : "BUSCA ESPACIO EN UNA PARED");
+        if (resumes) ShowFill();
+        else ShowCard("TU PIEZA", "[CLIC]  Pinta     [RUEDA]  Tamaño     " + BagKey,
+            valid ? "Al " + Mathf.RoundToInt(selectedSizeMultiplier * 100f) + " %" : "Busca más muro");
         if (!hitWall || resumes || currentPiece != null && currentPiece.Settling) { HidePreview(); return; }
         if (preview == null || previewEntry != Selected)
         {
@@ -263,14 +250,54 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
         preview.SetPreviewPose(hit, valid);
     }
 
+    internal string BagKey => "[" + (player.Backpack != null ? player.Backpack.OpenKey.ToString() : "I") + "]  Mochila";
+
+    // La plantilla a medias: se mantiene el clic y el mouse la va rellenando.
+    void ShowFill() => ShowCard("TU PIEZA", "[CLIC]  Mantén     [MOUSE]  Mueve", "Rellénala");
+
+    // La pide en cada cuadro quien tiene la herramienta en la mano; si nadie la pide, se va.
+    // Qué falta, cuánto va y cómo se guarda lo dice el cartel de objetivo: aquí no se repite.
+    internal void ShowCard(string title, string keys, string line)
+    {
+        cardFrame = Time.frameCount;
+        if (keys == cardKeys) cardSince = Time.unscaledTime;
+        // Rozar el borde de una pieza a medias no la cambia de ida y vuelta.
+        else if (card != null && Time.unscaledTime - cardSince < .3f) return;
+        else
+        {
+            DropCard();
+            cardKeys = keys;
+            cardSince = Time.unscaledTime;
+            var lettering = GraffitiBackpack.Lettering;
+            card = new FichaTeclas(title, keys, ObraFicha.Paper, float.PositiveInfinity,
+                cardTitle ? cardTitle : lettering.TitleFont, cardText ? cardText : lettering.TextFont);
+        }
+        card.Say(line);
+    }
+
+    void DropCard()
+    {
+        card?.Dispose();
+        card = null;
+        cardKeys = null;
+    }
+
+    void LateUpdate()
+    {
+        if (card == null) return;
+        bool hidden = PauseMenuController.GameplayInputBlocked || GraffitiBackpack.InputBlocked || BookOpen;
+        if (hidden) cardFrame = Time.frameCount;
+        if (Time.frameCount - cardFrame > 1) DropCard();
+        else card.Tick(hidden);
+    }
+
     void HidePreview() { if (preview != null) preview.gameObject.SetActive(false); }
     void OnDisable()
     {
         if (BookOpen) book.Close();
         StopStroke();
         HidePreview();
-        if (modeHud != null) modeHud.SetActive(false);
-        if (freeModeHint != null) freeModeHint.SetActive(false);
+        DropCard();
     }
     void OnDestroy() { if (preview != null) Destroy(preview.gameObject); }
 }

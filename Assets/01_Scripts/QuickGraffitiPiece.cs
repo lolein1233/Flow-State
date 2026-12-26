@@ -35,10 +35,15 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     const int Points = 26, MapWidth = 112;
     // Desde aquí un punto del mapa ya se ve cubierto.
     const byte Covered = 214;
+    // Con esta carga el dibujo ya se ve pintado, y con esta parte del dibujo a la vista la pieza está lista: el resto lo cierra el último toque.
+    const byte Seen = 118;
+    const float Enough = .9f;
     const float DrySeconds = .9f, FinishSeconds = .35f, DripSeconds = 1.6f, DripRoom = .24f;
     // Dos valores por punto: cuánta pintura hay y qué tan fresca está.
     byte[] map;
-    int mapHeight, next;
+    // Dónde hay dibujo: el aire alrededor de las letras no se pinta ni se cuenta.
+    bool[] art;
+    int mapHeight, next, artCells;
     Texture2D paint;
     readonly System.Collections.Generic.List<Texture2D> earlier = new();
     float handIdle = 1, finish, drip, room, mist;
@@ -138,8 +143,8 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
             while (next < Rows * Points && IsCovered(Route(next))) next++;
         }
         int done = 0;
-        for (int i = 0; i < Rows * Points; i++) if (IsCovered(Route(i))) done++;
-        Progress = done / (float)(Rows * Points);
+        for (int i = 0; i < art.Length; i++) if (art[i] && map[2 * i] >= Seen) done++;
+        Progress = next >= Rows * Points ? 1f : Mathf.Min(1f, done / (Enough * artCells));
         // Fuera del juego no hay cuadros que animen el cierre.
         if (IsComplete && !Application.isPlaying) finish = drip = 1f;
         enabled = true;
@@ -178,6 +183,7 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
             started = true;
             mapHeight = Mathf.Max(24, Mathf.RoundToInt(MapWidth * Size.y / Size.x));
             map = new byte[2 * MapWidth * mapHeight];
+            FindArt();
             NewPaint();
             meshRenderer.sortingOrder = GraffitiSurfaceCanvas.BeginArtworkLayer(surface);
         }
@@ -202,6 +208,37 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
             renderer.sortingOrder = GraffitiSurfaceCanvas.BeginArtworkLayer(surface);
             meshRenderer = renderer;
         }
+    }
+
+    void FindArt()
+    {
+        const int side = 128;
+        Vector4 uv = UnityEngine.Sprites.DataUtility.GetOuterUV(entry.sprite);
+        var target = RenderTexture.GetTemporary(side, side, 0, RenderTextureFormat.ARGB32);
+        var active = RenderTexture.active;
+        Graphics.Blit(entry.sprite.texture, target, new Vector2(uv.z - uv.x, uv.w - uv.y), new Vector2(uv.x, uv.y));
+        RenderTexture.active = target;
+        var copy = new Texture2D(side, side, TextureFormat.RGBA32, false);
+        copy.ReadPixels(new Rect(0, 0, side, side), 0, 0);
+        RenderTexture.active = active;
+        RenderTexture.ReleaseTemporary(target);
+        var pixels = copy.GetPixels32();
+        Discard(copy);
+        art = new bool[MapWidth * mapHeight];
+        artCells = 0;
+        for (int y = 0; y < mapHeight; y++)
+            for (int x = 0; x < MapWidth; x++)
+            {
+                // El mismo giro que hace el shader: la pieza mira hacia afuera del muro.
+                var face = new Vector2(1f - (x + .5f) / MapWidth, (y + .5f) / mapHeight);
+                if (entry.rotateArtwork) face = new Vector2(1f - face.y, face.x);
+                if (pixels[(int)(face.x * side) + side * (int)(face.y * side)].a < 128) continue;
+                art[x + MapWidth * y] = true;
+                artCells++;
+            }
+        if (artCells > 0) return;
+        System.Array.Fill(art, true);
+        artCells = art.Length;
     }
 
     void NewPaint()

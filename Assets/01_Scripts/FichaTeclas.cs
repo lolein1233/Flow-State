@@ -35,16 +35,19 @@ internal sealed class FichaTeclas
     Vector3 route;
     // Cuánto está hundida cada tecla y cuándo se usó por primera vez.
     readonly float[] press, act, usedAt, homes;
-    readonly float seconds, motion;
-    readonly bool stroke;
+    readonly float motion;
+    float seconds;
+    readonly bool stroke, stays;
+    readonly TMP_Text status;
     readonly LetraViva.Regla letters;
     readonly float period;
     float time, clock, gone, allAt = -1;
 
-    // teclas: "[SHIFT]  Corre     [ESPACIO]  Salta".
+    // teclas: "[SHIFT]  Corre     [ESPACIO]  Salta". Con segundos infinitos se queda arriba, y bajo el título va un renglón que cambia con Say.
     public FichaTeclas(string titulo, string teclas, Color32 tono, float segundos, TMP_FontAsset rotulo, TMP_FontAsset texto)
     {
         seconds = segundos;
+        stays = float.IsPositiveInfinity(segundos);
         // Con el movimiento reducido todo se mueve menos, como en el resto de la interfaz. Sólo en cero queda quieta y sin brochazo.
         motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion",1));
         stroke = motion > 0;
@@ -71,7 +74,7 @@ internal sealed class FichaTeclas
         var sheetPaper = new GameObject("Papel",typeof(RectTransform)).AddComponent<RawImage>();
         card = sheetPaper.rectTransform;
         card.SetParent(sheet.transform,false);
-        card.anchorMin = card.anchorMax = new Vector2(.5f,0);
+        card.anchorMin = card.anchorMax = new Vector2(.5f,stays ? 1 : 0);
         card.sizeDelta = size+Vector2.one*Splash*2;
         card.anchoredPosition = new Vector2(0,Height*.5f*Scale+30);
         card.localRotation = Quaternion.Euler(0,0,-1);
@@ -85,7 +88,7 @@ internal sealed class FichaTeclas
         sheetPaper.material = paper;
 
         float x = -size.x*.5f+Margin;
-        var name = ObraFicha.Words(card,titulo,rotulo,new(x+Title*.5f-Gap*.5f,0),new(Title-Gap,130),88,TextAlignmentOptions.Center);
+        var name = ObraFicha.Words(card,titulo,rotulo,new(x+Title*.5f-Gap*.5f,stays ? 30 : 0),new(Title-Gap,stays ? 100 : 130),88,TextAlignmentOptions.Center);
         name.enableAutoSizing = true;
         name.fontSizeMin = 50;
         name.fontSizeMax = 88;
@@ -93,6 +96,14 @@ internal sealed class FichaTeclas
         title = new LetraViva(name);
         title.Write(titulo);
         letters = Letter;
+        if (stays)
+        {
+            status = ObraFicha.Words(card,"",texto,new(x+Title*.5f-Gap*.5f,-52),new(Title-Gap+20,70),62,TextAlignmentOptions.Center);
+            status.textWrappingMode = TextWrappingModes.NoWrap;
+            status.enableAutoSizing = true;
+            status.fontSizeMin = 30;
+            status.fontSizeMax = 62;
+        }
         x += Title;
         stamps = new RectTransform[keys.Count];
         faces = new CanvasGroup[keys.Count];
@@ -140,6 +151,15 @@ internal sealed class FichaTeclas
         Tick(false);
     }
 
+    // El renglón bajo el título, que cambia mientras se pinta.
+    public void Say(string line)
+    {
+        if (status.text != line) status.text = line;
+    }
+
+    // Se descuelga ahora, aunque le quedara tiempo.
+    public void Dismiss() => seconds = Mathf.Min(seconds,time+LeaveSeconds);
+
     // Falso cuando ya se fue.
     public bool Tick(bool hidden)
     {
@@ -154,7 +174,7 @@ internal sealed class FichaTeclas
         float party = allAt >= 0 ? motion*Mathf.Exp(-4*(time-allAt))*Mathf.Sin((time-allAt)*22) : 0;
         card.localScale = Vector3.one*Scale*(1+.05f*knock*Mathf.Cos(15*clock)+.07f*Mathf.Abs(party));
         card.localRotation = Quaternion.Euler(0,0,-1+motion*1.1f*Mathf.Sin(clock*1.6f)-5*knock*Mathf.Sin(13*clock)+3*party-4*leave*leave);
-        card.anchoredPosition = new Vector2(motion*4*Mathf.Sin(clock*.9f),Height*.5f*Scale+34+motion*(4*Mathf.Sin(clock*2.3f)-190*climb)-30*leave*leave);
+        card.anchoredPosition = new Vector2(motion*4*Mathf.Sin(clock*.9f),(Height*.5f*Scale+34-motion*190*climb)*(stays ? -1 : 1)+motion*4*Mathf.Sin(clock*2.3f)-30*leave*leave);
         paper.SetFloat(Beat,clock);
         paper.SetFloat(Leave,leave*leave*(3-2*leave));
         title.Move(letters,0);
@@ -169,7 +189,8 @@ internal sealed class FichaTeclas
             bool used = usedAt[i] >= 0;
             all &= used;
             // Se turnan para mostrarse, una tras otra. La mano del jugador manda.
-            float turn = clock > .9f ? LetraViva.Hop(i,clock-.9f,period,.75f,.8f) : 0;
+            // La que se queda enseña un rato y después no distrae.
+            float turn = clock > .9f && (!stays || clock < 9) ? LetraViva.Hop(i,clock-.9f,period,.75f,.8f) : 0;
             act[i] = Mathf.MoveTowards(act[i],held ? 1 : turn,Time.unscaledDeltaTime/.12f);
             press[i] = held || used ? Mathf.MoveTowards(press[i],held ? 1 : 0,Time.unscaledDeltaTime/.07f) : motion*Mathf.SmoothStep(0,1,turn*1.6f);
             float pop = used ? Mathf.Clamp01((time-usedAt[i])/.32f) : 1, splash = motion*Mathf.Sin(pop*Mathf.PI)*(1-pop);
@@ -274,6 +295,8 @@ internal sealed class FichaTeclas
         "W A S D" => Input.GetAxisRaw("Horizontal") != 0 || Input.GetAxisRaw("Vertical") != 0,
         "MOUSE" => Mathf.Abs(Input.GetAxisRaw("Mouse X"))+Mathf.Abs(Input.GetAxisRaw("Mouse Y")) > .3f,
         "CLIC" => Input.GetMouseButton(0),
+        "RUEDA" => Input.mouseScrollDelta.y != 0,
+        "TAB" => Input.GetKey(KeyCode.Tab),
         "SHIFT" => Input.GetKey(KeyCode.LeftShift),
         "CTRL" => Input.GetKey(KeyCode.LeftControl),
         "ESPACIO" => Input.GetKey(KeyCode.Space),

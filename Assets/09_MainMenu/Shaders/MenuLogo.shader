@@ -19,6 +19,7 @@ Shader "FLOWSTATE/Menu/Living Logo"
   _LogoExit("Tear off before repainting",Range(0,1))=0
   _LogoTravel("Stroke travel",Range(0,1))=1
   _BackdropMotion("Motion amount",Range(0,1))=.82
+  [ToggleUI] _PrintTone("Compensate the tonemapper",Float)=1
  }
  SubShader { Tags {"RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent"} Pass {
  ZWrite Off ZTest LEqual Cull Off Blend One OneMinusSrcAlpha
@@ -37,7 +38,7 @@ Shader "FLOWSTATE/Menu/Living Logo"
  TEXTURE2D(_ShadowTex); SAMPLER(sampler_ShadowTex);
  CBUFFER_START(UnityPerMaterial)
  float4 _FaceColor,_MidColor,_ExtrusionColor,_StarColor,_HeroPosition,_BackdropParallax;
- float _Layer,_LogoClock,_LogoExit,_LogoTravel,_BackdropMotion,_BackdropImpulse,_BackdropDirection;
+ float _Layer,_LogoClock,_LogoExit,_LogoTravel,_BackdropMotion,_BackdropImpulse,_BackdropDirection,_PrintTone;
  CBUFFER_END
  // Baked times are stored as 0-1 over this many seconds.
  #define TIMELINE 4.0
@@ -247,7 +248,7 @@ Shader "FLOWSTATE/Menu/Living Logo"
    }
   }
   result*=keep;
-  result.rgb=PrintTone(result.rgb/max(result.a,.001))*result.a;
+  if(_PrintTone>.5)result.rgb=PrintTone(result.rgb/max(result.a,.001))*result.a;
   return half4(result);
  }
  ENDHLSL

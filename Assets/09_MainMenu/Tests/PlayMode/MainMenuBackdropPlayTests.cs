@@ -126,23 +126,45 @@ namespace FlowState.Menu.Tests
             MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
             Assert.That(menu, Is.Not.Null);
             menu.Confirm();
+            float ready = Time.realtimeSinceStartup + 5f;
+            while (!menu.transition.IsBusy && Time.realtimeSinceStartup < ready)
+                yield return null;
             Assert.That(menu.transition.IsBusy, Is.True);
-            Material transitionMaterial = menu.transition.inkPlane.sharedMaterial;
-            Assert.That(transitionMaterial.GetTexture("_BackdropMask"), Is.Not.Null,
-                "The loading composition must reuse the monumental menu mask.");
-            Assert.That(transitionMaterial.GetTexture("_LoadingIconAtlas"), Is.Not.Null,
-                "The loading composition must include the animated spray-mask atlas.");
-            Assert.That(transitionMaterial.HasProperty("_LoadingMode"), Is.True);
-            Assert.That(transitionMaterial.HasProperty("_LoadProgress"), Is.True);
-            Assert.That(menu.transition.minimumLoadingSeconds, Is.InRange(10f, 15f),
-                "The loading presentation must remain visible long enough to appreciate the animated can.");
+            string destination = menu.options[0].scenePath;
 
-            float timeout = Time.realtimeSinceStartup + 30f;
-            while (SceneManager.GetActiveScene().path != "Assets/02_Escenas/Gameplay.unity" &&
+            // Black, the logo painting itself on the left and the word in the lower right corner.
+            yield return new WaitForSecondsRealtime(3f);
+            Camera lens = menu.transition.GetComponent<Camera>();
+            MenuLogoMotion logo = menu.transition.GetComponentInChildren<MenuLogoMotion>();
+            Assert.That(logo, Is.Not.Null, "The loading screen must show the living logo.");
+            float clock = logo.Clock;
+            Assert.That(clock, Is.GreaterThan(0.5f));
+            foreach (Renderer layer in logo.layers)
+                Assert.That(lens.WorldToViewportPoint(layer.bounds.center).x, Is.LessThan(0.5f), "The logo belongs on the left.");
+            TMPro.TextMeshPro word = menu.transition.GetComponentInChildren<TMPro.TextMeshPro>();
+            Vector3 corner = lens.WorldToViewportPoint(word.transform.position);
+            Assert.That(corner.x, Is.InRange(0.9f, 1f));
+            Assert.That(corner.y, Is.InRange(0f, 0.1f));
+            float faintest = 1f, strongest = 0f;
+            int dots = 0;
+            for (float until = Time.realtimeSinceStartup + 2.6f; Time.realtimeSinceStartup < until;)
+            {
+                faintest = Mathf.Min(faintest, word.alpha);
+                strongest = Mathf.Max(strongest, word.alpha);
+                dots = Mathf.Max(dots, word.maxVisibleCharacters - 8);
+                yield return null;
+            }
+            Assert.That(logo.Clock, Is.GreaterThan(clock));
+            Assert.That(dots, Is.EqualTo(3));
+            Assert.That(strongest, Is.GreaterThan(0.95f));
+            Assert.That(faintest, Is.LessThan(0.05f), "The word must vanish after its three dots.");
+
+            float timeout = Time.realtimeSinceStartup + 60f;
+            while (SceneManager.GetActiveScene().path != destination &&
                    Time.realtimeSinceStartup < timeout)
                 yield return null;
 
-            Assert.That(SceneManager.GetActiveScene().path, Is.EqualTo("Assets/02_Escenas/Gameplay.unity"),
+            Assert.That(SceneManager.GetActiveScene().path, Is.EqualTo(destination),
                 "The existing paint transition must still reach Gameplay; the wider budget accounts for Editor scene-import variance.");
         }
 

@@ -451,7 +451,8 @@ public partial class FPSController
         if (ledgeMove.up) return (Along(UpHop,t),new(.3f,.52f),new(.74f,.92f));
         float across = Vector3.Dot(HangPosition(ledgeMove.to,ledgeMove.toAt)-ledgeMove.start,transform.right);
         if (Mathf.Abs(across) < 1.1f) return (Hang.pose,new(.12f,.4f),new(.55f,.95f));
-        var pose = Along(SideHop,t);
+        // Mientras más lejos, más se abre el cuerpo.
+        var pose = Pose.Mix(Hang.pose,Along(SideHop,t),1+.25f*Mathf.InverseLerp(1.5f,3.4f,Mathf.Abs(across)));
         return (across > 0 ? pose : pose.Mirrored(),new(.12f,.24f),new(.78f,.92f));
     }
 }

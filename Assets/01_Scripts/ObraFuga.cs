@@ -211,8 +211,8 @@ public sealed partial class ObraMission
             {
                 var past = Vector3.ProjectOnPlane(body.bounds.center-box.center,Vector3.up);
                 // Saltándola se marca; ya del otro lado, cae hacia los que vienen.
-                if (player.IsParkouring() && past.magnitude < 1.5f && Mathf.Abs(Feet-box.min.y) < 3) drop.foot = Vector3.one;
-                else if (drop.foot != Vector3.zero && !player.IsParkouring())
+                if ((player.IsParkouring() || !body.isGrounded) && past.magnitude < 1.5f && Mathf.Abs(Feet-box.min.y) < 3) drop.foot = Vector3.one;
+                else if (drop.foot != Vector3.zero && !player.IsParkouring() && past.magnitude > 1.2f)
                 {
                     drop.at = Time.time;
                     drop.foot = new Vector3(box.center.x,box.min.y,box.center.z);
@@ -230,7 +230,7 @@ public sealed partial class ObraMission
                 if ((drop.tripped & 1<<i) == 0 && (guards[i].Root.position-drop.foot).sqrMagnitude < 4)
                 {
                     drop.tripped |= 1<<i;
-                    guards[i].Stumble(1.1f);
+                    guards[i].Stumble(.9f);
                 }
         }
     }

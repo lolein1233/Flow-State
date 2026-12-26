@@ -25,6 +25,9 @@ public sealed class ObraHerramienta : MonoBehaviour
     const float Contact = .3f, Reading = ObraFicha.Reading, Stow = .35f;
     BackpackInkImpact ink;
     ObraFicha card;
+    // La pintura de su ficha, ya en la calle: lo rodea cuando alguien se acerca.
+    FichaTrazo halo;
+    Bounds box;
 
     public bool Taken { get; private set; }
     public bool Presenting { get; private set; }
@@ -32,7 +35,14 @@ public sealed class ObraHerramienta : MonoBehaviour
     CharacterController Body => obra.Player.GetComponent<CharacterController>();
 
     // Una escena sin útiles que encontrar conserva la mochila completa.
-    void Start() => obra.Player.Backpack.Lock(util);
+    void Start()
+    {
+        obra.Player.Backpack.Lock(util);
+        box = FichaTrazo.Box(modelo);
+        halo = new FichaTrazo(util);
+    }
+
+    void OnDestroy() => halo?.Dispose();
 
     void Update()
     {
@@ -43,6 +53,8 @@ public sealed class ObraHerramienta : MonoBehaviour
     {
         if (AtHand) burbuja.Show(obra.View,transform.position+Vector3.up*2.6f,accion);
         else burbuja.Hide(Presenting);
+        if (Presenting) halo?.Hide();
+        else halo?.Around(obra.View,box,Body.bounds.center,!Taken && obra.CurrentStep != ObraMission.Step.Tutorial);
     }
 
     public bool TryTake()
@@ -65,8 +77,7 @@ public sealed class ObraHerramienta : MonoBehaviour
         player.SetTeleportTransition(true);
         player.canMove = player.GraffitiAvailable = false;
 
-        var box = new Bounds(modelo.position,Vector3.zero);
-        foreach (var part in modelo.GetComponentsInChildren<Renderer>()) box.Encapsulate(part.bounds);
+        box = FichaTrazo.Box(modelo);
         Vector3 origin = modelo.position, scale = modelo.localScale, middle = modelo.InverseTransformPoint(box.center);
         var rest = modelo.rotation;
         float half = Depth*Mathf.Tan(obra.View.fieldOfView*.5f*Mathf.Deg2Rad)*ObraFicha.Fit(obra.View);

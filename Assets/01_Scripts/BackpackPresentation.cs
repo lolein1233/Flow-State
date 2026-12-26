@@ -60,11 +60,9 @@ public sealed class BackpackPresentation : MonoBehaviour
     LetraViva.Regla nameRule, useRule, pickRule;
     Material backdrop, denim, cutline;
     ManchaViva stain;
-    // El cerco de pintura sobre el útil que toca elegir.
-    RectTransform ring;
-    Material ringInk;
+    // La pintura líquida de las fichas, alrededor del útil que toca elegir y con sus colores.
+    FichaTrazo liquid;
     BackpackItem? guide;
-    float ringAge;
     Vector2 lean;
     // drawn: segundos desde que se abrió.
     float motion, changeAge, clock, drawn;
@@ -144,9 +142,12 @@ public sealed class BackpackPresentation : MonoBehaviour
         lean = Vector2.zero;
         shownFocus = null;
         guide = guided ? initial : null;
-        ringAge = drawn = 0f;
+        drawn = 0f;
         poured = -1;
-        if (ring) ring.gameObject.SetActive(guided);
+        liquid?.Dispose();
+        liquid = guided ? new FichaTrazo(initial) : null;
+        // Más viva que la mancha del fondo, que lleva el mismo color.
+        liquid?.Tint(Edge[(int)initial], Paint[(int)initial], Color.Lerp(Paint[(int)initial], Color.white, .3f), Color.white);
         // Un texto apagado no tiene malla que mover: la pantalla se prende antes de escribir.
         screen.gameObject.SetActive(true);
         SetFocus(initial);
@@ -166,6 +167,7 @@ public sealed class BackpackPresentation : MonoBehaviour
 
     public void Hide()
     {
+        liquid?.Hide();
         stageCamera.enabled = false;
         bag.gameObject.SetActive(false);
         screen.gameObject.SetActive(false);
@@ -211,33 +213,20 @@ public sealed class BackpackPresentation : MonoBehaviour
                 DrawFocus(slot);
             }
             Lift(slot, i, value);
-            if (slot.item == guide && ring) AnimateRing(slot, value, deltaTime);
+            if (slot.item == guide) Pour(slot, value, deltaTime);
         }
     }
 
-    // El cerco se pinta mientras la mochila se abre, y sigue al útil, que se mueve con ella.
-    void AnimateRing(Slot slot, float value, float deltaTime)
+    // La pintura se dibuja mientras la mochila se abre, y sigue al útil, que se mueve con ella.
+    void Pour(Slot slot, float value, float deltaTime)
     {
-        if (value > .3f) ringAge += deltaTime;
-        slot.spot.GetWorldCorners(corners);
-        Vector2 low = Vector2.one * float.MaxValue, high = -low;
-        foreach (var corner in corners)
-        {
-            Vector2 at = UnityEngine.Rect.NormalizedToPoint(composition.rectTransform.rect, stageCamera.WorldToViewportPoint(corner));
-            low = Vector2.Min(low, at);
-            high = Vector2.Max(high, at);
-        }
-        // Un círculo que pasa cerca de las puntas. El rodillo es tan alto que se rodea por la mitad.
-        Vector2 hug = Vector2.Max((high - low) * (slot.item == BackpackItem.Rodillo ? .46f : .58f), Vector2.one * 105f), half = hug * 1.35f + Vector2.one * 70f;
-        ring.anchoredPosition = composition.rectTransform.anchoredPosition + (low + high) * .5f;
-        ring.sizeDelta = half * 2f;
-        ringInk.SetVector("_Size", new Vector4(half.x, half.y, hug.x, hug.y));
-        ringInk.SetFloat("_Beat", ringAge);
-        ringInk.SetFloat("_Leave", 1f - Mathf.InverseLerp(.1f, .4f, value));
-        ring.localScale = Vector3.one * (1f + motion * .02f * Mathf.Sin(ringAge * 4.2f));
+        var box = FichaTrazo.Box(slot.spot);
+        var lens = stageCamera.transform;
+        float size = Mathf.Clamp(Mathf.Max(box.extents.x, box.extents.y) * 1.4f, .5f, .85f);
+        // La libreta va pegada al bolsillo: la vuelta de atrás pasa por delante de la tela.
+        var middle = box.center - lens.forward * (slot.item == BackpackItem.Libreta ? size * .5f : 0f);
+        liquid?.Around(middle, size, Quaternion.LookRotation(-lens.forward, lens.up), 2f, value > .4f, deltaTime);
     }
-
-    static readonly Vector3[] corners = new Vector3[4];
 
     void AnimateFabric(float value, float deltaTime)
     {
@@ -443,22 +432,6 @@ public sealed class BackpackPresentation : MonoBehaviour
         Text("Título", heading, titleFont, "MOCHILA", Vector2.zero, new Vector2(410f, 96f), 56f, Ink).alignment = TextAlignmentOptions.Center;
 
         selection = Rect("Nombre", layout, Vector2.zero, Vector2.zero);
-        var circle = Resources.Load<Shader>("Graffiti/Cerco");
-        if (circle)
-        {
-            ringInk = new Material(circle);
-            ringInk.SetFloat("_Width", 11f);
-            ringInk.SetFloat("_Round", 2f);
-            ringInk.SetColor("_Edge", Ink);
-            ringInk.SetFloat("_Reduced", PlayerPrefs.GetFloat("FS.Menu.Motion", 1f) < .8f ? 1f : 0f);
-            // Siempre encima, como el resto de la interfaz.
-            ringInk.SetFloat("_ZTest", 8f);
-            ring = Rect("Cerco del útil", layout, Vector2.zero, new Vector2(400, 400));
-            RawImage paint = ring.gameObject.AddComponent<RawImage>();
-            paint.raycastTarget = false;
-            paint.material = ringInk;
-            ring.gameObject.SetActive(false);
-        }
         bandEdge = Scrap("Canto del nombre", Vector2.zero, new Vector2(800f, 164f), -.8f, Pink, 9, out _, selection);
         band = Scrap("Tira del nombre", Vector2.zero, new Vector2(800f, 158f), 0f, Ink, 11, out _, selection);
         band.pivot = bandEdge.pivot = new Vector2(0f, .5f);
@@ -545,7 +518,7 @@ public sealed class BackpackPresentation : MonoBehaviour
         if (backdrop) Destroy(backdrop);
         if (cutline) Destroy(cutline);
         foreach (var stock in scraps) Destroy(stock);
-        if (ringInk) Destroy(ringInk);
+        liquid?.Dispose();
         if (renderTarget == null) return;
         renderTarget.Release();
         Destroy(renderTarget);

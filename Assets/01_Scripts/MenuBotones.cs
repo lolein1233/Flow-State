@@ -11,7 +11,7 @@ internal sealed class MenuBotones
     {
         ("MOVERSE", new Color32(91,50,184,255), new Color32(169,133,255,255), new Color32(36,16,79,255), new[]
         {
-            ("EN LA CALLE", new[] { "W A S D|Camina", "MOUSE|Mira", "SHIFT|Corre", "ESPACIO|Salta y trepa", "ESPACIO x2|Rueda en el aire", "CTRL|Agáchate", "X|Mantén y escucha" }),
+            ("EN LA CALLE", new[] { "W A S D|Camina", "MOUSE|Mira", "SHIFT|Corre", "ESPACIO|Salta y trepa", "ESPACIO x2|Pirueta sobre algo", "CTRL|Agáchate", "X|Mantén y escucha" }),
             ("COLGADO", new[] { "A  D|Avanza por el borde", "W|Sube al otro borde", "S|Baja un borde", "ESPACIO|Párate arriba", "A D + ESPACIO|Salta de lado", "CTRL|Suéltate", "Q|Pinta con una mano" })
         }),
         ("PINTAR", new Color32(20,128,107,255), new Color32(78,234,196,255), new Color32(10,79,69,255), new[]

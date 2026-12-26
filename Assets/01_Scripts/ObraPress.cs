@@ -71,14 +71,19 @@ internal sealed partial class ObraSequence
 
     void PrintOrder(Camera lens)
     {
-        titles=Resources.Load<TMP_FontAsset>("UI/PrensaTrailers");
-        bodyType=Resources.Load<TMP_FontAsset>("UI/PrensaSpaceLight");
+        titles=Resources.Load<TMP_FontAsset>("UI/PrensaTitular");
+        bodyType=Resources.Load<TMP_FontAsset>("UI/PrensaLectura");
         var page=PressBed(lens,512,164,Color.black);
-        var type=Label(page,0,0,360,210,titles,166,Color.white);
-        type.text="BORRAR";
-        type.characterSpacing=10;
-        type.rectTransform.localScale=new Vector3(1.19f,1,1);
+        const float narrow=.85f;
+        var type=Label(page,0,0,470/narrow,210,titles,166,Color.white);
+        // Partida: una mitad del cartel trae BO y la otra RRAR.
+        type.text="BO<space=.06em>RRAR";
+        type.characterSpacing=6;
+        type.rectTransform.localScale=new Vector3(narrow,1,1);
         type.alignment=TextAlignmentOptions.Midline;
+        type.ForceMeshUpdate();
+        var letters=type.textInfo.characterInfo;
+        mural.SetFloat("_Cut",.5f+(letters[1].topRight.x+letters[2].topLeft.x)*.5f*narrow/512);
         order=PrintSheet(lens,page,"Ocre · Orden de borrado");
         mural.SetTexture("_Order",order);
     }
@@ -91,9 +96,10 @@ internal sealed partial class ObraSequence
         var page = PressBed(lens,784,980,paper);
         void Rule(float y,float h) => Stripe(page,0,y,730,h,black);
         TMP_Text Type(string copy,float x,float y,float w,float size,TMP_FontAsset font,Color color,
-            TextAlignmentOptions align=TextAlignmentOptions.Midline)
+            TextAlignmentOptions align=TextAlignmentOptions.Midline, float wide=1)
         {
-            var line = Label(page,x,y,w,size*1.25f,font,size,color);
+            var line = Label(page,x,y,w/wide,size*1.25f,font,size,color);
+            line.rectTransform.localScale=new Vector3(wide,1,1);
             line.fontSizeMin=12;
             line.alignment=align;
             line.text=copy;
@@ -105,19 +111,19 @@ internal sealed partial class ObraSequence
         Rule(465,3);
         Type("SANTIAGO DE CHILE",-267,445,196,18,bodyType,black,left);
         Type("MIÉRCOLES 6 DE ABRIL DE 1994",0,445,332,18,bodyType,black);
-        Type("AÑO VI   Nº 1.824",267,445,196,18,bodyType,black,right);
+        Type("AÑO VI  NÚM. 1.824",267,445,196,18,bodyType,black,right);
         Stripe(page,-80,350,570,150,red);
-        Type("LA CALLE",-80,350,525,174,titles,paper).characterSpacing=9;
+        Type("LA CALLE",-80,350,545,140,titles,paper).characterSpacing=3;
         Stripe(page,218,350,2,150,black);
         Type("EDICIÓN",298,406,130,21,bodyType,black);
-        Type("MAÑANA",298,367,130,52,titles,black);
+        Type("MAÑANA",298,367,130,44,titles,black,wide:.8f);
         Stripe(page,298,338,130,2,black);
-        Type("$ 100",298,305,130,59,titles,black);
+        Type("$ 100",298,305,130,48,titles,black);
         Rule(262,5);
         string headline=exposed ? "LO VIERON DESDE LA MICRO" : large ? "RAYARON EL CIELO" : "GRAFFITI EN LAS ALTURAS";
-        Type(headline,0,194,730,128,titles,black);
-        string deck="Desde la primera micro se veía el graffiti en el cartel de la obra.";
-        Type(deck,0,115,730,24,bodyType,black);
+        Type(headline,0,194,730,110,titles,black,wide:.8f);
+        string deck="Desde la primera micro se veía el graffiti en el cartel.";
+        Type(deck,0,115,730,26,bodyType,black);
 
         if (!newsprint)
         {
@@ -135,21 +141,21 @@ internal sealed partial class ObraSequence
         }
         Photo("Mural",negative,newsprint,123,480);
         Photo("Maikol",portrait,portraitPrint,-245,236);
-        Type("El joven enmascarado y la pieza que dejó en el cartel.",-52,-263,626,20,bodyType,black,left);
+        Type("El joven enmascarado y la pieza que dejó en el cartel.",-52,-263,626,21,bodyType,black,left);
         Type("PÁG. 3",311,-263,108,19,bodyType,black,right);
         Rule(-283,2);
         void Column(float x,string a,string b,string c,string d)
         {
             string[] lines={a,b,c,d};
             for (int j=0;j<lines.Length;j++)
-                Type(lines[j],x,-304-j*26,348,21,bodyType,black,left);
+                Type(lines[j],x,-304-j*26,348,23,bodyType,black,left);
         }
         Column(-191,"Un maestro oyó caer una lata.","Cuando subió a mirar, ya no","quedaba nadie. La pintura","todavía estaba fresca.");
         Column(191,"El chofer bajó la velocidad.","En los asientos del fondo,","una pasajera se paró para","mirar por la ventana.");
         Stripe(page,0,-343,2,106,black);
         Rule(-404,3);
         Stripe(page,-272,-435,186,44,red);
-        Type("CIUDAD CLARA",-272,-435,172,37,titles,paper);
+        Type("CIUDAD CLARA",-272,-435,172,34,titles,paper,wide:.8f);
         Type("Ordenan borrar el mural antes del mediodía",99,-435,530,24,bodyType,black,left);
         Rule(-467,3);
         front=PrintSheet(lens,page,"La Calle · Portada");

@@ -80,6 +80,43 @@ public sealed class QuickGraffitiTests
         Assert.That(piece.Progress, Is.GreaterThan(partial).And.LessThan(1f));
     }
 
+    // Repasar a mano todo lo que se ve basta: ni el borde vacío ni un roce flojo dejan la pieza en 90 y tantos.
+    [Test]
+    public void PaintingTheVisibleArtworkByHandReachesTheEnd()
+    {
+        var wall = Create("Wall for the hand");
+        wall.AddComponent<BoxCollider>().size = new Vector3(8f, 8f, .2f);
+        Physics.SyncTransforms();
+        Assert.IsTrue(Physics.Raycast(new Vector3(0f, 0f, 2f), Vector3.back, out var hit, 5f));
+        // Un dibujo redondo: las esquinas de la imagen son aire.
+        var texture = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+            texture.SetPixel(x, y, new Vector2(x - 31.5f, y - 31.5f).magnitude < 27f ? Color.white : Color.clear);
+        texture.Apply();
+        var sprite = Sprite.Create(texture, new Rect(0, 0, 64, 64), Vector2.one * .5f);
+        var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Graffiti/QuickGraffitiReveal.mat");
+        var piece = Create("Hand painted piece").AddComponent<QuickGraffitiPiece>();
+        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f }, material, hit);
+        // La mano sólo pasa por el círculo, en seis pasadas separadas y sin quedarse quieta.
+        float seconds = 0f;
+        for (int turn = 0; turn < 2 && !piece.IsComplete; turn++)
+            for (int row = 0; row < 6 && !piece.IsComplete; row++)
+            {
+                float height = Mathf.Lerp(.85f, .15f, row / 5f), half = Mathf.Sqrt(Mathf.Max(0f, .17f - (height - .5f) * (height - .5f)));
+                for (int step = 0; step <= 20 && !piece.IsComplete; step++)
+                {
+                    float across = Mathf.Lerp(-half, half, (row & 1) == 0 ? step / 20f : 1f - step / 20f);
+                    var move = Vector2.Scale(new Vector2(.5f + across, height) - piece.Nozzle, piece.Size);
+                    piece.Advance(1f / 40f, new Vector2(-move.x, move.y) + Vector2.one * .002f);
+                    seconds += 1f / 40f;
+                }
+            }
+        Object.DestroyImmediate(sprite);
+        Object.DestroyImmediate(texture);
+        Assert.IsTrue(piece.IsComplete, "Quedó en " + piece.Progress);
+        Assert.That(seconds, Is.GreaterThan(1f), "Tampoco se regala");
+    }
+
     // La mano manda: se pinta donde se lleva la lata. Quieta, sigue sola y termina a tiempo.
     [Test] public void TheCanPaintsWhereTheHandGoesAndFinishesOnItsOwn()
     {
@@ -159,19 +196,6 @@ public sealed class QuickGraffitiTests
         var entry = QuickGraffitiBookBuilder.LoadCatalog()[2];
         Assert.IsTrue(GraffitiQuickPainter.CanPlace(hit,entry,1f));
         Assert.IsFalse(GraffitiQuickPainter.CanPlace(hit,entry,2f));
-    }
-
-    [Test] public void FreeModeHintKeepsEditableTextAndOnlyAppearsDuringFreeGraffiti()
-    {
-        var quick = SizeTestPlayer();
-        var hint = Create("Editable free graffiti hint");
-        var text = hint.AddComponent<TMPro.TextMeshProUGUI>(); text.text="Mi texto personalizado de E";
-        quick.freeModeHint = hint;
-        quick.RefreshPreview(); Assert.IsFalse(hint.activeSelf);
-        quick.SetQuickMode(false); quick.RefreshPreview(); Assert.IsTrue(hint.activeSelf);
-        quick.painter.menuOpen=true; quick.RefreshPreview(); Assert.IsFalse(hint.activeSelf);
-        quick.painter.menuOpen=false; quick.player.ExitGraffitiMode(); quick.RefreshPreview(); Assert.IsFalse(hint.activeSelf);
-        Assert.That(text.text,Is.EqualTo("Mi texto personalizado de E"));
     }
 
     [Test] public void GraffitiModeRestoresEachHintsPreviousVisibility()

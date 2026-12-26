@@ -14,6 +14,9 @@ public sealed class CiudadNuevaWorldCue : MonoBehaviour
     [Tooltip("Selecciona el objeto 03 y usa Edit Collider para ajustar dónde se puede tomar el objeto.")]
     [SerializeField] BoxCollider pickupZone;
 
+    [Tooltip("Tamaño de la burbuja en pantalla. 1 es el original.")]
+    [SerializeField, Range(.3f, 1.5f)] float tamano = .8f;
+
     // Pide un pulso del rastro sin esperar al siguiente.
     const KeyCode PulseKey = KeyCode.V;
 
@@ -92,7 +95,7 @@ public sealed class CiudadNuevaWorldCue : MonoBehaviour
         if (!TryFaceCamera(view, point, out float depth)) return;
         if (caption.text != text) caption.text = text;
         float distanceScale = Mathf.Clamp(depth / 6.5f, 0.66f, 4.4f);
-        panel.transform.localScale = panelScale * distanceScale * Mathf.Lerp(0.88f, 1f, alpha);
+        panel.transform.localScale = panelScale * tamano * distanceScale * Mathf.Lerp(0.88f, 1f, alpha);
         panel.transform.localPosition = panelOrigin + Vector3.up * Mathf.Lerp(-0.12f, 0f, alpha);
     }
 

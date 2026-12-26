@@ -7,6 +7,8 @@ public partial class FPSController
     [SerializeField, Min(.2f)] float ledgeSpeed = 1.55f;
     [Tooltip("Metros máximos de un salto hacia el lado.")]
     [SerializeField, Min(1)] float ledgeHop = 2.9f;
+    [Tooltip("Metros que busca recorrer un salto hacia el lado cuando hay espacio. Sin espacio, cae donde quepa.")]
+    [SerializeField, Min(1)] float ledgeStretch = 2.5f;
     [Tooltip("Metros máximos hacia un borde de más arriba.")]
     [SerializeField, Min(1)] float ledgeLeap = 2.9f;
 
@@ -189,7 +191,7 @@ public partial class FPSController
     {
         if (graffitiMode || skating || !canMove || hasCombatLockPoint || !FindFromGround(heading,out var edge,out float at)) return false;
         float distance = (HangPosition(edge,at)-transform.position).magnitude;
-        HangFrom(edge,at,Mathf.Lerp(.42f,.68f,distance/3.4f),.12f);
+        HangFrom(edge,at,Mathf.Clamp(.42f+.0765f*distance,.42f,.84f),.12f);
         return true;
     }
 
@@ -201,13 +203,15 @@ public partial class FPSController
         if (heading.sqrMagnitude < .01f) heading = transform.forward;
         var hands = transform.position+Vector3.up*HandRise;
         float jump = jumpHeight+.35f;
+        // Con carrera se alcanza desde más lejos: lo que se recorre mientras se sube.
+        float reach = 3+.2f*currentPlanarSpeed;
         foreach (var edge in Cornisa.All)
         {
             float rise = edge.Height-hands.y;
             if (rise < -.25f || rise > jump) continue;
             var way = hands-edge.transform.position;
             float outward = Vector3.Dot(way,edge.Outward), along = Vector3.Dot(way,edge.Axis);
-            if (outward < .1f || outward > 3 || Mathf.Abs(along) > edge.Half+.6f || Vector3.Dot(heading,-edge.Outward) < .4f) continue;
+            if (outward < .1f || outward > reach || Mathf.Abs(along) > edge.Half+.6f || Vector3.Dot(heading,-edge.Outward) < .4f) continue;
             float spot = edge.Along(hands), cost = outward+Mathf.Abs(rise)*.5f;
             if (cost >= best || !HangClear(edge,spot)) continue;
             // Nada en medio entre el cuerpo y el sitio donde queda colgado.
@@ -322,7 +326,7 @@ public partial class FPSController
 
         if (jumpPressed && side != 0 && FindHop(side,out var target,out float at))
         {
-            BeginLedgeMove(target,at,target == ledge ? .64f : .76f,.42f,false);
+            HopTo(target,at);
             return;
         }
         if (dropPressed || down)
@@ -640,6 +644,30 @@ public partial class FPSController
 
     // Por encima de lo que estorba, en el mismo borde o en otro que quede hacia ese lado.
     bool FindHop(float side, out Cornisa target, out float at)
+    {
+        if (!FindNearHop(side,out target,out at)) return false;
+        // Ya se sabe a qué borde va: el salto se estira hacia ese lado mientras siga habiendo dónde colgarse.
+        var from = HangPosition(ledge,ledgeAt);
+        var aside = ledge.Axis*(RightSign(ledge)*side);
+        float along = Mathf.Sign(Vector3.Dot(target.Axis,aside));
+        if (Mathf.Abs(Vector3.Dot(target.Axis,aside)) < .7f) return true;
+        while (Vector3.Dot(HangPosition(target,at)-from,aside) < ledgeStretch-.1f)
+        {
+            float next = at+along*.2f;
+            if (Mathf.Abs(next) > target.Half-.45f || !HangClear(target,next)) break;
+            at = next;
+        }
+        return true;
+    }
+
+    // Lo que dura y lo que se despega del muro crecen con lo que se salta.
+    void HopTo(Cornisa target, float at)
+    {
+        float far = Mathf.InverseLerp(1.5f,3.8f,(HangPosition(target,at)-transform.position).magnitude);
+        BeginLedgeMove(target,at,Mathf.Lerp(.66f,.86f,far),Mathf.Lerp(.42f,.62f,far),false);
+    }
+
+    bool FindNearHop(float side, out Cornisa target, out float at)
     {
         target = ledge;
         float right = RightSign(ledge);

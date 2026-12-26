@@ -180,7 +180,7 @@ internal sealed class ObraGuardia
             Vector3 gap = path[step]-Root.position;
             float flat = new Vector2(gap.x,gap.z).magnitude;
             // Trota si va encima, corre si se queda atrás: alcanza al que camina, no al que corre.
-            float pace = Mathf.Lerp(4.8f,7.2f,Mathf.InverseLerp(5,22,Vector3.Distance(Root.position,feet)));
+            float pace = Mathf.Lerp(4.8f,8,Mathf.InverseLerp(5,22,Vector3.Distance(Root.position,feet)));
             if (Time.time < slowUntil) pace *= .35f;
             if (flat < 7 && (Mathf.Abs(gap.y) > .9f || flat > 1.6f && !CanWalk(Root.position,path[step])))
                 Leap(path[step]);

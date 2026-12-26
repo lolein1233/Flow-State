@@ -41,6 +41,9 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     BackpackInkImpact inkImpact;
     ObraFicha card;
     FichaTeclas keys;
+    // La pintura de la ficha rodea a la mochila cuando el jugador se acerca.
+    FichaTrazo halo;
+    Bounds bagBox;
     int routeIndex;
     float startupTime;
     Vector3 firstCardAt;
@@ -74,13 +77,20 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
         Refresh();
     }
 
-    void Start() => Refresh();
+    void Start()
+    {
+        Refresh();
+        if (obra == null || backpack == null) return;
+        bagBox = FichaTrazo.Box(backpack.transform);
+        halo = new FichaTrazo(BackpackItem.Aerosol);
+    }
 
     void OnDestroy()
     {
         inkImpact?.Release();
         card?.Dispose();
         keys?.Dispose();
+        halo?.Dispose();
         GraffitiSurfaceCanvas.StampApplied -= ObservePractice;
         if (Mission != null)
         {
@@ -161,6 +171,8 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     void LateUpdate()
     {
         if (obra != null) obra.PracticeNearby = false;
+        if (HasObjective(CanCollected)) halo?.Hide();
+        else halo?.Around(View, bagBox, body.bounds.center, IsActive);
         if (HasObjective(CanCollected)) { keys?.Dispose(); keys = null; }
         if (keys != null && !keys.Tick(PauseMenuController.GameplayInputBlocked)) keys = obra.TrailCard();
         if (!IsActive || PauseMenuController.GameplayInputBlocked)

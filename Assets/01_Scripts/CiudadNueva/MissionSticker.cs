@@ -158,6 +158,9 @@ internal sealed class MissionSticker
         label.overflowMode = TextOverflowModes.Ellipsis;
     }
 
+    // La tecla que está mostrando.
+    public string Hint => previousAction;
+
     public void Show(string heading, string message, string hint)
     {
         if (heading != previousTitle)

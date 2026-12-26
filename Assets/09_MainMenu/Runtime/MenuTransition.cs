@@ -1,4 +1,5 @@
 using System.Collections;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Rendering.Universal;
@@ -10,18 +11,20 @@ namespace FlowState.Menu
         [Header("Loading presentation")]
         [Min(.25f)] public float minimumLoadingSeconds=12f;
         [Min(0f)] public float completedHoldSeconds=.5f;
+        [Tooltip("Where the logo sits and how large it is, seen from the loading camera.")]
+        public Vector3 logoOffset=new Vector3(-2.95f,-4.12f,0);
+        [Range(.2f,1.2f)] public float logoScale=.8f;
+        public TMP_FontAsset loadingFont;
         Material ink;
+        MenuLogoMotion logo;
+        TextMeshPro word;
+        float shownFor;
+        Vector3 logoHome;
         Camera overlay;
         public bool IsBusy {get;private set;}
-        static readonly int LoadingModeId=Shader.PropertyToID("_LoadingMode");
-        static readonly int LoadingProgressId=Shader.PropertyToID("_LoadProgress");
-        static readonly int LoadingStartTimeId=Shader.PropertyToID("_LoadingStartTime");
-        static readonly int BackdropMaskId=Shader.PropertyToID("_BackdropMask");
-        static readonly int BackdropParallaxId=Shader.PropertyToID("_BackdropParallax");
         void Awake()
         {
             ink=new Material(inkPlane.sharedMaterial);inkPlane.sharedMaterial=ink;ink.SetFloat("_Progress",0);
-            ink.SetFloat(LoadingModeId,0);ink.SetFloat(LoadingProgressId,0);
             overlay=GetComponent<Camera>();
             overlay.GetUniversalAdditionalCameraData().renderType=CameraRenderType.Overlay;
             overlay.enabled=false;
@@ -30,7 +33,7 @@ namespace FlowState.Menu
         {
             if(IsBusy)return;
             if(!Application.CanStreamedLevelBeLoaded(option.scenePath)) {Debug.LogError("Menu scene is not enabled in Build Settings: "+option.scenePath,this);return;}
-            CopyLivingBackdrop();
+            BuildLoadingScreen();
             IsBusy=true;painter.Save();DontDestroyOnLoad(gameObject);
             Attach(SceneManager.GetActiveScene(),LoadSceneMode.Single);
             SceneManager.sceneLoaded+=Attach;
@@ -46,13 +49,9 @@ namespace FlowState.Menu
         }
         IEnumerator Load(MenuOptionData option)
         {
-            Color deepInk=new Color(.035f,.01f,.075f,1);
-            ink.SetColor("_Color",deepInk);
-            ink.SetColor("_AccentColor",Color.Lerp(option.accentColor,Color.white,.08f));
-            ink.SetFloat("_Seed",Random.Range(3f,91f));
             yield return Wipe(0,1,option.transitionDuration);
-            ink.SetFloat(LoadingStartTimeId,Time.time);
-            yield return BlendLoading(0,1,.2f);
+            if(logo)logo.gameObject.SetActive(true);
+            word.gameObject.SetActive(true);
             var load=SceneManager.LoadSceneAsync(option.scenePath);
             if(load!=null)
             {
@@ -61,50 +60,92 @@ namespace FlowState.Menu
                 while(elapsed<minimumLoadingSeconds||load.progress<.9f)
                 {
                     elapsed+=Time.unscaledDeltaTime;
-                    float sceneProgress=Mathf.Clamp01(load.progress/.9f);
-                    float presentationProgress=Mathf.Clamp01(elapsed/Mathf.Max(.25f,minimumLoadingSeconds));
-                    ink.SetFloat(LoadingProgressId,Mathf.Min(sceneProgress,presentationProgress));
-                    UpdateLoadingParallax();
+                    AnimateLoading();
                     yield return null;
                 }
-                ink.SetFloat(LoadingProgressId,1);
-                if(completedHoldSeconds>0)yield return new WaitForSecondsRealtime(completedHoldSeconds);
+                for(float held=0;held<completedHoldSeconds;held+=Time.unscaledDeltaTime){AnimateLoading();yield return null;}
                 load.allowSceneActivation=true;
-                while(!load.isDone){UpdateLoadingParallax();yield return null;}
+                while(!load.isDone){AnimateLoading();yield return null;}
             }
             // Keep one rendered gameplay frame safely behind the opaque pigment.
-            yield return new WaitForEndOfFrame();
-            yield return BlendLoading(1,0,.18f);
+            yield return null;yield return null;
+            yield return ClearLoading();
             yield return Wipe(1,0,option.transitionDuration*.9f);
             Destroy(gameObject);
         }
-        void CopyLivingBackdrop()
+        // The menu's own living logo, repainted over plain black at the lower left, with the word at the lower right.
+        void BuildLoadingScreen()
         {
-            var motion=FindFirstObjectByType<MenuBackdropMotion>();
-            if(!motion||!motion.wall||!motion.wall.sharedMaterial)return;
-            var source=motion.wall.sharedMaterial;
-            if(source.HasProperty(BackdropMaskId))ink.SetTexture(BackdropMaskId,source.GetTexture(BackdropMaskId));
-        }
-        IEnumerator BlendLoading(float from,float to,float duration)
-        {
-            float elapsed=0;
-            while(elapsed<duration)
+            var source=FindFirstObjectByType<MenuLogoMotion>();
+            overlay.orthographic=false;overlay.farClipPlane=40f;
+            if(source&&source.layers.Length>0)
             {
-                elapsed+=Time.unscaledDeltaTime;
-                float t=Mathf.SmoothStep(0,1,Mathf.Clamp01(elapsed/Mathf.Max(.01f,duration)));
-                ink.SetFloat(LoadingModeId,Mathf.Lerp(from,to,t));
-                UpdateLoadingParallax();
+                overlay.fieldOfView=Camera.main.fieldOfView;
+                // The layers are built around the menu camera's resting place; here that place is this camera.
+                Vector3 hero=source.layers[0].sharedMaterial.GetVector("_HeroPosition");
+                Transform original=source.layers[0].transform.parent;
+                var copy=Instantiate(original.gameObject,transform);
+                copy.SetActive(false);
+                logoHome=(original.position-hero)+logoOffset;
+                copy.transform.localScale=Vector3.one*logoScale;
+                logo=copy.AddComponent<MenuLogoMotion>();
+                logo.layers=copy.GetComponentsInChildren<Renderer>(true);
+                logo.enabled=false;
+                foreach(var layer in logo.layers)
+                {
+                    layer.gameObject.layer=inkPlane.gameObject.layer;
+                    var paint=layer.material;
+                    // Above the black, which is itself drawn after everything else.
+                    paint.renderQueue+=1400;
+                    paint.SetVector("_HeroPosition",transform.position);
+                    // The loading camera has no tonemapping to compensate.
+                    paint.SetFloat("_PrintTone",0);
+                }
+            }
+            var label=new GameObject("Loading word",typeof(TextMeshPro));
+            label.layer=inkPlane.gameObject.layer;label.transform.SetParent(transform,false);
+            word=label.GetComponent<TextMeshPro>();
+            if(loadingFont)word.font=loadingFont;
+            word.text="CARGANDO...";word.color=Color.white;word.fontSize=WordSize;
+            word.alignment=TextAlignmentOptions.BottomRight;word.textWrappingMode=TextWrappingModes.NoWrap;
+            word.fontMaterial.renderQueue=4300;
+            label.SetActive(false);
+        }
+        const float WordSize=4.1f,WordDistance=10f,WordCycle=2.4f;
+        void AnimateLoading()
+        {
+            shownFor+=Mathf.Min(Time.unscaledDeltaTime,.1f);
+            Evaluate(shownFor);
+        }
+        // Deterministic: any frame of the loading screen can be inspected directly.
+        public void Evaluate(float seconds)
+        {
+            // Both stay pinned to their corner at any aspect ratio.
+            float slope=Mathf.Tan(overlay.fieldOfView*.5f*Mathf.Deg2Rad),half=WordDistance*slope;
+            if(logo)
+            {
+                logo.transform.localPosition=logoHome+Vector3.right*((16f/9f-overlay.aspect)*logoHome.z*slope);
+                logo.Evaluate(seconds%logo.repeatSeconds);
+            }
+            var box=word.rectTransform;box.pivot=new Vector2(1,0);box.sizeDelta=new Vector2(half,1);
+            box.localPosition=new Vector3(half*(overlay.aspect-.07f),-half*.93f,WordDistance);box.localScale=new Vector3(.78f,1,1);
+            // The word comes in, its three dots land one by one and it all fades to start again.
+            float beat=seconds%WordCycle;
+            word.maxVisibleCharacters=8+Mathf.Clamp(Mathf.FloorToInt((beat-.1f)/.4f),0,3);
+            word.alpha=Mathf.SmoothStep(0,1,beat/.25f)*(1-Mathf.SmoothStep(0,1,(beat-WordCycle+.45f)/.3f));
+        }
+        // The logo tears off, like in the menu, before the game is revealed.
+        IEnumerator ClearLoading()
+        {
+            float from=word.alpha;
+            for(float t=0;t<.45f;t+=Mathf.Min(Time.unscaledDeltaTime,.05f))
+            {
+                if(logo)logo.Evaluate(logo.repeatSeconds-MenuLogoMotion.ExitSeconds*(1-t/.45f));
+                word.alpha=from*(1-t/.45f);
                 yield return null;
             }
-            ink.SetFloat(LoadingModeId,to);
-        }
-        void UpdateLoadingParallax()
-        {
-            if(!ink)return;
-            Vector2 pointer=new Vector2(
-                Screen.width>0?(Input.mousePosition.x/Screen.width-.5f)*2f:0,
-                Screen.height>0?(Input.mousePosition.y/Screen.height-.5f)*2f:0);
-            ink.SetVector(BackdropParallaxId,new Vector4(pointer.x,pointer.y,0,0));
+            if(logo)logo.gameObject.SetActive(false);
+            word.gameObject.SetActive(false);
         }
         IEnumerator Wipe(float from,float to,float duration)
         {
@@ -115,7 +156,6 @@ namespace FlowState.Menu
                 float normalized=Mathf.Clamp01(t);
                 float eased=to>from?1-Mathf.Pow(1-normalized,3):Mathf.SmoothStep(0,1,normalized);
                 ink.SetFloat("_Progress",Mathf.Lerp(from,to,eased));
-                UpdateLoadingParallax();
                 yield return null;
             }
             ink.SetFloat("_Progress",to);
@@ -133,6 +173,7 @@ namespace FlowState.Menu
                 }
             }
             if(ink)Destroy(ink);
+            if(logo)foreach(var layer in logo.layers)if(layer)Destroy(layer.sharedMaterial);
         }
     }
 }

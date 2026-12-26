@@ -11,7 +11,7 @@ internal sealed class FichaTrazo
     const int Sides = 8;
     // Los recorridos están calcados del dibujo original; esto los acomoda entre el texto y las teclas.
     const float Scale = .86f, DrawnAt = -.33f;
-    static readonly int Beat = Shader.PropertyToID("_Beat"), Leave = Shader.PropertyToID("_Leave"), Motion = Shader.PropertyToID("_Motion"), FitId = Shader.PropertyToID("_Fit"), Spin = Shader.PropertyToID("_Spin");
+    static readonly int Beat = Shader.PropertyToID("_Beat"), Leave = Shader.PropertyToID("_Leave"), Motion = Shader.PropertyToID("_Motion"), FitId = Shader.PropertyToID("_Fit"), Spin = Shader.PropertyToID("_Spin"), AroundId = Shader.PropertyToID("_Around"), StretchId = Shader.PropertyToID("_Stretch");
 
     // Un recorrido: puntos (x, y, ancho, 1 si parte por la cara de atrás) en medias alturas de pantalla, y los segundos en que se pinta.
     readonly struct Line
@@ -79,34 +79,45 @@ internal sealed class FichaTrazo
     // Los que se repiten por la espalda: a media vuelta quedan delante, y el dibujo tiene que ser igual de rico.
     static readonly int[] Again = { 0, 1, 5, 6, 7 };
 
+    // La malla es siempre la misma: se arma una vez.
+    static Mesh drawing;
     readonly GameObject ribbon;
     readonly Material paint;
     readonly Camera view;
-    float clock, last;
+    // gone: cuánto se recogió el que envuelve algo en su sitio.
+    float clock, last, gone = 1;
 
-    public FichaTrazo(BackpackItem util, Camera view)
+    // Con cámara va pegado a la pantalla, en la ficha (Show). Sin cámara envuelve algo en su sitio, en la calle o en la mochila (Around).
+    public FichaTrazo(BackpackItem util, Camera view = null)
     {
         var shader = Resources.Load<Shader>("Graffiti/FichaTrazo");
         if (!shader || !shader.isSupported) return;
         this.view = view;
         paint = new Material(shader);
-        // Sombra, cuerpo, lado iluminado y brillo; el papel de la ficha se refleja por debajo.
-        void Tint(Color32 edge, Color32 main, Color32 lit, Color32 shine)
-        {
-            paint.SetColor("_Edge",edge);
-            paint.SetColor("_Main",main);
-            paint.SetColor("_Lit",lit);
-            paint.SetColor("_Shine",shine);
-        }
         if (util == BackpackItem.Rodillo) Tint(new(96,8,58,255),new(226,30,98,255),new(255,104,150,255),new(255,236,240,255));
         else Tint(new(3,48,60,255),new(8,150,112,255),new(48,232,176,255),new(240,255,248,255));
-        paint.SetColor("_Bounce",ObraFicha.Tone(util));
-        ribbon = new GameObject("Trazo de la ficha",typeof(MeshFilter),typeof(MeshRenderer)) { layer = view.gameObject.layer };
-        ribbon.GetComponent<MeshFilter>().sharedMesh = Build();
+        if (view) paint.SetColor("_Bounce",ObraFicha.Tone(util));
+        ribbon = new GameObject(view ? "Trazo de la ficha" : "Líquido · "+util,typeof(MeshFilter),typeof(MeshRenderer));
+        if (view) ribbon.layer = view.gameObject.layer;
+        else ribbon.SetActive(false);
+        if (!drawing) drawing = Build();
+        ribbon.GetComponent<MeshFilter>().sharedMesh = drawing;
         var renderer = ribbon.GetComponent<MeshRenderer>();
         renderer.sharedMaterial = paint;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
+    }
+
+    // Sombra, cuerpo, lado iluminado y brillo; el papel de la ficha se refleja por debajo.
+    public void Tint(Color32 edge, Color32 main, Color32 lit, Color32 shine)
+    {
+        if (!paint) return;
+        paint.SetColor("_Edge",edge);
+        paint.SetColor("_Main",main);
+        paint.SetColor("_Lit",lit);
+        paint.SetColor("_Shine",shine);
+        // Sin papel detrás se refleja a sí misma.
+        if (!view) paint.SetColor("_Bounce",main);
     }
 
     static Mesh Build()
@@ -234,10 +245,56 @@ internal sealed class FichaTrazo
         if (!ribbon.activeSelf) ribbon.SetActive(true);
         clock += Mathf.Clamp(time-last,0,.1f);
         last = time;
-        paint.SetFloat(Beat,clock);
-        paint.SetFloat(Leave,Mathf.SmoothStep(0,1,(time-end+.3f)/.28f));
-        paint.SetFloat(Motion,motion);
         paint.SetFloat(FitId,ObraFicha.Fit(view));
+        Pose((time-end+.3f)/.28f,motion);
+    }
+
+    // Lo que está por tomarse: se pinta a su alrededor cuando el jugador se acerca y se recoge si se aleja.
+    public void Around(Camera from, Bounds box, Vector3 player, bool free)
+    {
+        const float reach = 9;
+        var way = from.transform.position-box.center;
+        way.y = 0;
+        float size = Mathf.Max(box.extents.x,box.extents.z,box.extents.y)*1.55f;
+        // Abraza al objeto por la mitad, sin hundirse en el piso.
+        var centre = new Vector3(box.center.x,Mathf.Max(box.center.y-size*.12f,box.min.y+size*.33f),box.center.z);
+        Around(centre,size,Quaternion.LookRotation(way.sqrMagnitude > .01f ? way : Vector3.forward),1.9f,free && Vector3.ProjectOnPlane(player-box.center,Vector3.up).magnitude < reach,Time.deltaTime);
+    }
+
+    // size: metros por cada media altura del dibujo. facing: su +z mira a la cámara. fat: cuánto engorda el trazo.
+    // stretch: para rodear algo que no es redondo, estira el recorrido y no el trazo.
+    public void Around(Vector3 centre, float size, Quaternion facing, float fat, bool near, float dt, Vector4? stretch = null)
+    {
+        if (!ribbon) return;
+        if (near && !ribbon.activeSelf)
+        {
+            clock = gone = 0;
+            ribbon.SetActive(true);
+        }
+        gone = Mathf.MoveTowards(gone,near ? 0 : 1,dt/.45f);
+        if (gone >= 1) { ribbon.SetActive(false); return; }
+        clock += dt;
+        ribbon.transform.SetPositionAndRotation(centre,facing);
+        ribbon.transform.localScale = Vector3.one*size;
+        paint.SetVector(StretchId,stretch ?? new Vector4(1,1,1,0));
+        paint.SetFloat(AroundId,fat);
+        Pose(gone,Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion",1)));
+    }
+
+    // Lo que ocupa un objeto con todas sus partes.
+    public static Bounds Box(Transform thing)
+    {
+        var parts = thing.GetComponentsInChildren<Renderer>();
+        var box = parts.Length > 0 ? parts[0].bounds : new Bounds(thing.position,Vector3.one*.3f);
+        foreach (var part in parts) box.Encapsulate(part.bounds);
+        return box;
+    }
+
+    void Pose(float leave, float motion)
+    {
+        paint.SetFloat(Beat,clock);
+        paint.SetFloat(Leave,Mathf.SmoothStep(0,1,leave));
+        paint.SetFloat(Motion,motion);
         // Llega girando con el envión del golpe, frena mientras se dibuja y después toma vuelo y no para.
         float cruise = Mathf.Max(0,clock-1.1f), gained = cruise < 1.4f ? cruise*cruise/2.8f : cruise-.7f;
         paint.SetFloat(Spin,motion*(.8f*gained-1.5f*Mathf.Exp(-2.4f*clock)));
@@ -251,8 +308,6 @@ internal sealed class FichaTrazo
     public void Dispose()
     {
         if (paint) Object.Destroy(paint);
-        if (!ribbon) return;
-        Object.Destroy(ribbon.GetComponent<MeshFilter>().sharedMesh);
-        Object.Destroy(ribbon);
+        if (ribbon) Object.Destroy(ribbon);
     }
 }

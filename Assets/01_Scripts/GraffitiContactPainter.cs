@@ -1,6 +1,4 @@
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 public sealed class GraffitiContactPainter : MonoBehaviour
@@ -21,6 +19,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
 
     readonly RaycastHit[] hits = new RaycastHit[32];
     GraffitiPainter painter;
+    GraffitiQuickPainter cards;
     Pintando freePainter;
     RaycastHit previous;
     Vector3 rollerAxis;
@@ -34,9 +33,6 @@ public sealed class GraffitiContactPainter : MonoBehaviour
     Quaternion drumRest;
     float drumDegrees;
     bool posed;
-    Canvas hud;
-    TMP_Text instructions;
-    string lastMessage;
     AudioSource friction;
     float lastDeposit = float.NegativeInfinity;
     bool wasPainting;
@@ -49,6 +45,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
     {
         painter = GetComponent<GraffitiPainter>();
         freePainter = GetComponent<Pintando>();
+        cards = GetComponent<GraffitiQuickPainter>();
     }
 
     internal bool TryAim(Ray ray, float detectionDistance, out RaycastHit hit)
@@ -130,7 +127,11 @@ public sealed class GraffitiContactPainter : MonoBehaviour
             cursor?.SetContactTarget(hit, axis, Roller ? rollerWidth : markerWidth,
                 Roller ? rollerContactDepth : markerWidth, ready && !full && !blockedFootprint, Roller);
         }
-        RefreshInstructions(hit.collider != null, ready, blockedFootprint);
+        if (cards == null) return;
+        string line = full ? "Muro lleno" : hit.collider == null || blockedFootprint ? "Apunta al muro" : !ready ? "Acércate" :
+            Roller ? "Parejito" : Mathf.RoundToInt(markerWidth * 1000f) + " mm";
+        if (Roller) cards.ShowCard("RODILLO", "[CLIC]  Mantén     [MOUSE]  Arrastra", line);
+        else cards.ShowCard("LÁPICES", "[CLIC]  Dibuja     [RUEDA]  Grosor     [Q]  Color     " + cards.BagKey, line);
     }
 
     internal bool ApplyStroke(RaycastHit hit)
@@ -284,8 +285,6 @@ public sealed class GraffitiContactPainter : MonoBehaviour
             friction.clip = Resources.Load<AudioClip>(Roller ? "Graffiti/FriccionRodillo" : "Graffiti/FriccionPlumon");
         }
 
-        if (hud == null) BuildHud();
-        hud.enabled = true;
         if (tool != null && !tool.activeSelf) tool.SetActive(true);
     }
 
@@ -321,41 +320,6 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         posed = true;
     }
 
-    void BuildHud()
-    {
-        var root = new GameObject("Herramienta de contacto", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
-        root.transform.SetParent(transform, false);
-        hud = root.GetComponent<Canvas>();
-        hud.renderMode = RenderMode.ScreenSpaceOverlay;
-        hud.sortingOrder = 110;
-        var scaler = root.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-        var text = new GameObject("Control y alcance", typeof(RectTransform), typeof(TextMeshProUGUI));
-        text.transform.SetParent(root.transform, false);
-        instructions = text.GetComponent<TextMeshProUGUI>();
-        instructions.font = painter.paintText != null ? painter.paintText.font : TMP_Settings.defaultFontAsset;
-        instructions.fontSize = 24f;
-        instructions.color = new Color32(253, 219, 157, 255);
-        instructions.alignment = TextAlignmentOptions.Center;
-        instructions.raycastTarget = false;
-        var rect = instructions.rectTransform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
-        rect.anchoredPosition = new Vector2(0, 82);
-        rect.sizeDelta = new Vector2(850, 56);
-    }
-
-    void RefreshInstructions(bool hasWall, bool inReach, bool blockedFootprint)
-    {
-        string action = full ? "SUPERFICIE LLENA" : blockedFootprint ? "APUNTA AL INTERIOR DE LA SUPERFICIE" :
-            inReach ? "[CLIC] " + (Roller ? "CUBRIR" : "DIBUJAR") :
-            hasWall ? "ACÉRCATE A LA PARED" : "APUNTA A UNA SUPERFICIE PINTABLE";
-        string message = Roller ? "RODILLO   ·   " + action : "LÁPICES   ·   " + action +
-            "   ·   [Q] COLOR   ·   RUEDA: " + Mathf.RoundToInt(markerWidth * 1000f) + " mm";
-        if (message != lastMessage) instructions.text = lastMessage = message;
-    }
-
     void ResetStroke()
     {
         stroke = false;
@@ -368,7 +332,6 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         ResetStroke();
         armed = false;
         posed = false;
-        if (hud != null) hud.enabled = false;
         if (tool != null && tool.activeSelf) tool.SetActive(false);
         if (friction != null && friction.isPlaying) friction.Stop();
         if (wasPainting && painter != null && painter.raycastUI != null) painter.raycastUI.isPainting = false;

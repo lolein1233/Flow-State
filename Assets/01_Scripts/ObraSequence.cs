@@ -18,15 +18,16 @@ internal sealed partial class ObraSequence
     RawImage billboardImage;
     AudioSource sound;
     public Reparto Cast { get; set; }
-    AudioClip address, clatter;
+    AudioClip address, clatter, orderClatter;
     bool flipping, returning;
-    bool swept, official, couldMove, couldPaint, secondShot, paused;
+    bool official, couldMove, couldPaint, secondShot, paused;
     Vector3 initialPosition, focus, wall, street, normal;
     readonly Vector3 site;
     Quaternion initialRotation;
     float initialFov, time, framing;
     public bool Playing { get; private set; }
-    const float ReturnStart = 5.12f, FlipSeconds = 1.48f;
+    // El cartel gira de ida en dos tiempos, para leer BO y después RRAR; de vuelta, de corrido.
+    const float ReturnStart = 5.12f, FlipSeconds = 1.48f, OrderStart = 1.36f, OrderSeconds = 2.49f;
     const float CampaignCut = ReturnStart + FlipSeconds + .9f, SweepDuration = 5.2f;
     public bool ShowSweep => ending==0 && official && secondShot;
     public float SweepTime => Ease((time-CampaignCut)/SweepDuration);
@@ -50,7 +51,7 @@ internal sealed partial class ObraSequence
         if (!screen) BuildOverlay();
         shutter.color = Color.black;
         official = broadcast;
-        paused = swept = secondShot = flipping = returning = false;
+        paused = secondShot = flipping = returning = false;
         if (broadcast && !negative) art = billboard.bounds;
         focus = art.center;
         wall = billboard.bounds.center;
@@ -62,7 +63,7 @@ internal sealed partial class ObraSequence
         if (broadcast)
         {
             billboardImage.texture=negative;
-            PresentNotice(0,0);
+            PresentNotice(0);
         }
         LockShot();
         if (official && address) sound.PlayOneShot(address,.225f);
@@ -154,27 +155,21 @@ internal sealed partial class ObraSequence
     {
         if (!secondShot)
         {
-            float printPass = Mathf.Clamp01((time-1.36f)/FlipSeconds);
+            float printPass = Mathf.Clamp01((time-OrderStart)/OrderSeconds);
             if (!flipping && printPass > 0 && printPass < 1)
             {
                 flipping = true;
-                sound.PlayOneShot(clatter,.21f);
+                sound.PlayOneShot(orderClatter,.21f);
             }
-            float mark = Mathf.Clamp01((time-3.55f)/.46f);
             float back = Mathf.Clamp01((time-ReturnStart)/FlipSeconds);
             if (back > 0 && back < 1 && !returning)
             {
                 returning = true;
                 sound.PlayOneShot(clatter,.21f);
             }
-            // La orden va impresa en las mismas láminas que la pieza.
+            // La orden va impresa en las mismas láminas que la pieza: una mitad trae BO y la otra RRAR.
             if (back >= 1) ResetNotice();
-            else PresentNotice(printPass,mark,back);
-            if (mark>.10f && !swept)
-            {
-                swept=true;
-                if (hiss) sound.PlayOneShot(hiss,.23f);
-            }
+            else PresentNotice(printPass,back);
 
             // Subir desde la calle y acercarse al centro sin cortar los extremos de la pieza.
             float rise=Ease(time/2.32f);
@@ -215,13 +210,12 @@ internal sealed partial class ObraSequence
 
     void ResetNotice()
     {
-        if (mural && mural.GetFloat("_Reveal")>0) PresentNotice(0,0);
+        if (mural && mural.GetFloat("_Reveal")>0) PresentNotice(0);
     }
 
-    void PresentNotice(float reveal,float mark,float back=0)
+    void PresentNotice(float reveal,float back=0)
     {
         mural.SetFloat("_Reveal",reveal);
-        mural.SetFloat("_Cross",mark);
         mural.SetFloat("_Return",back);
     }
 
@@ -235,25 +229,28 @@ internal sealed partial class ObraSequence
         originalNotice = billboardImage.material;
         mural = new Material(originalNotice);
         billboardImage.material = mural;
-        PresentNotice(0,0);
+        PresentNotice(0);
         address = Resources.Load<AudioClip>("CiudadNueva/ClaraAltavoz");
-        clatter = MakeClatter(Mathf.Clamp(Mathf.RoundToInt(mural.GetFloat("_Rows")),3,10));
+        int rows = Mathf.Clamp(Mathf.RoundToInt(mural.GetFloat("_Rows")),3,10);
+        clatter = MakeClatter(rows,FlipSeconds,new(.27f,.49f,.235f));
+        orderClatter = MakeClatter(rows,OrderSeconds,new(.57f,.291f,.14f));
     }
 
     // Two short, damped impacts per leaf. Share one clip across all cells and pauses.
-    static AudioClip MakeClatter(int rows)
+    // beat: retardo de la segunda mitad, de la última fila y lo que tarda una lámina, como en el shader.
+    static AudioClip MakeClatter(int rows, float seconds, Vector3 beat)
     {
         const int hz = 24000;
-        var samples = new float[(int)(1.54f * hz)];
+        var samples = new float[(int)((seconds+.06f) * hz)];
         var rng = new System.Random(94);
         for (int bank=0; bank<2; ++bank)
         for (int row=0; row<rows; ++row)
         {
             // Liberación de la bisagra y golpe al encajar, a la par de ObraSplitFlap.
-            float delay = .27f*bank + .49f*row/(rows-1);
+            float delay = beat.x*bank + beat.y*row/(rows-1);
             for (int edge=0; edge<2; ++edge)
             {
-                int start = (int)(hz * 1.48f * (delay + .235f*(edge==0 ? .04f : .92f)));
+                int start = (int)(hz * seconds * (delay + beat.z*(edge==0 ? .04f : .92f)));
                 float pitch = (float)rng.NextDouble()*380 + 740;
                 for (int j=0; j<hz/31 && start+j<samples.Length; ++j)
                 {
@@ -282,7 +279,7 @@ internal sealed partial class ObraSequence
         Playing = false;
         CloseEdition();
         if (sound) sound.Stop();
-        if (official && mural) PresentNotice(0,0);
+        if (official && mural) PresentNotice(0);
         if (ending==6) { FinishInvitation(); return; }
         if (ending!=0) FinishEnding();
         if (screen) screen.gameObject.SetActive(false);
@@ -310,6 +307,7 @@ internal sealed partial class ObraSequence
         }
         if (mural) Object.Destroy(mural);
         if (clatter) Object.Destroy(clatter);
+        if (orderClatter) Object.Destroy(orderClatter);
         if (portrait) Object.Destroy(portrait);
         ReleasePrint();
     }

@@ -1,66 +1,45 @@
 using UnityEngine;
 
-// El cierre de un graffiti rápido al 100 %: la pintura líquida de las fichas da la vuelta a la pieza, salpica y se recoge.
-// Queda por delante del muro y se borra sola: no pinta nada.
+// El cierre de un graffiti rápido al 100 %: la misma pintura líquida que rodea a los útiles da la vuelta a la pieza y se recoge.
+// El anillo va casi tendido contra el muro: enmarca el dibujo por fuera, sin taparlo.
 internal sealed class GraffitiRemate : MonoBehaviour
 {
-    const float Seconds = 2.7f, LeaveAt = 1.95f;
-    static readonly int Beat = Shader.PropertyToID("_Beat"), Leave = Shader.PropertyToID("_Leave");
-    Material paint;
-    Mesh plane;
+    const float Seconds = 3.4f, Tilt = 74;
+    FichaTrazo liquid;
+    Vector3 centre;
+    Vector4 stretch;
+    float size;
+    Quaternion facing;
     float time;
 
     public static GraffitiRemate Play(QuickGraffitiPiece piece)
     {
-        var shader = Resources.Load<Shader>("Graffiti/Cerco");
-        if (!shader || !shader.isSupported) return null;
-        var remate = new GameObject("Remate · "+piece.Entry.title,typeof(MeshFilter),typeof(MeshRenderer)).AddComponent<GraffitiRemate>();
-        remate.Build(piece,shader);
+        var remate = new GameObject("Remate · "+piece.Entry.title).AddComponent<GraffitiRemate>();
+        remate.Build(piece);
         return remate;
     }
 
-    void Build(QuickGraffitiPiece piece, Shader shader)
+    void Build(QuickGraffitiPiece piece)
     {
-        transform.SetPositionAndRotation(piece.transform.position+piece.transform.forward*.04f,piece.transform.rotation);
-        Vector2 hug = piece.Size*.5f+Vector2.one*(.13f*piece.Size.y), half = hug*1.28f+Vector2.one*(.3f*piece.Size.y);
-        plane = new Mesh
-        {
-            name = "Remate",
-            vertices = new[] { new Vector3(-half.x,-half.y), new Vector3(half.x,-half.y), new Vector3(half.x,half.y), new Vector3(-half.x,half.y) },
-            // El plano mira hacia afuera del muro: visto de frente, su derecha queda a la izquierda.
-            uv = new[] { Vector2.right, Vector2.zero, Vector2.up, Vector2.one },
-            triangles = new[] { 0, 1, 2, 0, 2, 3 }
-        };
-        GetComponent<MeshFilter>().sharedMesh = plane;
-        paint = new Material(shader);
-        paint.SetVector("_Size",new Vector4(half.x,half.y,hug.x,hug.y));
-        paint.SetFloat("_Width",.045f*piece.Size.y);
-        paint.SetFloat("_Second",1);
-        paint.SetFloat("_Reduced",PlayerPrefs.GetFloat("FS.Menu.Motion",1) < .8f ? 1 : 0);
-        var body = GetComponent<MeshRenderer>();
-        body.sharedMaterial = paint;
-        body.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        body.receiveShadows = false;
-        body.sortingOrder = short.MaxValue;
-        Present();
+        liquid = new FichaTrazo(BackpackItem.Aerosol);
+        // Lo que mide el anillo por fuera de la pieza; el dibujo ocupa .82 de ancho y .68 de fondo.
+        Vector2 hug = piece.Size*.5f+Vector2.one*(.04f*Mathf.Min(piece.Size.x,piece.Size.y));
+        float lying = Mathf.Sin(Tilt*Mathf.Deg2Rad);
+        size = Mathf.Min(hug.x,hug.y);
+        stretch = new Vector4(hug.x/.82f/size,.35f,hug.y/(.68f*lying)/size,1);
+        facing = piece.transform.rotation*Quaternion.Euler(-Tilt,0,0);
+        // Afuera del muro lo justo para que no se entierre.
+        centre = piece.transform.position+piece.transform.forward*(hug.y*Mathf.Cos(Tilt*Mathf.Deg2Rad)/lying+size*.12f);
+        // Entra ya corriendo, pegado al último brochazo.
+        liquid.Around(centre,size,facing,1.6f,true,.3f,stretch);
     }
 
     void Update()
     {
+        liquid.Around(centre,size,facing,1.6f,time < Seconds-.45f,Time.deltaTime,stretch);
         time += Time.deltaTime;
-        if (time < Seconds) Present();
-        else Destroy(gameObject);
+        if (time > Seconds) Destroy(gameObject);
     }
 
-    void Present()
-    {
-        paint.SetFloat(Beat,time);
-        paint.SetFloat(Leave,Mathf.SmoothStep(0,1,(time-LeaveAt)/(Seconds-LeaveAt)));
-    }
-
-    void OnDestroy()
-    {
-        Destroy(paint);
-        Destroy(plane);
-    }
+    void OnDestroy() => liquid?.Dispose();
 }

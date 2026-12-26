@@ -7,7 +7,7 @@ internal sealed partial class ObraSequence
 {
     const float Spotted = 1.3f, Fright = 2.2f, Bolt = 2.9f, Behind = 4, MeetSeconds = 4.9f;
     // Desde la esquina, con z hacia la sala: puesto, vuelta de la esquina y por dónde salen a perseguirlo.
-    static readonly Vector3[][] GuardRun = { new Vector3[] { new(2.1f,0,10), new(.7f,0,2), new(-3.4f,0,-1.9f) }, new Vector3[] { new(-.5f,0,9), new(-.9f,0,2.4f), new(-1.6f,0,.2f) } };
+    static readonly Vector3[][] GuardRun = { new Vector3[] { new(1.6f,0,10), new(.7f,0,2), new(-3.4f,0,-1.9f) }, new Vector3[] { new(-.5f,0,9), new(-.9f,0,2.4f), new(-1.6f,0,.2f) } };
     readonly ObraActor[] sentries = new ObraActor[2];
     readonly ObraReflector[] beams = new ObraReflector[2];
     Vector3 cornerView;
@@ -53,9 +53,10 @@ internal sealed partial class ObraSequence
 
     (Vector3, Quaternion) GameView(Vector3 ground, Quaternion facing)
     {
-        var look = ground+Vector3.up*3;
-        var eye = look+facing*(player.thirdPersonOffset+player.thirdPersonShoulderOffset);
-        return (eye,Quaternion.LookRotation(look-eye));
+        // La misma altura a la que mira la cámara del juego.
+        var look = ground+Vector3.up*(1.51f+player.cameraTargetOffset.y);
+        var back = player.thirdPersonOffset+player.thirdPersonShoulderOffset;
+        return (look+facing*back,Quaternion.LookRotation(facing*new Vector3(0,-back.y,-back.z)));
     }
 
     void HidePlayer(bool hide)
@@ -80,7 +81,7 @@ internal sealed partial class ObraSequence
             camera.transform.SetPositionAndRotation(Vector3.Lerp(cornerView,eye,u),Quaternion.Slerp(cornerLook,Quaternion.LookRotation(On(.7f,1.7f,8)-eye),u));
             camera.fieldOfView = Mathf.Lerp(initialFov,46,u);
         }
-        else if (t < Fright) Film(new(3.7f,2.9f,13.4f),new(3.3f,2.8f,12.6f),new(.2f,1.8f,1),40,Spotted,Fright);
+        else if (t < Fright) Film(new(4,2.9f,13.4f),new(3.6f,2.8f,12.6f),new(.2f,1.8f,1),40,Spotted,Fright);
         else if (t < Bolt) Film(new(1.5f,2.5f,3.9f),new(1.3f,2.45f,3.3f),new(0,2.25f,0),42,Fright,Bolt);
         else if (t < Behind) Film(getaway*.93f+new Vector3(-1.2f,1.1f,-1.4f),getaway*.9f+new Vector3(-1.2f,1.3f,-1.4f),new(-2.2f,1.7f,-.9f),46,Bolt,Behind);
         else

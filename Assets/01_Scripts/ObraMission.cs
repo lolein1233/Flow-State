@@ -71,7 +71,7 @@ public sealed partial class ObraMission : MonoBehaviour
     bool atGroundAfterSign;
     GraffitiRaycastUI aim;
     MissionSticker sticker;
-    string enterHint, rollerHint, signHint, colorHint, notebookHint;
+    string enterHint, rollerHint, signHint, notebookHint;
     string[][] primerLabels;
     readonly string[] wallLabels = new string[SignCells + 1];
     internal bool PracticeNearby { get; set; }
@@ -86,6 +86,8 @@ public sealed partial class ObraMission : MonoBehaviour
         quick = player.GetComponent<GraffitiQuickPainter>();
         aim = player.GetComponent<GraffitiRaycastUI>();
         TextFont = objective.font;
+        quick.cardTitle = letraRotulos ? letraRotulos : TextFont;
+        quick.cardText = CardFont;
         sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido);
         sequence = new ObraSequence(player, view, TextFont, notice, sprayCut, transform.position) { Cast = reparto };
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
@@ -116,7 +118,6 @@ public sealed partial class ObraMission : MonoBehaviour
         var open = player.Backpack.OpenKey.ToString().ToUpperInvariant();
         string key = player.graffitiModeKey.ToString().ToUpperInvariant();
         enterHint = $"[{key}]   Pinta";
-        colorHint = $"[{key}]   Color";
         rollerHint = $"[{open}]   Rodillo";
         signHint = $"[{open}]   Lata";
         notebookHint = $"[{open}]   Mochila";
@@ -124,6 +125,7 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void OnDisable()
     {
+        if (player) player.Fleeing = false;
         sequence?.Stop();
         morning?.Dispose(); morning = null;
         DismissGuards(false);
@@ -160,6 +162,7 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void Update()
     {
+        player.Fleeing = CurrentStep == Step.Evade && !atGroundAfterSign;
         player.JumpRest = Feet < StreetTop && CurrentStep != Step.Evade ? StreetRest : 0;
         if (Finished || sequence.Playing || PauseMenuController.GameplayInputBlocked) return;
         bool guided = player.Backpack.Guiding;
@@ -322,6 +325,8 @@ public sealed partial class ObraMission : MonoBehaviour
         else wayfinder.Hide(true);
         ShowMasks();
         if (!blocked) ShowObjective();
+        // La tecla de pintar se dice una vez: si ya va en la esquina, sobra el aviso del muro.
+        if (CurrentStep != Step.Tutorial) aim.ShowSurfacePrompt = !aim.ConstructionAim && !AtMural && sticker.Hint != enterHint;
     }
 
     void OnStamp(GraffitiSurfaceCanvas canvas, Vector3? point)
@@ -462,7 +467,6 @@ public sealed partial class ObraMission : MonoBehaviour
             return;
         }
         aim.ConstructionAim = AtMural;
-        aim.ShowSurfacePrompt = !AtMural;
     }
 
     // En la película, la cámara de la calle prende su foco sobre el jugador y lo lleva hasta el pasaje.
@@ -509,14 +513,13 @@ public sealed partial class ObraMission : MonoBehaviour
             return;
         }
         if (player.IsGraffitiMode()) return;
+        // Arriba vale cualquier punto de la ruta que se pise, aunque se haya subido por otro lado o saltado el anterior.
+        for (int i = HighBalcony; routeIndex > FirstMural && i >= Kiosk && i > routeIndex; i--)
+            if (StandsOn(i)) routeIndex = i;
         var stop = Route[routeIndex];
         if (routeIndex >= Kiosk)
         {
-            // Allow a running landing anywhere across the width, but never underneath a deck.
-            var foot = stop.InverseTransformPoint(player.transform.position);
-            if (Mathf.Abs(body.bounds.min.y-stop.position.y) > .76f ||
-                Mathf.Abs(foot.x) > 2.96f ||
-                foot.z < -(routeIndex == Kiosk ? 3.32f : 3.24f) || foot.z > 7f) return;
+            if (!StandsOn(routeIndex)) return;
         }
         else
         {
@@ -526,6 +529,8 @@ public sealed partial class ObraMission : MonoBehaviour
             while (reached >= routeIndex && !Near(Route[reached],reached == Kiosk-1 ? 2.85f : 5.5f)) reached--;
             // Al primer muro se puede llegar por cualquier lado: estar frente a él también vale.
             if (routeIndex < FirstMural && Near(barrio.muros[0].transform,12)) reached = gate;
+            // Y al quiosco, por cualquiera de sus lados.
+            if (routeIndex > FirstMural && PlanarDistance(Route[Kiosk]) < 6) reached = gate;
             if (reached < routeIndex) return;
             routeIndex = reached;
             stop = Route[reached];
@@ -534,11 +539,20 @@ public sealed partial class ObraMission : MonoBehaviour
         NextBlock();
     }
 
+    // Los pies sobre esa parada: a todo su ancho para quien cae corriendo, nunca por debajo. El techo del quiosco, entero y con su borde.
+    bool StandsOn(int i)
+    {
+        var foot = Route[i].InverseTransformPoint(player.transform.position);
+        float rise = Mathf.Abs(Feet-Route[i].position.y);
+        return i == Kiosk ? rise < 1.4f && Mathf.Abs(foot.x) < 3.8f && Mathf.Abs(foot.z) < 4.4f :
+            rise < .76f && Mathf.Abs(foot.x) < 2.96f && foot.z > -3.24f && foot.z < 7;
+    }
+
     void ShowEscape(bool painting)
     {
         const string title = "A LA FUGA";
         if (AtMural)
-            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "LA CORNISA", marked ? "Muro listo" : wallLabels[districtInk.Count],
+            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "LA CORNISA", marked ? "Muro listo" : Inked(TargetWall,districtInk),
                 marked ? SaveHint : PaintHint(TargetWall,painting));
         else if (Time.time-spottedAt < 1.6f)
             sticker.Show("TE PILLARON","Deja pasar el foco","");
@@ -570,7 +584,8 @@ public sealed partial class ObraMission : MonoBehaviour
             CurrentStep == Step.Escape && routeIndex >= HighBalcony;
         // Jumping off the sign's walkway, or one scaffold level down, is part of the way back.
         bool descent = CurrentStep == Step.Leave || CurrentStep == Step.Evade;
-        float limit = galleryExit || descent ? MajorFall + player.jumpHeight + .5f : MajorFall;
+        // La huida termina en un salto grande al patio: desde el punto más alto del brinco son nueve metros.
+        float limit = galleryExit || descent ? MajorFall + player.jumpHeight + (CurrentStep == Step.Evade ? 2 : .5f) : MajorFall;
         if (height < start.position.y - 9f || (body.isGrounded && fallPeak - height > limit))
         {
             ResetToCheckpoint();
@@ -653,12 +668,22 @@ public sealed partial class ObraMission : MonoBehaviour
         routeIndex == Awning && barrio.cornisas.Length > 0 ? Awning : SecondMural;
 
     // El cartel se lee de reojo: meta, una acción y una tecla. Sin nombres de piezas.
-    const string TrailHint = "[V]   Rastro", SaveHint = "[ESC]   Guarda", HoldHint = "Mantén [W]", GrabHint = "[W] + [ESPACIO]", TakeHint = "[E]   Tómalo";
+    // Con la lata en la mano, antes que el camino va cómo guardarla.
+    string TrailHint => player.IsGraffitiMode() ? SaveHint : "[V]   Rastro";
+    const string SaveHint = "[ESC]   Guarda", HoldHint = "Mantén [W]", GrabHint = "[W] + [ESPACIO]", TakeHint = "[E]   Tómalo";
 
+    // Con la herramienta en la mano, cómo se usa lo dice su tarjeta: aquí queda cómo guardarla.
     string PaintHint(Collider surface, bool painting) =>
-        player.Backpack.Equipped == BackpackItem.Rodillo ? signHint :
-        aim.GetHit().collider != surface ? (surface == billboard ? "Apunta al cartel" : "Apunta al muro") :
-        !painting ? enterHint : !aim.CanPaint() ? "Acércate" : "Mantén clic";
+        player.Backpack.Equipped == BackpackItem.Rodillo ? signHint : painting ? SaveHint :
+        aim.GetHit().collider != surface ? (surface == billboard ? "Apunta al cartel" : "Apunta al muro") : enterHint;
+
+    // Lo pintado a mano se cuenta por celdas; una pieza de la libreta, por lo que lleva.
+    string Inked(Collider surface, HashSet<Vector3Int> cells)
+    {
+        var piece = quick.CurrentPiece;
+        int done = piece && piece.Surface == surface ? Mathf.FloorToInt(piece.Progress*SignCells) : 0;
+        return wallLabels[Mathf.Min(Mathf.Max(done,cells.Count),SignCells)];
+    }
 
     bool ShowWatch()
     {
@@ -675,8 +700,7 @@ public sealed partial class ObraMission : MonoBehaviour
         if (!painting || !quick.IsQuickMode) { sticker.Show(title,"Usa tu libreta",quick.HasPreparedArtwork && !painting ? enterHint : notebookHint); return; }
         var piece = quick.CurrentPiece;
         bool begun = piece && piece.Surface == billboard;
-        sticker.Show(title,begun ? wallLabels[Mathf.FloorToInt(piece.Progress*SignCells)] : "Deja tu pieza",
-            aim.GetHit().collider != billboard ? "Apunta al cartel" : !aim.CanPaint() ? "Acércate" : "Mantén clic");
+        sticker.Show(title,begun ? wallLabels[Mathf.FloorToInt(piece.Progress*SignCells)] : "Deja tu pieza",SaveHint);
     }
 
     void ShowObjective()
@@ -689,8 +713,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 if (player.Backpack.Equipped == BackpackItem.Rodillo)
                     sticker.Show("TU PRIMER TAG", "Cambia el rodillo", signHint);
                 else if (painting)
-                    sticker.Show("TU PRIMER TAG", aim.CanPaint() ? "Mantén clic" :
-                        aim.CanDetectGraffitiSurface() ? "Acércate" : "Apunta al muro", colorHint);
+                    sticker.Show("TU PRIMER TAG", "Deja tu tag", SaveHint);
                 else
                     sticker.Show("TU PRIMER TAG", "Apunta al muro", enterHint);
                 break;
@@ -726,10 +749,8 @@ public sealed partial class ObraMission : MonoBehaviour
                 if (hit >= 0 && primerCoverage[hit].Count < PrimerCells) wall = hit;
                 bool roller = player.Backpack.Equipped == BackpackItem.Rodillo;
                 string hint = !roller ? rollerHint :
-                    painting && hit != wall ? SaveHint :
-                    hit != wall ? "Apunta al muro" :
-                    !painting ? enterHint :
-                    !aim.CanPaint() ? "Acércate" : "Clic y arrastra";
+                    painting ? SaveHint :
+                    hit != wall ? "Apunta al muro" : enterHint;
                 sticker.Show("PASA EL RODILLO", primerLabels[wall][primerCoverage[wall].Count], hint);
                 break;
             case Step.Climb:
@@ -783,7 +804,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 else if (Time.time - escapedAt < 4f)
                     sticker.Show("PRIMERA MARCA", "Torre Pardel, 20 h", "");
                 else
-                    sticker.Show("PRÁCTICA LIBRE", "Pinta a tu ritmo", enterHint);
+                    sticker.Show("PRÁCTICA LIBRE", "Pinta a tu ritmo", painting ? SaveHint : enterHint);
                 break;
         }
     }

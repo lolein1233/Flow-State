@@ -73,10 +73,12 @@ namespace FlowState.Menu.Tests
         }
         [UnityTest] public IEnumerator PlayUsesPaintTransitionAndLoadsGameplay()
         {
-            menu.Confirm();Assert.That(menu.transition.IsBusy,Is.True);
-            float timeout=Time.realtimeSinceStartup+30f;
-            while(SceneManager.GetActiveScene().path!="Assets/02_Escenas/Gameplay.unity"&&Time.realtimeSinceStartup<timeout)yield return null;
-            Assert.That(SceneManager.GetActiveScene().path,Is.EqualTo("Assets/02_Escenas/Gameplay.unity"));
+            menu.Confirm();string destination=menu.options[0].scenePath;
+            float timeout=Time.realtimeSinceStartup+60f;
+            while(!menu.transition.IsBusy&&Time.realtimeSinceStartup<timeout)yield return null;
+            Assert.That(menu.transition.IsBusy,Is.True);
+            while(SceneManager.GetActiveScene().path!=destination&&Time.realtimeSinceStartup<timeout)yield return null;
+            Assert.That(SceneManager.GetActiveScene().path,Is.EqualTo(destination));
             while(Object.FindFirstObjectByType<MenuTransition>()!=null&&Time.realtimeSinceStartup<timeout)yield return null;
             Assert.That(Object.FindFirstObjectByType<MenuTransition>(),Is.Null);
         }

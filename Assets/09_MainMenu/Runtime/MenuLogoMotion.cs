@@ -14,7 +14,7 @@ namespace FlowState.Menu
         [Min(LockSeconds + ExitSeconds)] public float repeatSeconds = 15f;
 
         public const float LockSeconds = 4.4f;
-        const float ExitSeconds = 0.7f;
+        internal const float ExitSeconds = 0.7f;
 
         public float Clock { get; private set; }
         public bool IsPlaying => started && Clock < LockSeconds;

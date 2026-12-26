@@ -159,10 +159,22 @@ internal sealed partial class ObraSequence
         Stripe(ticket,0,0,760,450,NotePaper);
         for(int i=0;i<6;i++) Stripe(ticket,0,118-58*i,760,2,new Color32(112,160,206,130));
         Stripe(ticket,-304,0,3,450,new Color32(214,72,66,170));
-        void Line(string copy,float y,float h,float size) => Label(ticket,24,y,600,h,print,size,Ink).text=copy;
-        Line("TORRE PARDEL",150,104,82);
-        Line("Nos vemos en la azotea",7,64,48);
-        Line("20 h",-134,84,66);
+        // A mano y con lápiz pasta, apoyada en los renglones: la anotó la Feña.
+        var hand=GraffitiBackpack.Lettering.TextFont;
+        void Line(string copy,float rule,float size,float tilt)
+        {
+            var line=Label(ticket,30,0,620,size*1.3f,hand,size,new Color32(36,46,122,255));
+            line.rectTransform.pivot=new Vector2(0,.5f);
+            line.alignment=TextAlignmentOptions.BaselineLeft;
+            line.text=copy;
+            line.ForceMeshUpdate();
+            line.rectTransform.anchoredPosition=new Vector2(-280,rule+4-line.textInfo.lineInfo[0].baseline);
+            line.rectTransform.localRotation=Quaternion.Euler(0,0,tilt);
+        }
+        Line("Torre Pardel",60,112,1.2f);
+        Line("Nos vemos en la azotea",-56,62,.6f);
+        // Con la letra O: el cero de esta letra va tachado y parece un ocho.
+        Line("2O h",-172,96,-1);
         ticket.gameObject.SetActive(false);
     }
 

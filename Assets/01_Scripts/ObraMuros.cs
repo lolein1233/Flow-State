@@ -166,14 +166,19 @@ public sealed partial class ObraMission
             var board = player.Ledge ? player.Ledge.Board : null;
             int spot = board ? System.Array.IndexOf(murosLibres,board) : -1;
             if (spot < 0 || tagged[spot] || !painting && Vector3.ProjectOnPlane(mascarasMuros[spot].transform.position-player.transform.position,Vector3.up).magnitude > 4) return false;
-            sticker.Show("TAPA EL CARTEL",painting ? wallLabels[Mathf.Min(freeInk[spot].Count,SignCells)] : "Deja tu tag",
+            sticker.Show("TAPA EL CARTEL",painting ? Inked(board,freeInk[spot]) : "Deja tu tag",
                 painting ? PaintHint(board,true) : enterHint);
             return true;
         }
-        if (player.IsClimbing() || player.IsParkouring() || !aim.CanDetectGraffitiSurface() || aim.GetHit().distance > 7) return false;
-        int mark = MarkAt(aim.GetHit().collider.transform,aim.GetHit().point);
-        if (mark < 0) return false;
-        sticker.Show("MURO LIBRE",painting ? wallLabels[Mathf.Min(freeInk[mark].Count,SignCells)] : "Deja tu tag",PaintHint(murosLibres[mark],painting));
+        if (player.IsClimbing() || player.IsParkouring()) return false;
+        int mark = aim.CanDetectGraffitiSurface() && aim.GetHit().distance <= 7 ? MarkAt(aim.GetHit().collider.transform,aim.GetHit().point) : -1;
+        if (mark < 0)
+        {
+            // Con la lata en la mano siempre se dice cómo guardarla.
+            if (painting) sticker.Show("PRÁCTICA LIBRE","Pinta a tu ritmo",SaveHint);
+            return painting;
+        }
+        sticker.Show("MURO LIBRE",painting ? Inked(murosLibres[mark],freeInk[mark]) : "Deja tu tag",PaintHint(murosLibres[mark],painting));
         return true;
     }
 }

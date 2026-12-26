@@ -130,15 +130,6 @@ public static class QuickGraffitiBookBuilder
         }
         canvas.gameObject.AddComponent<PunkMenuMotion>().Configure(panel,shadow,title.rectTransform,group,true);
         canvas.gameObject.SetActive(false);
-        var hud = Canvas("Indicador - Modo rápido", root.transform, 650);
-        quick.modeHud = hud.gameObject;
-        var banner = Rect("Modo y pieza seleccionada", hud.transform, new Vector2(0f,445f), new Vector2(1060f,82f));
-        var backing = banner.gameObject.AddComponent<UnityEngine.UI.Image>();
-        backing.color = new Color(0.07f,0.025f,0.1f,0.87f); backing.raycastTarget = false;
-        quick.modeLabel = Label("Texto - Ayuda contextual", banner, body, "GRAFFITI RÁPIDO", Vector2.zero, new Vector2(1010f,72f), 22f);
-        quick.modeLabel.color = Paper;
-        hud.gameObject.SetActive(false);
-        EnsureFreeModeHint(quick);
         var visibility = player.GetComponent<GraffitiModeHudVisibility>();
         if (visibility == null) visibility = Undo.AddComponent<GraffitiModeHudVisibility>(player.gameObject);
         visibility.player = player;
@@ -149,24 +140,6 @@ public static class QuickGraffitiBookBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Selection.activeGameObject = root;
-    }
-
-    public static void EnsureFreeModeHint(GraffitiQuickPainter quick)
-    {
-        if (quick.freeModeHint != null) return;
-        var canvas = Canvas("Indicador - Graffiti libre (editable)", quick.book.transform, 650);
-        Undo.RegisterCreatedObjectUndo(canvas.gameObject, "Añadir ayuda editable de graffiti libre");
-        var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/05_Tipografias/SpaceGrotesk-Bold SDF.asset");
-        var text = Label("Texto - Cambiar modo con E", canvas.transform, font,
-            "GRAFFITI LIBRE   ·   [I] MOCHILA", new Vector2(0f,480f), new Vector2(1060f,42f), 22f);
-        text.color = Paper;
-        var shadow = text.gameObject.AddComponent<UnityEngine.UI.Shadow>();
-        shadow.effectColor = new Color(0f,0f,0f,0.85f);
-        shadow.effectDistance = new Vector2(1.5f,-1.5f);
-        quick.freeModeHint = canvas.gameObject;
-        canvas.gameObject.SetActive(false);
-        foreach (var component in canvas.GetComponentsInChildren<Component>(true)) EditorUtility.SetDirty(component);
-        EditorUtility.SetDirty(quick);
     }
 
     static Canvas Canvas(string name,Transform parent,int order)

@@ -35,20 +35,16 @@ public sealed partial class ObraMission
         return KeyCard("RASTRO","[V]  Marca el objetivo",ObraFicha.Paper,6);
     }
 
-    // Una vez cada una: al llegar a la zona vigilada, cómo esconderse; en el cartel de la obra, cómo usar la libreta.
+    // Una vez cada una: al salir a la calle, el rastro; al llegar a la zona vigilada, cómo esconderse.
     void ShowKeyCards()
     {
         if (cardStep != CurrentStep)
         {
             cardStep = CurrentStep;
             keyCard?.Dispose();
-            keyCard = CurrentStep == Step.Approach ? TrailCard() : CurrentStep == Step.Stealth ? KeyCard("SIGILO","[CTRL]  Agáchate     [SHIFT]  Apura     [X]  Escucha",ObraFicha.Mint,6.5f) :
-                CurrentStep == Step.Sign ? KeyCard("LIBRETA","[I]  Mochila     [E]  Libreta     [CLIC]  Pinta     [MOUSE]  Guía",ObraFicha.Paper,8) : null;
+            keyCard = CurrentStep == Step.Approach ? TrailCard() : CurrentStep == Step.Stealth ? KeyCard("SIGILO","[CTRL]  Agáchate     [SHIFT]  Apura     [X]  Escucha",ObraFicha.Mint,6.5f) : null;
         }
-        // Ya con la lata en la mano, la tarjeta taparía el cartel.
-        if (keyCard != null && CurrentStep == Step.Sign && player.IsGraffitiMode()) { keyCard.Dispose(); keyCard = null; }
-        if (keyCard != null && !keyCard.Tick(PauseMenuController.GameplayInputBlocked || GraffitiBackpack.InputBlocked || sequence.Playing || Picking || quick.BookOpen ||
-            CurrentStep == Step.Sign && notebookIn > 0)) keyCard = null;
+        if (keyCard != null && !keyCard.Tick(PauseMenuController.GameplayInputBlocked || GraffitiBackpack.InputBlocked || sequence.Playing || Picking || quick.BookOpen)) keyCard = null;
     }
 
     // Tomar el rodillo cierra la zona de sigilo: lo que se pinte desde ahí ya cuenta.

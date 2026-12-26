@@ -356,6 +356,9 @@ MonoBehaviour:
   inkPlane: {fileID: 2060735653}
   minimumLoadingSeconds: 12
   completedHoldSeconds: 0.5
+  logoOffset: {x: -2.95, y: -4.12, z: 0}
+  logoScale: 0.8
+  loadingFont: {fileID: 11400000, guid: 2e2a21d24a8116b43be62f49d579b1f8, type: 2}
 --- !u!114 &120336590
 MonoBehaviour:
   m_ObjectHideFlags: 0

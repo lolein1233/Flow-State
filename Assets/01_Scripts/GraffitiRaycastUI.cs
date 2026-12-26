@@ -13,6 +13,7 @@ public class GraffitiRaycastUI : MonoBehaviour
     public bool isPainting = false;
     public bool ShowSurfacePrompt { get; set; } = true;
     internal bool ConstructionAim { get; set; }
+    [Tooltip("Aviso antiguo. Se apaga: ahora lo dice una tarjeta de papel, como el resto de las teclas.")]
     public GameObject promptUI;
     public Camera cam;
     public FPSController fps;
@@ -20,15 +21,13 @@ public class GraffitiRaycastUI : MonoBehaviour
     public bool enterGraffitiOnInteract = true;
     public KeyCode interactKey = KeyCode.Q;
 
-    [Header("Texto contextual")]
-    [TextArea] public string enterPrompt = "PRESIONA [Q] PARA ENTRAR\nAL MODO GRAFFITI";
-    [TextArea] public string graffitiPrompt = "MANTEN [CLICK] PARA PINTAR\n[Q] MENU  -  [ESC] SALIR";
-
     bool canPaint = false;
     bool canDetectGraffitiSurface = false;
     RaycastHit currentHit;
-    TMP_Text promptText;
-    int lastPromptState = -1;
+    GraffitiQuickPainter quick;
+    FichaTeclas card;
+    // Hace cuánto que cambió de opinión sobre mostrarse: rozar un muro con la mirada no la prende ni la apaga.
+    float cardPause;
     int surfaceFrame = -1;
 
     void Awake()
@@ -38,10 +37,10 @@ public class GraffitiRaycastUI : MonoBehaviour
         if (painter == null)
             painter = GetComponent<GraffitiPainter>();
 
-        graffitiPrompt = graffitiPrompt.Replace("\n[RUEDA] DISTANCIA DE LA LATA", string.Empty);
-
-        if (promptUI != null)
-            promptText = promptUI.GetComponentInChildren<TMP_Text>(true);
+        quick = GetComponent<GraffitiQuickPainter>();
+        var old = promptUI != null ? promptUI.GetComponentInChildren<TMP_Text>(true) : null;
+        if (old != null)
+            old.gameObject.SetActive(false);
     }
 
     public void RefreshSurface()
@@ -105,14 +104,13 @@ public class GraffitiRaycastUI : MonoBehaviour
 
     void LateUpdate()
     {
-        if (PauseMenuController.GameplayInputBlocked) { SetPromptVisible(false); return; }
+        if (PauseMenuController.GameplayInputBlocked) { card?.Tick(true); return; }
         RefreshSurface();
         if (canDetectGraffitiSurface && enterGraffitiOnInteract && fps != null && !fps.IsGraffitiMode() &&
             !fps.IsClimbing() && Input.GetKeyDown(interactKey))
             fps.EnterGraffitiMode();
-        UpdatePromptText();
         bool graffitiActive = fps != null && fps.IsGraffitiMode();
-        SetPromptVisible(ShowSurfacePrompt && canDetectGraffitiSurface && !isPainting && !graffitiActive &&
+        ShowCard(ShowSurfacePrompt && canDetectGraffitiSurface && !isPainting && !graffitiActive &&
             // Trepando, la tecla la muestra el cartel de objetivo.
             (fps == null || !fps.IsClimbing() && !fps.IsParkouring()));
     }
@@ -121,40 +119,27 @@ public class GraffitiRaycastUI : MonoBehaviour
     public bool CanDetectGraffitiSurface() => canDetectGraffitiSurface;
     public RaycastHit GetHit() => currentHit;
 
-    void SetPromptVisible(bool visible)
+    void ShowCard(bool wanted)
     {
-        if (promptUI == null)
-            return;
-
-        if (promptText == null)
-            promptText = promptUI.GetComponentInChildren<TMP_Text>(true);
-
-        if (promptText != null && promptText.gameObject != promptUI)
+        cardPause = wanted == (card != null) ? 0f : cardPause + Time.deltaTime;
+        if (wanted && card == null && cardPause > .12f)
         {
-            if (!promptUI.activeSelf)
-                promptUI.SetActive(true);
-            if (promptText.gameObject.activeSelf != visible)
-                promptText.gameObject.SetActive(visible);
-            return;
+            var lettering = GraffitiBackpack.Lettering;
+            card = new FichaTeclas("MURO LIBRE", "[" + interactKey + "]  Pinta", ObraFicha.Paper, float.PositiveInfinity,
+                quick && quick.cardTitle ? quick.cardTitle : lettering.TitleFont, quick && quick.cardText ? quick.cardText : lettering.TextFont);
+            card.Say("Dale color");
         }
-
-        if (promptUI.activeSelf != visible)
-            promptUI.SetActive(visible);
+        // Con la lata en la mano se va al tiro: ahí mismo aparece la tarjeta de la herramienta.
+        if (card != null && fps != null && fps.IsGraffitiMode()) DropCard();
+        else if (!wanted && cardPause > .25f) card?.Dismiss();
+        if (card != null && !card.Tick(GraffitiBackpack.InputBlocked)) card = null;
     }
 
-    void UpdatePromptText()
+    void DropCard()
     {
-        if (promptText == null && promptUI != null)
-            promptText = promptUI.GetComponentInChildren<TMP_Text>(true);
-
-        if (promptText == null)
-            return;
-
-        int promptState = fps != null && fps.IsGraffitiMode() ? 1 : 0;
-        if (promptState == lastPromptState)
-            return;
-
-        promptText.text = promptState == 1 ? graffitiPrompt : enterPrompt;
-        lastPromptState = promptState;
+        card?.Dispose();
+        card = null;
     }
+
+    void OnDisable() => DropCard();
 }

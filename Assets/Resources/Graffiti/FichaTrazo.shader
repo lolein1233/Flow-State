@@ -9,6 +9,8 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
         _Motion ("Motion amount, 0 is a still", Range(0,1)) = 1
         _Fit ("Scale on narrow screens", Float) = 1
         _Spin ("Turn around the object", Float) = 0
+        _Stretch ("Lo que se estira el recorrido, sin deformar el trazo. w: 1 si el anillo va tendido contra un muro", Vector) = (1,1,1,0)
+        _Around ("0 pegado a la pantalla; si no, envuelve algo en su sitio y dice cuánto engorda el trazo", Float) = 0
         _Main ("Paint", Color) = (.09,.63,.49,1)
         _Edge ("Shadow and outline", Color) = (.04,.31,.27,1)
         _Lit ("Lit side", Color) = (.31,.92,.77,1)
@@ -24,8 +26,8 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
         CBUFFER_START(UnityPerMaterial)
-            float4 _Main, _Edge, _Lit, _Shine, _Bounce;
-            float _Beat, _Leave, _Motion, _Fit, _Spin;
+            float4 _Main, _Edge, _Lit, _Shine, _Bounce, _Stretch;
+            float _Beat, _Leave, _Motion, _Fit, _Spin, _Around;
         CBUFFER_END
 
         // at: ángulo en el anillo, altura y radio (1 es el borde). along: recorrido, vuelta del tubo, grosor y largo total; en una gota, las dos
@@ -44,16 +46,23 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
             return lerp(lerp(hash(c),hash(c+float2(1,0)),f.x),lerp(hash(c+float2(0,1)),hash(c+1),f.x),f.y);
         }
 
+        // Cuánto encogió FichaTrazo.Nearness lo que se dibujó en ese punto.
+        float near(float3 at) { return 1-abs(cos(at.x))*.41*at.z; }
+
         // Un punto del anillo ya girado, en medias alturas de pantalla a la distancia del objeto; z hacia la cámara.
         // El ancho se fija en pantalla: por mucho que gire, nunca se sale hacia los textos.
         float3 onRing(float3 at, float lift, float half0)
         {
             float s, c;
             sincos(at.x+_Spin,s,c);
+            // Tendido, lo recién pintado no salta hacia adentro del dibujo que rodea.
+            if (_Around > 0 && _Stretch.w > .5) lift = 0;
             float z = min(c*DEEP*at.z+lift,1.05);
             float depth = clamp(1.6-z*half0,.55,2.16);
             // El aro va inclinado, con la espalda más arriba, y cabecea.
-            float y = at.y+(.1*(1-c)+_Motion*.05*s*sin(_Beat*.8))*step(.001,_Motion);
+            float tilt = (.1*(1-c)+_Motion*.05*s*sin(_Beat*.8))*step(.001,_Motion), y = at.y+tilt;
+            // En su sitio la perspectiva la pone la cámara, y se deshace la que trae el dibujo.
+            if (_Around > 0) return float3(WIDE*at.z*s*(1+.35*lift),at.y/near(at)+tilt,z);
             return float3(WIDE*at.z*s*(1+.35*lift)*depth/1.6,y,(1.6-depth)/half0);
         }
 
@@ -65,6 +74,7 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
             float age = still > .5 ? 99 : _Beat-v.when.w;
             float3 middle, dir, way = 0;
             o.seen = 1;
+            if (_Around > 0) width *= _Around/(v.along.w < 0 ? 1 : near(v.at));
             if (v.along.w < 0)
             {
                 // Gota: sale disparada, frena, cae y se achica. Las que duran quedan flotando en la órbita.
@@ -89,6 +99,7 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
                 float3 at = v.at+float3(.025*_Motion*sin(s*4.2+_Beat*1.2+seed*3),.017*_Motion*sin(s*5.5-_Beat*2.1+seed*9)+.16*lift,0);
                 middle = onRing(at,lift,half0);
                 way = onRing(at+v.next*.012,lift,half0)-middle;
+                if (_Around > 0) way *= _Stretch.xyz;
                 way /= max(length(way),1e-5);
                 // Bultos que viajan por dentro: eso es lo que hace que se vea correr.
                 float run = frac(s*.62-_Beat*.24*_Motion+seed*.37)-.5, around = v.along.y;
@@ -111,12 +122,22 @@ Shader "FLOWSTATE/Graffiti/FichaTrazo"
             width += .0115*body;
             middle += float3(.0025,-.0045,-.004)*body;
             #endif
+            if (_Around > 0) middle *= _Stretch.xyz;
             float3 p = middle+dir*width;
+            o.normal = dir;
+            o.tangent = way;
+            // El dibujo mira por +z del objeto, que se orienta hacia la cámara: su derecha es la izquierda del anillo.
+            if (_Around > 0)
+            {
+                o.positionCS = TransformObjectToHClip(float3(-p.x,p.y,p.z));
+                // La luz se mide desde la cámara, aunque el anillo esté tendido.
+                o.normal = mul((float3x3)UNITY_MATRIX_V,TransformObjectToWorldNormal(float3(-dir.x,dir.y,dir.z)));
+                o.tangent = dot(way,way) > 0 ? mul((float3x3)UNITY_MATRIX_V,TransformObjectToWorldDir(float3(-way.x,way.y,way.z))) : 0;
+                return o;
+            }
             float depth = 1.6-p.z*half0*_Fit;
             float2 seen = p.xy*_Fit*1.6/depth+float2(0,-.29*_Fit);
             o.positionCS = mul(UNITY_MATRIX_P,float4(seen*depth/lens.y,-depth,1));
-            o.normal = dir;
-            o.tangent = way;
             return o;
         }
         ENDHLSL

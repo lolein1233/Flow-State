@@ -35,6 +35,13 @@ public sealed class Semaforos : MonoBehaviour
     // 0 rojo, 1 amarillo, 2 verde.
     int Colour(float time) => time < verde ? 2 : time < verde+amarillo ? 1 : 0;
 
+    // Los focos del grupo ejeNorteSur miran al este y al oeste: los obedece quien cruza en ese sentido.
+    internal bool Verde(bool esteOeste)
+    {
+        float half = verde+amarillo+despeje;
+        return Colour((Time.time+(esteOeste ? 0 : half)) % (half*2)) == 2;
+    }
+
     void Update()
     {
         float half = verde+amarillo+despeje, time = Time.time % (half*2);

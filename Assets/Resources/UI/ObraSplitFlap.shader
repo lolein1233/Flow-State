@@ -5,7 +5,6 @@ Shader "FLOWSTATE/Panel de solapas"
         [PerRendererData] _MainTex ("Registro de la obra", 2D) = "black" {}
         _Campaign ("Campaña completa", 2D) = "black" {}
         _Title ("Ciudad Clara", 2D) = "white" {}
-        _Slogan ("Lema", 2D) = "white" {}
         _Watch ("Vigilancia", 2D) = "white" {}
         _AdA ("Publicidad A", 2D) = "black" {}
         _AdB ("Publicidad B", 2D) = "black" {}
@@ -32,7 +31,7 @@ Shader "FLOWSTATE/Panel de solapas"
             #pragma fragment frag
             #pragma target 3.5
             #include "UnityCG.cginc"
-            sampler2D _MainTex, _Campaign, _Slogan, _AdA, _AdB, _Order;
+            sampler2D _MainTex, _Campaign, _AdA, _AdB, _Order;
             float _Reveal, _Return, _From, _To, _Rotated, _Loop;
             float _Rows, _Cut;
             float4 _PrintScale;
@@ -58,13 +57,6 @@ Shader "FLOWSTATE/Panel de solapas"
                 float3 a=frac(p.xyx*float3(.1031,.1099,.1371));
                 a+=dot(a,a.yzx+31.3);
                 return frac((a.x+a.y)*a.z);
-            }
-            float sloganPlate(float2 st, float2 dx, float2 dy)
-            {
-                float grey=tex2Dgrad(_Slogan,st,dx,dy).r;
-                // Compensar la rampa de gris del lema original (166..250 sobre blanco).
-                float ink=(1-grey)/max(.019,.368-.372*st.x);
-                return smoothstep(.15,.79,ink);
             }
             // El encuadre se calcula al fotografiar la pieza. La cámara del diario
             // comparte la textura, pero aquí se respeta la proporción de la pancarta.
@@ -106,25 +98,10 @@ Shader "FLOWSTATE/Panel de solapas"
                 float3 ad = 0;
                 if (frame < .5)
                 {
-                    float2 scale=float2(.997,.86);
-                    float2 st=uv*scale+float2(0,.07);
+                    // El afiche del Ocre va entero, con su borde; la campaña vieja trae aire arriba y abajo.
+                    float2 scale=_Loop<=0 && _To==1 ? float2(1,1) : float2(.997,.86);
+                    float2 st=uv*scale+(1-scale)*float2(0,.5);
                     ad=tex2Dgrad(_Campaign,st,dx*scale,dy*scale).rgb;
-                    // Mantener la fotografía de campaña y realzar sus dos tintas sólo en el Ocre.
-                    if (_Loop<=0 && _To==1)
-                    {
-                        float red=smoothstep(.028,.19,ad.r-ad.b);
-                        ad=lerp(ad,min(1,ad*float3(1.62,1.42,1.12)),red);
-                        if (st.y>.644 && st.y<.81)
-                        {
-                            // Separar el lema del título de la campaña.
-                            float2 label=float2(st.x,.696+(st.y-.734)*.75);
-                            float2 slope=scale*float2(1,.75);
-                            float ink=sloganPlate(label,dx*slope,dy*slope);
-                            float3 stock=tex2Dgrad(_Campaign,float2(st.x,.807),dx*scale,dy*scale).rgb;
-                            float band=smoothstep(.644,.655,st.y)*(1-smoothstep(.793,.81,st.y));
-                            ad=lerp(ad,lerp(stock,float3(1,.94,.82),ink),band);
-                        }
-                    }
                 }
                 else if (frame > 2.5)
                     ad = tex2Dgrad(_AdB,float2(uv.x,.49+.5*uv.y),dx,dy).rgb;

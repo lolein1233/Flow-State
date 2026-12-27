@@ -28,6 +28,15 @@ namespace FlowState.BodyFlow
         [Min(0.2f)] public float runningBlendKey = 5.5f;
         [Range(0.015f, 0.15f)] public float phaseFeather = 0.06f;
 
+        [Header("Ledge clips, read by FPSController")]
+        public AnimationClip hang;
+        public AnimationClip shimmyRight;
+        public AnimationClip hopLeft;
+        public AnimationClip hopUp;
+        public AnimationClip climbOver;
+        [Header("Obstacle clip, read by FPSController")]
+        public AnimationClip vault;
+
         [Header("Contact adaptation (world metres)")]
         [Range(0.12f, 0.55f)] public float groundProbeRange = 0.32f;
         [Range(0.08f, 0.4f)] public float handProbeRange = 0.24f;

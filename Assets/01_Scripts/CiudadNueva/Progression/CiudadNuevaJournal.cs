@@ -164,6 +164,7 @@ public sealed class CiudadNuevaJournal
         label.color = Ink;
         label.raycastTarget = false;
         label.alignment = TextAlignmentOptions.TopLeft;
+        label.textWrappingMode = TextWrappingModes.Normal;
         label.text = text;
         return label;
     }

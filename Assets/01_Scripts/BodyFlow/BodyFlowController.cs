@@ -41,6 +41,7 @@ namespace FlowState.BodyFlow
         BodyFlowAction previousAction;
 
         public bool UseBodyFlow { get => useBodyFlow; set => useBodyFlow = value; }
+        public BodyFlowProfile Profile => profile;
         public float PoseWeight => weight;
         public float StepPhase => gaitPhase;
         public BodyFlowAction Action => previousAction;

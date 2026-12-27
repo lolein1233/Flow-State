@@ -1044,6 +1044,189 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.AreEqual("Prime", Step());
     }
 
+    // Las rodillas van al frente: ni abiertas hacia los lados ni plegadas contra el pecho.
+    static void AssertHumanLegs(Transform player, string when = "")
+    {
+        Transform Bone(string id) => Array.Find(player.GetComponentsInChildren<Transform>(), b => b.name.EndsWith(":" + id));
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            Vector3 hip = Bone(side + "UpLeg").position, knee = Bone(side + "Leg").position, foot = Bone(side + "Foot").position;
+            Assert.Greater(Vector3.Angle(hip - knee, foot - knee), 55, side + ": pierna demasiado doblada" + when);
+            var bend = Vector3.ProjectOnPlane(knee - hip, foot - hip);
+            if (bend.magnitude > .08f) Assert.Less(Vector3.Angle(Vector3.ProjectOnPlane(bend, Vector3.up), player.forward), 50, side + ": rodilla abierta hacia el lado" + when);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator ClimbingLegsBendLikeAPerson()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.layer = 3;
+        wall.transform.position = new Vector3(0, 600, -1700);
+        wall.transform.localScale = new Vector3(12, 40, 1);
+        var surface = wall.AddComponent(Gameplay("ClimbableSurface"));
+        type.GetField("canMove").SetValue(fps, true);
+        // También a pocos cuadros por segundo, donde los pies tienen menos tiempo de seguir al cuerpo.
+        foreach (int fpsRate in new[] { 60, 20 })
+        foreach (bool ladder in new[] { false, true })
+        {
+            Time.captureDeltaTime = 1f / fpsRate;
+            surface.GetType().GetField("allowSideways").SetValue(surface, !ladder);
+            var start = new Vector3(0, 590, -1701.35f);
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { start, Quaternion.identity });
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.Raycast(start, Vector3.forward, out var hit, 3, 1 << 3));
+            Assert.AreEqual(true, type.GetMethod("TryEnterClimb", Private).Invoke(fps, new object[] { hit }));
+            // Sólo al agarrarse se le da tiempo de acomodarse: parar y volver a partir también tiene que verse bien.
+            float settled = Time.time + .4f;
+            foreach (float way in new[] { 0f, 1f, 0f, -1f })
+                for (float end = Time.time + 1.2f; Time.time < end;)
+                {
+                    type.GetField("resumeInputBlockFrames", Private).SetValue(fps, 1);
+                    type.GetMethod("StepClimbing", Private).Invoke(fps, new object[] { new Vector2(0, way), false, Time.deltaTime });
+                    yield return null;
+                    Assert.AreEqual(true, type.GetMethod("IsClimbing").Invoke(fps, null), "se soltó del muro");
+                    if (Time.time > settled) AssertHumanLegs(fps.transform, $" (escala {ladder}, hacia {way}, {fpsRate} fps)");
+                }
+            type.GetMethod("ExitClimb", Private).Invoke(fps, new object[] { false });
+        }
+        Time.captureDeltaTime = 0;
+    }
+
+    // Una escala se sube al medio, a paso de persona y con las manos en los peldaños.
+    [UnityTest]
+    public IEnumerator LaddersAreClimbedRungByRung()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        var hands = Array.ConvertAll(new[] { "LeftHand", "RightHand" }, id => Array.Find(fps.GetComponentsInChildren<Transform>(true), b => b.name == "mixamorig:" + id));
+        var ladder = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        ladder.layer = 3;
+        ladder.transform.position = new Vector3(0, 600, -1700);
+        ladder.transform.localScale = new Vector3(1.6f, 30, .3f);
+        var surface = ladder.AddComponent(Gameplay("ClimbableSurface"));
+        surface.GetType().GetField("allowSideways").SetValue(surface, false);
+        type.GetField("canMove").SetValue(fps, true);
+        Time.captureDeltaTime = 1 / 60f;
+        // Entra corrido hacia un lado.
+        var start = new Vector3(.45f, 592, -1701);
+        type.GetMethod("TeleportTo").Invoke(fps, new object[] { start, Quaternion.identity });
+        Physics.SyncTransforms();
+        Assert.IsTrue(Physics.Raycast(start, Vector3.forward, out var hit, 3, 1 << 3));
+        Assert.AreEqual(true, type.GetMethod("TryEnterClimb", Private).Invoke(fps, new object[] { hit }));
+        foreach (float way in new[] { 1f, -1f })
+        {
+            float from = 0;
+            var onRung = new int[2];
+            for (int frame = 0; frame < 150; frame++)
+            {
+                if (frame == 30) from = fps.transform.position.y;
+                type.GetField("resumeInputBlockFrames", Private).SetValue(fps, 1);
+                type.GetMethod("StepClimbing", Private).Invoke(fps, new object[] { new Vector2(0, way), false, Time.deltaTime });
+                yield return new WaitForEndOfFrame();
+                if (frame < 30) continue;
+                for (int i = 0; i < 2; i++)
+                    if (Mathf.Abs((float)surface.GetType().GetMethod("RungNear").Invoke(surface, new object[] { hands[i].position.y }) - hands[i].position.y) < .1f) onRung[i]++;
+            }
+            Assert.That((fps.transform.position.y - from) * way / 2, Is.InRange(.7f, 1.4f), "Metros por segundo");
+            Assert.That(fps.transform.position.x, Is.EqualTo(0).Within(.1f), "No sube por el medio");
+            foreach (int held in onRung) Assert.Greater(held, 50, "La mano pasa más tiempo en el aire que en un peldaño");
+        }
+        Time.captureDeltaTime = 0;
+    }
+
+    // Deslizándose por una cornisa los pies se juntan y se separan, pero no se tocan ni se cruzan.
+    [UnityTest]
+    public IEnumerator LegsNeverCrossAlongALedge()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        Transform Bone(string id) => Array.Find(fps.GetComponentsInChildren<Transform>(true), b => b.name == "mixamorig:" + id);
+        Transform left = Bone("LeftFoot"), right = Bone("RightFoot"), leftKnee = Bone("LeftLeg"), rightKnee = Bone("RightLeg");
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.layer = 3;
+        wall.transform.position = new Vector3(0, 598, -1696.5f);
+        wall.transform.localScale = new Vector3(20, 12, 1);
+        var edge = new GameObject("Cornisa de prueba").AddComponent(Gameplay("Cornisa"));
+        edge.transform.SetPositionAndRotation(new Vector3(0, 600, -1697.05f), Quaternion.LookRotation(Vector3.back));
+        edge.GetType().GetField("largo", Private).SetValue(edge, 16f);
+        type.GetField("canMove").SetValue(fps, true);
+        foreach (int rate in new[] { 60, 20 })
+        {
+            Time.captureDeltaTime = 1f / rate;
+            type.GetMethod("HangOn").Invoke(fps, new object[] { edge, 0f });
+            foreach (float way in new[] { 0f, 1f, 0f, -1f, 1f, 0f })
+                for (float end = Time.time + 1.3f; Time.time < end;)
+                {
+                    type.GetField("resumeInputBlockFrames", Private).SetValue(fps, 1);
+                    type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { new Vector2(way, 0), false, false, false, Time.deltaTime });
+                    yield return new WaitForEndOfFrame();
+                    float Apart(Transform a, Transform b) => Vector3.Dot(b.position - a.position, fps.transform.right);
+                    Assert.Greater(Apart(left, right), .2f, $"Chocan los pies, hacia {way} a {rate} cuadros");
+                    Assert.Greater(Apart(leftKnee, rightKnee), .2f, $"Chocan las rodillas, hacia {way} a {rate} cuadros");
+                }
+        }
+        Time.captureDeltaTime = 0;
+    }
+
+    // Subirse a una caja o a un muro: rápido, con las manos en el canto mientras empuja, sin pies dentro del bloque, y de pie al llegar.
+    [UnityTest]
+    public IEnumerator ClimbingOverAnEdgeIsQuickAndHoldsOn()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = (MonoBehaviour)Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        type.GetField("canMove").SetValue(fps, true);
+        Transform Bone(string id) => Array.Find(fps.GetComponentsInChildren<Transform>(true), b => b.name == "mixamorig:" + id);
+        var feet = new[] { Bone("LeftFoot"), Bone("RightFoot") };
+        var hands = new[] { Bone("LeftHand"), Bone("RightHand") };
+        var hips = Bone("Hips");
+        GameObject Block(Vector3 centre, Vector3 size) { var box = GameObject.CreatePrimitive(PrimitiveType.Cube); box.layer = 3; box.transform.position = centre; box.transform.localScale = size; return box; }
+        const float ground = 600, edge = -1697;
+        Block(new Vector3(0, ground - .5f, -1700), new Vector3(20, 1, 20));
+        Time.captureDeltaTime = 1 / 60f;
+        foreach (float height in new[] { 1.4f, 2.4f })
+        {
+            var box = Block(new Vector3(0, ground + height / 2, edge + 1.5f), new Vector3(4, height, 3));
+            Physics.SyncTransforms();
+            Vector3 Root(float y, float z) => (Vector3)type.GetMethod("BuildGroundedRootPosition", Private).Invoke(fps, new object[] { new Vector3(0, y, z) });
+            type.GetMethod("TeleportTo").Invoke(fps, new object[] { Root(ground, edge - 1), Quaternion.identity });
+            // Recién aparecido: el cuerpo todavía se está calzando al suelo, y subir en ese momento lo dejaba hundido.
+            for (float end = Time.time + .6f; Time.time < end;) yield return null;
+            float top = ground + height, began = Time.time;
+            var held = new float[2];
+            fps.StartCoroutine((IEnumerator)type.GetMethod("TopOutMove", Private).Invoke(fps, new object[] { Root(top, edge + .85f), Vector3.forward, box.GetComponent<Collider>(), Vector3.back }));
+            while ((bool)type.GetMethod("IsParkouring").Invoke(fps, null))
+            {
+                // El cuerpo se dibuja en LateUpdate: antes de eso los huesos son los del cuadro anterior, ya corridos.
+                yield return new WaitForEndOfFrame();
+                float into = Time.time - began;
+                foreach (var foot in feet)
+                    if (foot.position.z > edge) Assert.That(foot.position.y - top, Is.GreaterThan(.05f), $"El pie atraviesa el canto a los {into:0.00} s ({height} m)");
+                for (int i = 0; i < 2; i++)
+                    if (new Vector2(hands[i].position.y - top, hands[i].position.z - edge).magnitude < .25f) held[i] += Time.deltaTime;
+                Assert.That(into, Is.LessThan(.85f), "Se demora en subir");
+            }
+            Debug.Log($"SUBIDA {height} m: {Time.time - began:0.00} s, manos en el canto {held[0]:0.00} y {held[1]:0.00} s");
+            Assert.That(Mathf.Min(held[0], held[1]), Is.GreaterThan((Time.time - began) * .25f), $"Las dos manos se apoyan en el canto ({height} m)");
+            for (float end = Time.time + .5f; Time.time < end;) yield return null;
+            Assert.That(hips.position.y - top, Is.InRange(1.15f, 1.45f), "Arriba termina de pie");
+            foreach (var foot in feet) Assert.That(foot.position.y - top, Is.InRange(.1f, .35f), "Los pies quedan en el piso");
+            UnityEngine.Object.Destroy(box);
+            yield return null;
+        }
+        Time.captureDeltaTime = 0;
+    }
+
     // Colgarse, deslizarse, saltar las dos cajas y llegar al balcón con las teclas del jugador.
     [UnityTest]
     public IEnumerator LedgesLeadFromTheDumpsterToTheBalcony()
@@ -1077,7 +1260,7 @@ public sealed class CiudadNuevaScenePlayTests
         // En metros, para que el recorrido no dependa del ritmo.
         IEnumerator Slide(float side, float metres)
         {
-            for (float end = Time.time + metres / (float)type.GetField("ledgeSpeed", Private).GetValue(fps) + .3f; Time.time < end && Hanging();) { Drive(new Vector2(side, 0)); yield return null; }
+            for (float end = Time.time + metres / (float)type.GetField("ledgeSpeed", Private).GetValue(fps) + .3f; Time.time < end && Hanging();) { Drive(new Vector2(side, 0)); yield return null; if (Hanging()) AssertHumanLegs(player); }
             yield return new WaitForSeconds(.1f);
         }
         IEnumerator Act(Vector2 input, bool jump)
@@ -1634,6 +1817,10 @@ public sealed class CiudadNuevaScenePlayTests
             yield return new WaitForSecondsRealtime(1);
             var sheet = Get("Teclas · " + card);
             Assert.IsNotNull(sheet, card);
+            var can = GameObject.Find("Spray Resources HUD");
+            Assert.AreEqual(tool == "Aerosol", can != null && can.GetComponent<CanvasGroup>().alpha > .9f, "Pintura y mezcla de la lata: " + card);
+            var painter = player.GetComponent(Gameplay("GraffitiPainter"));
+            Assert.IsFalse(((Behaviour)painter.GetType().GetField("paintText").GetValue(painter)).isActiveAndEnabled, "El aviso antiguo no vuelve: " + card);
             foreach (var word in sheet.GetComponentsInChildren<UnityEngine.UI.MaskableGraphic>())
                 StringAssert.DoesNotContain("ESC", word.GetType().GetProperty("text")?.GetValue(word) as string ?? "");
             if (tool != "Rodillo") StringAssert.Contains("[ESC]", Corner(), card);
@@ -1641,6 +1828,34 @@ public sealed class CiudadNuevaScenePlayTests
             yield return new WaitForSecondsRealtime(.4f);
             Assert.IsNull(Get("Teclas · " + card), "Al guardar, la tarjeta se va: " + card);
         }
+        // El cartel de ayuda se guarda después de leído y vuelve cuando lo llaman.
+        float Resting() => (float)sticker.GetType().GetProperty("Resting").GetValue(sticker);
+        yield return new WaitForSecondsRealtime(9);
+        Assert.Greater(Resting(), 0, "El cartel no se queda pegado arriba.");
+        sticker.GetType().GetMethod("Wake").Invoke(sticker, null);
+        yield return new WaitForSecondsRealtime(1);
+        Assert.AreEqual(0, Resting(), "El cartel vuelve.");
+
+        // Las láminas de fotos van intercaladas: cada pieza sigue abriendo la libreta en su página.
+        var book = UnityEngine.Object.FindFirstObjectByType(Gameplay("QuickGraffitiBook"), FindObjectsInactive.Include);
+        var pages = (GameObject[])book.GetType().GetField("pages").GetValue(book);
+        var pieces = (UnityEngine.UI.Button[])book.GetType().GetField("artworkButtons").GetValue(book);
+        Assert.Greater(pages.Length, 3);
+        for (int i = 0; i < pieces.Length; i++)
+        {
+            int page = (int)book.GetType().GetMethod("PageOf").Invoke(book, new object[] { i });
+            Assert.IsTrue(pieces[i].transform.IsChildOf(pages[page].transform), "Página de la pieza " + (i + 1));
+        }
+        book.GetType().GetMethod("OpenForExploration").Invoke(book, new object[] { 0, false });
+        for (int i = 0; i < pages.Length; i++)
+        {
+            yield return new WaitForSecondsRealtime(.8f);
+            Assert.IsTrue(pages[i].activeInHierarchy, "Página " + (i + 1));
+            foreach (var picture in pages[i].GetComponentsInChildren<UnityEngine.UI.RawImage>())
+                if (picture.name.StartsWith("Sticker ")) Assert.IsNotNull(picture.texture, picture.name);
+            book.GetType().GetMethod("ChangePage").Invoke(book, new object[] { 1 });
+        }
+        book.GetType().GetMethod("Close").Invoke(book, null);
     }
 
     // Para pegar en CiudadNuevaScenePlayTests: los autos en circulación.
@@ -2562,12 +2777,14 @@ public sealed class CiudadNuevaScenePlayTests
         type.GetField("canMove").SetValue(fps, true);
         var bones = ((Animator)type.GetField("animator").GetValue(fps)).GetComponentsInChildren<Transform>();
         Transform Bone(string id) => Array.Find(bones, b => b.name.EndsWith(":" + id));
-        Transform hips = Bone("Hips"), chest = Bone("Spine2"), left = Bone("LeftHand");
+        Transform hips = Bone("Hips"), chest = Bone("Spine2"), left = Bone("LeftHand"), right = Bone("RightHand");
+        Transform[] toes = { Bone("LeftToeBase"), Bone("RightToeBase") };
         var step = type.GetMethod("StepMovement", Private);
         var skip = type.GetField("resumeInputBlockFrames", Private);
         var start = new Vector3(168, 36.7f, -1700);
         float ground = start.y - 1.5f;
-        foreach (float height in new[] { .85f, 1.1f })
+        // De lejos y ya pegado al obstáculo.
+        foreach (var (height, reach) in new[] { (.85f, 2.1f), (1.1f, 2.1f), (1.1f, 1.4f) })
         {
             type.GetMethod("TeleportTo").Invoke(fps, new object[] { start, Quaternion.identity });
             foreach (string yaw in new[] { "orbitYaw", "cameraYaw" }) type.GetField(yaw, Private).SetValue(fps, 0f);
@@ -2576,7 +2793,7 @@ public sealed class CiudadNuevaScenePlayTests
             hurdle.transform.position = new Vector3(start.x, ground + height * .5f, start.z + 12);
             hurdle.transform.localScale = new Vector3(5, height, .6f);
             Physics.SyncTransforms();
-            float lowest = 99, palm = 99, worst = 0;
+            float lowest = 99, palm = 99, other = 99, worst = 0, inside = 0;
             var last = Quaternion.identity;
             bool vaulted = false;
             for (float end = Time.time + 4; Time.time < end && player.position.z < start.z + 17;)
@@ -2587,17 +2804,22 @@ public sealed class CiudadNuevaScenePlayTests
                 vaulted |= busy;
                 if (busy && Mathf.Abs(hips.position.z - hurdle.transform.position.z) < .3f) lowest = Mathf.Min(lowest, hips.position.y - ground - height);
                 if (busy) palm = Mathf.Min(palm, Vector3.Distance(left.position, new Vector3(left.position.x, ground + height + .12f, hurdle.transform.position.z)));
+                if (busy) other = Mathf.Min(other, Vector3.Distance(right.position, new Vector3(right.position.x, ground + height + .12f, hurdle.transform.position.z)));
+                foreach (var toe in toes)
+                    if (busy && Mathf.Abs(toe.position.z - hurdle.transform.position.z) < .25f) inside = Mathf.Max(inside, ground + height - toe.position.y);
                 var torso = Quaternion.Inverse(player.rotation) * chest.rotation;
                 if (vaulted) worst = Mathf.Max(worst, Quaternion.Angle(torso, last));
                 last = torso;
-                if (!busy) step.Invoke(fps, new object[] { Vector2.up, true, hurdle.transform.position.z - player.position.z < 2.1f && !vaulted, Time.deltaTime });
+                if (!busy) step.Invoke(fps, new object[] { Vector2.up, true, hurdle.transform.position.z - player.position.z < reach && !vaulted, Time.deltaTime });
                 type.GetMethod("UpdateAnimator", Private).Invoke(fps, null);
                 yield return null;
             }
-            Debug.Log($"VALLA {height}: cadera {lowest:0.00} m sobre el canto, palma a {palm:0.00} m, torso {worst:0} grados por cuadro");
+            Debug.Log($"VALLA {height}: cadera {lowest:0.00} m sobre el canto, palmas a {palm:0.00} y {other:0.00} m, pie {inside:0.00} m adentro, torso {worst:0} grados por cuadro");
             Assert.IsTrue(vaulted);
             Assert.That(lowest, Is.InRange(.2f, 1.2f), "La cadera pasa por encima del canto");
             Assert.That(palm, Is.LessThan(.2f), "La mano se apoya en el canto");
+            Assert.That(other, Is.LessThan(.2f), "Y la otra también");
+            Assert.That(inside, Is.LessThan(.05f), "Ningún pie atraviesa el obstáculo");
             Assert.That(worst, Is.LessThan(30), "Sin tirones");
             UnityEngine.Object.Destroy(hurdle);
             yield return null;

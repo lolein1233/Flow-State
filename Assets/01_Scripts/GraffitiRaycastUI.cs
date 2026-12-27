@@ -28,6 +28,9 @@ public class GraffitiRaycastUI : MonoBehaviour
     FichaTeclas card;
     // Hace cuánto que cambió de opinión sobre mostrarse: rozar un muro con la mirada no la prende ni la apaga.
     float cardPause;
+    // Ya se leyó: por un rato, los muros que siguen no la repiten.
+    const float Repeat = 45;
+    float cardSeen, cardRest;
     int surfaceFrame = -1;
 
     void Awake()
@@ -39,8 +42,16 @@ public class GraffitiRaycastUI : MonoBehaviour
 
         quick = GetComponent<GraffitiQuickPainter>();
         var old = promptUI != null ? promptUI.GetComponentInChildren<TMP_Text>(true) : null;
+        // Ese lienzo sigue encendido: ahí vive el HUD de la lata (SprayResourceHUD).
+        if (promptUI != null)
+            promptUI.SetActive(true);
         if (old != null)
+        {
             old.gameObject.SetActive(false);
+            // Si no, el pintor lo vuelve a encender en cada cuadro.
+            if (painter != null && painter.paintUI == old.gameObject)
+                painter.paintUI = null;
+        }
     }
 
     public void RefreshSurface()
@@ -122,7 +133,8 @@ public class GraffitiRaycastUI : MonoBehaviour
     void ShowCard(bool wanted)
     {
         cardPause = wanted == (card != null) ? 0f : cardPause + Time.deltaTime;
-        if (wanted && card == null && cardPause > .12f)
+        cardRest -= Time.deltaTime;
+        if (wanted && card == null && cardPause > .12f && cardRest <= 0f)
         {
             var lettering = GraffitiBackpack.Lettering;
             card = new FichaTeclas("MURO LIBRE", "[" + interactKey + "]  Pinta", ObraFicha.Paper, float.PositiveInfinity,
@@ -132,6 +144,13 @@ public class GraffitiRaycastUI : MonoBehaviour
         // Con la lata en la mano se va al tiro: ahí mismo aparece la tarjeta de la herramienta.
         if (card != null && fps != null && fps.IsGraffitiMode()) DropCard();
         else if (!wanted && cardPause > .25f) card?.Dismiss();
+        // Se suma lo visto entre un muro y otro: mirar de lado a lado no la deja pegada arriba.
+        if (card != null && (cardSeen += Time.deltaTime) > FichaTeclas.Stay)
+        {
+            card.Dismiss();
+            cardSeen = 0f;
+            cardRest = Repeat;
+        }
         if (card != null && !card.Tick(GraffitiBackpack.InputBlocked)) card = null;
     }
 

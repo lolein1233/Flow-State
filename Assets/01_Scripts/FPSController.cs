@@ -158,8 +158,6 @@ public partial class FPSController : MonoBehaviour
 
     [Header("Subida al borde")]
     public float wallTopOutDuration = 1.05f;
-    [Tooltip("Pararse sobre una cornisa angosta: más lento que subirse a una caja.")]
-    [SerializeField, Min(0.1f)] float ledgeMountDuration = 1.45f;
     public float wallTopOutArcHeight = 0.04f;
     public float wallTopOutForwardOffset = 0.85f;
     [Range(0f, 1f)] public float wallTopOutVerticalStart = 0.36f;
@@ -174,6 +172,8 @@ public partial class FPSController : MonoBehaviour
     public float climbDetectDistance = 1.15f;
     public float climbMoveSpeed = 2.15f;
     public float climbSideSpeed = 1.1f;
+    [Tooltip("Por una escala se sube de a un peldaño por mano: más lento que por un muro.")]
+    [Min(.1f)] public float ladderClimbSpeed = 1.1f;
     public float climbSurfaceOffset = 0.45f;
     public float climbSnapSpeed = 12f;
     public float climbTopProbeHeight = 1.8f;
@@ -364,6 +364,8 @@ public partial class FPSController : MonoBehaviour
     static readonly int SkatePushingHash = Animator.StringToHash("SkatePushing");
     static readonly int CrouchedHash = Animator.StringToHash("Crouched");
     static readonly int CrouchMoveHash = Animator.StringToHash("CrouchMove");
+    static readonly int IdleState = Animator.StringToHash("Base Layer.Idle");
+    static readonly int WalkState = Animator.StringToHash("Base Layer.Walk");
     static readonly int SkateRideState = Animator.StringToHash("Base Layer.SkateRide");
     static readonly int SkateOllieState = Animator.StringToHash("Base Layer.SkateOllie");
 
@@ -555,7 +557,7 @@ public partial class FPSController : MonoBehaviour
         SetAnimatorBool(CrouchedHash, IsCrouched && stableGrounded);
         SetAnimatorFloat(CrouchMoveHash, 0f);
         figure?.Forget();
-        mounting = leaping = false;
+        leaping = false;
         climbAnimationInput = 0f;
         SetAnimatorFloat(ClimbInputHash, 0f);
         SetAnimatorFloat(SpeedHash, 0f);
@@ -608,7 +610,8 @@ public partial class FPSController : MonoBehaviour
         // Los intentos cuentan solo cuando ya existe contacto estable. Antes se
         // consumian durante la caida inicial y el visual podia quedar con el
         // offset de importacion, separado del suelo al aterrizar.
-        if (controller != null && !controller.isGrounded && !stableGrounded)
+        // Tampoco cuentan subiendose a algo: ahi los pies van por el aire y el cuerpo quedaba hundido.
+        if (isParkouring || controller != null && !controller.isGrounded && !stableGrounded)
         {
             groundAlignmentSettles = Time.time + 1.2f;
             return;
@@ -1508,11 +1511,10 @@ public partial class FPSController : MonoBehaviour
             if (!TryFindGround(landing, out Vector3 groundPoint))
                 return false;
 
-            landing = groundPoint;
-
             SelectVaultProfile(obstacleHeight, out float duration, out float arcHeight, out int triggerHash);
             Vector3 crest = wallHit.point + desiredForward * (obstacleDepth * 0.5f);
             crest.y = bounds.max.y;
+            landing = RunOut(groundPoint, crest, desiredForward, obstacleDepth);
             StartCoroutine(ParkourMove(landing, duration, arcHeight, triggerHash, desiredForward, wallHit, crest, obstacleDepth));
             return true;
         }
@@ -1552,8 +1554,18 @@ public partial class FPSController : MonoBehaviour
             !TryFindGround(beyond, out Vector3 landing) || Mathf.Abs(landing.y - transform.position.y) > 1.2f)
             return false;
 
+        landing = RunOut(landing, crest, forward, depth);
         StartCoroutine(ParkourMove(landing, highVaultDuration, highVaultArcHeight + (height - vaultMaxHeight) * 1.15f + 0.12f, VaultHighHash, forward, wall, crest, depth));
         return true;
+    }
+
+    // Con carrera se cae más lejos, si ahí hay piso parejo y despejado: el salto alcanza a verse entero sin frenar.
+    Vector3 RunOut(Vector3 landing, Vector3 crest, Vector3 forward, float depth)
+    {
+        Vector3 far = crest + forward * (VaultSpan(depth) + VaultReach);
+        far.y = GetControllerBottomY() + wallCheckHeight;
+        return currentPlanarSpeed > walkSpeed && Vector3.Dot(far - landing, forward) > 0.1f && TryFindGround(far, out far) &&
+            Mathf.Abs(far.y - landing.y) < 0.1f && HasParkourClearance((landing + far) * 0.5f, null) ? far : landing;
     }
 
     bool RushAhead(Vector3 forward)
@@ -1974,8 +1986,12 @@ public partial class FPSController : MonoBehaviour
                 sideInput = 0f;
         }
 
+        // En una escala el cuerpo espera mientras la mano busca el peldaño y sube cuando lo tiene.
+        float riseSpeed = climbAllowSideways ? climbMoveSpeed : ladderClimbSpeed * (1.3f - 0.6f * Mathf.Max(Lifted(0), Lifted(1)));
+        if (climbInput < 0f)
+            riseSpeed = DescentSpeed(riseSpeed);
         Vector3 climbVelocity =
-            Vector3.up * (climbInput * climbMoveSpeed * climbSpeedMultiplier) +
+            Vector3.up * (climbInput * riseSpeed * climbSpeedMultiplier) +
             climbSide * (sideInput * climbSideSpeed * climbSpeedMultiplier);
 
         controller.Move(climbVelocity * deltaTime);
@@ -2226,6 +2242,12 @@ public partial class FPSController : MonoBehaviour
     void SnapToClimbSurface(Vector3 wallPoint, bool instant = true)
     {
         Vector3 target = wallPoint + climbNormal * GetClimbSurfaceOffset();
+        // Por una escala se sube al medio: los tanteos a los lados lo corrían hacia la orilla.
+        if (!climbAllowSideways && !instant)
+        {
+            Vector3 across = Vector3.Cross(Vector3.up, climbNormal);
+            target += across * Vector3.Dot(climbCollider.bounds.center - target, across);
+        }
         target.y = transform.position.y;
         Vector3 delta = target - transform.position;
         delta.y = 0f;
@@ -2321,16 +2343,16 @@ public partial class FPSController : MonoBehaviour
 
         Vector3 startPosition = transform.position;
         // Primero se pega al muro con las manos en el canto; sube ahí mismo y recién entonces entra.
-        Vector3 hug = ApproachLip(endPosition, normal);
+        Vector3 hug = ApproachLip(endPosition, normal, out float duration);
+        bool scripted = duration > 0f;
         Quaternion startRotation = transform.rotation;
         facingDirection.y = 0f;
         Quaternion endRotation = facingDirection.sqrMagnitude > 0.01f
             ? Quaternion.LookRotation(facingDirection.normalized, Vector3.up)
             : startRotation;
         float timer = 0f;
-        // Una caja baja se sube antes que una pared.
-        float duration = Mathf.Max(0.1f, (mounting ? ledgeMountDuration : wallTopOutDuration) *
-            Mathf.Lerp(0.8f, 1f, Mathf.InverseLerp(1.2f, 3f, endPosition.y - startPosition.y)));
+        // Con el clip, el cuerpo se dibuja solo sobre el canto: aquí se sube parejo, que es lo que sigue la cámara, y se avanza cuando pasan los pies.
+        if (!scripted) duration = Mathf.Max(0.1f, wallTopOutDuration);
 
         while (timer < duration)
         {
@@ -2339,9 +2361,14 @@ public partial class FPSController : MonoBehaviour
             bodyFlowTraversal.Progress = t;
             float verticalT = SmoothStep01(Mathf.InverseLerp(wallTopOutVerticalStart, wallTopOutVerticalEnd, t));
             float forwardT = SmoothStep01(Mathf.InverseLerp(wallTopOutForwardStart, wallTopOutForwardEnd, t));
+            if (scripted)
+            {
+                verticalT = SmoothStep01(t / 0.9f);
+                forwardT = OverTravel(OverTime);
+            }
             Vector3 position = Vector3.Lerp(Vector3.Lerp(startPosition, hug, SmoothStep01(timer / 0.3f)), endPosition, forwardT);
             position.y = Mathf.Lerp(startPosition.y, endPosition.y, verticalT);
-            position.y += Mathf.Sin(forwardT * Mathf.PI) * wallTopOutArcHeight;
+            if (!scripted) position.y += Mathf.Sin(forwardT * Mathf.PI) * wallTopOutArcHeight;
 
             transform.position = position;
             transform.rotation = Quaternion.Slerp(startRotation, endRotation, verticalT);
@@ -2372,6 +2399,8 @@ public partial class FPSController : MonoBehaviour
         isParkouring = false;
         bodyFlowTraversal = default;
         SetAnimatorBool(ParkourHash, false);
+        // El Animator sigue en su propia subida, que dura más que ésta: sin cortarla, el cuerpo volvía a elevarse al llegar.
+        if (scripted) animator.Play(currentPlanarSpeed > 0f ? WalkState : IdleState, 0, 0f);
     }
 
     void SettleControllerAfterTopOut()
@@ -2424,7 +2453,7 @@ public partial class FPSController : MonoBehaviour
         float travel = Vector3.ProjectOnPlane(endPosition - startPosition, Vector3.up).magnitude;
         // Quien llega corriendo cruza corriendo.
         duration = Mathf.Clamp(travel / Mathf.Max(0.1f, carried * 0.9f), duration * 0.72f, duration);
-        BeginVault(crest, depth, triggerHash == VaultHighHash, startPosition, endRotation * Vector3.forward, travel);
+        BeginVault(crest, depth, startPosition, endRotation * Vector3.forward, travel);
         float timer = 0f;
 
         while (timer < duration)
@@ -2435,12 +2464,13 @@ public partial class FPSController : MonoBehaviour
             float eased = Mathf.Lerp(t * t * (3f - 2f * t), t, flow);
             // El punto más alto queda sobre el obstáculo, no a mitad del viaje.
             vaultPhase = VaultPhaseAt(eased * travel);
-            Vector3 arc = Vector3.up * Mathf.Sin(vaultPhase * Mathf.PI) * arcHeight;
+            vaultArc = Mathf.Sin(vaultPhase * Mathf.PI) * arcHeight;
 
-            transform.position = Vector3.Lerp(startPosition, endPosition, eased) + arc;
+            transform.position = Vector3.Lerp(startPosition, endPosition, eased) + Vector3.up * vaultArc;
             transform.rotation = Quaternion.Slerp(startRotation, endRotation, eased);
 
-            yield return null;
+            // Al llegar sigue de inmediato: esperar un cuadro más se notaba como un tirón.
+            if (timer < duration) yield return null;
         }
 
         transform.position = endPosition;
@@ -2461,6 +2491,8 @@ public partial class FPSController : MonoBehaviour
         isParkouring = false;
         bodyFlowTraversal = default;
         SetAnimatorBool(ParkourHash, false);
+        // El clip termina sobre un pie: la carrera sigue desde ese mismo apoyo.
+        if (vaultReel != null) animator.Play(WalkState, 0, vaultMirrored ? 0.98f : 0.48f);
     }
 
     bool IsSelf(Collider other)
@@ -2618,7 +2650,8 @@ public partial class FPSController : MonoBehaviour
         smoothedCameraTarget += playerDelta;
 
         Vector3 planarVelocity = playerDelta / deltaTime;
-        Vector3 desiredLookAhead = CalculateThirdPersonLookAhead(planarVelocity, cameraYaw);
+        // Subirse a un borde es un paso corto y rápido hacia una pared: adelantarse ahí mete la cámara en el muro.
+        Vector3 desiredLookAhead = isParkouring && bodyFlowTraversal.Action == BodyFlowAction.TopOut ? Vector3.zero : CalculateThirdPersonLookAhead(planarVelocity, cameraYaw);
 
         cameraLookAhead = Vector3.SmoothDamp(cameraLookAhead, desiredLookAhead, ref cameraLookAheadVelocity, thirdPersonLookAheadSmoothTime, Mathf.Infinity, deltaTime);
 

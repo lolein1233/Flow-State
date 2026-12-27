@@ -42,6 +42,9 @@ internal sealed class FichaTeclas
     readonly LetraViva.Regla letters;
     readonly float period;
     float time, clock, gone, allAt = -1;
+    // La de arriba se guarda al rato y vuelve cuando su renglón cambia. Quien ya usó todas las teclas la necesita menos.
+    internal const float Stay = 7, Learned = 2.5f;
+    float saidAt, away;
 
     // teclas: "[SHIFT]  Corre     [ESPACIO]  Salta". Con segundos infinitos se queda arriba, y bajo el título va un renglón que cambia con Say.
     public FichaTeclas(string titulo, string teclas, Color32 tono, float segundos, TMP_FontAsset rotulo, TMP_FontAsset texto)
@@ -154,7 +157,9 @@ internal sealed class FichaTeclas
     // El renglón bajo el título, que cambia mientras se pinta.
     public void Say(string line)
     {
-        if (status.text != line) status.text = line;
+        if (status.text == line) return;
+        status.text = line;
+        saidAt = time;
     }
 
     // Se descuelga ahora, aunque le quedara tiempo.
@@ -172,9 +177,11 @@ internal sealed class FichaTeclas
         // Sube de golpe desde abajo y se pasa un poco; el brochazo la empuja; después queda meciéndose, mal pegada, y al irse se descuelga.
         float knock = Mathf.Exp(-5*clock)*motion, rise = Mathf.Clamp01(clock/.3f), climb = (1-rise)*(1-rise)*(1-2.4f*rise);
         float party = allAt >= 0 ? motion*Mathf.Exp(-4*(time-allAt))*Mathf.Sin((time-allAt)*22) : 0;
+        float rest = stays && time-saidAt > (allAt >= 0 ? Learned : Stay) ? 1 : 0;
+        away = motion > 0 ? Mathf.MoveTowards(away,rest,Time.unscaledDeltaTime/.35f) : rest;
         card.localScale = Vector3.one*Scale*(1+.05f*knock*Mathf.Cos(15*clock)+.07f*Mathf.Abs(party));
         card.localRotation = Quaternion.Euler(0,0,-1+motion*1.1f*Mathf.Sin(clock*1.6f)-5*knock*Mathf.Sin(13*clock)+3*party-4*leave*leave);
-        card.anchoredPosition = new Vector2(motion*4*Mathf.Sin(clock*.9f),(Height*.5f*Scale+34-motion*190*climb)*(stays ? -1 : 1)+motion*4*Mathf.Sin(clock*2.3f)-30*leave*leave);
+        card.anchoredPosition = new Vector2(motion*4*Mathf.Sin(clock*.9f),(Height*.5f*Scale+34-motion*190*climb)*(stays ? -1 : 1)+motion*4*Mathf.Sin(clock*2.3f)-30*leave*leave+260*away*away);
         paper.SetFloat(Beat,clock);
         paper.SetFloat(Leave,leave*leave*(3-2*leave));
         title.Move(letters,0);

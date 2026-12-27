@@ -65,6 +65,7 @@ internal sealed class ObraActor
 
     public Transform Hips => hips;
     public Transform Back => spine[2];
+    public Transform Neck => head;
     public Transform LeftHand => leftArm[2];
     public Transform RightHand => rightArm[2];
     public Transform LeftShoulder => leftArm[0];
@@ -248,6 +249,83 @@ internal sealed class ObraActor
 
     public void Forget() { action = -1; fade = 0; }
 
+    // ---- Clips de Mixamo leídos cuadro a cuadro. Los giros sirven tal cual, porque el esqueleto es el mismo; los largos no: por eso
+    // se anota aparte por dónde pasan la cadera, las manos y los pies, y quien dibuja los busca con las medidas de Maikol.
+    public sealed class Reel
+    {
+        internal Quaternion[][] turns;
+        internal Vector3[][] points;
+        internal float length;
+
+        internal (int, int, float) Frame(float seconds)
+        {
+            float at = Mathf.Clamp01(seconds/length)*(turns.Length-1);
+            int from = Mathf.Min((int)at,turns.Length-2);
+            return (from,from+1,at-from);
+        }
+
+        // 0 cadera, 1 y 2 manos, 3 y 4 pies: izquierda y derecha.
+        public Vector3 At(int point, float seconds, bool mirrored = false)
+        {
+            var (a,b,t) = Frame(seconds);
+            if (mirrored && point > 0) point = (point-1^1)+1;
+            var at = Vector3.Lerp(points[a][point],points[b][point],t);
+            if (mirrored) at.x = -at.x;
+            return at;
+        }
+    }
+
+    // El hueso del otro lado, y cuáles son de las piernas.
+    int[] twin;
+    bool[] low;
+
+    public Reel Load(AnimationClip clip)
+    {
+        if (!clip) return null;
+        var body = animator.transform;
+        var kept = System.Array.ConvertAll(bones,b => (b.localPosition,b.localRotation,b.localScale));
+        twin ??= System.Array.ConvertAll(bones,b => System.Array.FindIndex(bones,o => o.name == (b.name.Contains(":Left") ? b.name.Replace(":Left",":Right") : b.name.Replace(":Right",":Left"))));
+        low ??= System.Array.ConvertAll(bones,b => b.IsChildOf(leftLeg[0]) || b.IsChildOf(rightLeg[0]));
+        Transform[] ends = { hips, leftArm[2], rightArm[2], leftLeg[2], rightLeg[2] };
+        int count = Mathf.Max(2,Mathf.RoundToInt(clip.length*clip.frameRate)+1);
+        var reel = new Reel { length = clip.length, turns = new Quaternion[count][], points = new Vector3[count][] };
+        for (int f = 0; f < count; f++)
+        {
+            clip.SampleAnimation(body.gameObject,clip.length*f/(count-1));
+            reel.turns[f] = System.Array.ConvertAll(bones,b => b.localRotation);
+            reel.points[f] = System.Array.ConvertAll(ends,e => body.InverseTransformPoint(e.position));
+        }
+        for (int i = 0; i < bones.Length; i++)
+        {
+            bones[i].SetLocalPositionAndRotation(kept[i].Item1,kept[i].Item2);
+            bones[i].localScale = kept[i].Item3;
+        }
+        return reel;
+    }
+
+    // El clip, encima de lo que ya hay. La cadera la pone quien llama. Sin piernas, sólo de la cintura para arriba.
+    public void Show(Reel reel, float seconds, bool mirrored, float weight, bool legs = true)
+    {
+        var (a,b,t) = reel.Frame(seconds);
+        for (int i = 0; i < bones.Length; i++)
+        {
+            if (!legs && low[i]) continue;
+            int from = mirrored ? twin[i] : i;
+            var turn = Quaternion.Slerp(reel.turns[a][from],reel.turns[b][from],t);
+            if (mirrored) (turn.y,turn.z) = (-turn.y,-turn.z);
+            bones[i].localRotation = weight < 1 ? Quaternion.Slerp(bones[i].localRotation,turn,weight) : turn;
+        }
+        Elbows();
+    }
+
+    // Hacia dónde apunta ahora el codo o la rodilla.
+    public Vector3 Bend(int side, bool arm)
+    {
+        var limb = arm ? side == 0 ? leftArm : rightArm : side == 0 ? leftLeg : rightLeg;
+        var middle = arm ? limb[0].TransformPoint(elbow[side]) : limb[1].position;
+        return middle-(limb[0].position+limb[2].position)*.5f;
+    }
+
     // Todo el cuerpo, con el eje en los pies.
     public void Tilt(float pitch, float roll)
     {
@@ -255,9 +333,9 @@ internal sealed class ObraActor
         hips.SetPositionAndRotation(Root.position+turn*(hips.position-Root.position),turn*hips.rotation);
     }
 
-    public void Twist(float torso, float neck)
+    public void Twist(float torso, float neck, float side = 0)
     {
-        foreach (var bone in spine) bone.rotation = Quaternion.AngleAxis(torso/3,Root.up)*bone.rotation;
+        foreach (var bone in spine) bone.rotation = Quaternion.AngleAxis(torso/3,Root.up)*Quaternion.AngleAxis(side/3,Root.forward)*bone.rotation;
         head.rotation = Quaternion.AngleAxis(neck,Root.up)*head.rotation;
     }
 

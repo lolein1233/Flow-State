@@ -14,10 +14,9 @@ internal sealed class BlackbookBinder
         new(255, 81, 59, 255), new(190, 152, 243, 255)
     };
     static readonly Color32[] Papers = {
-        new(191, 202, 216, 255), new(249, 208, 221, 255), new(243, 240, 227, 255),
-        new(226, 234, 225, 255), new(215, 222, 240, 255), new(239, 228, 208, 255)
+        new(250, 249, 246, 255), new(246, 244, 238, 255), new(249, 247, 241, 255), new(244, 243, 240, 255)
     };
-    readonly RectTransform paper, cover, fittings, tools, raised, leftPile, rightPile;
+    readonly RectTransform paper, cover, tools, raised, leftPile, rightPile;
     readonly QuickGraffitiBook book;
     readonly Canvas canvas;
     readonly Material stock;
@@ -35,8 +34,7 @@ internal sealed class BlackbookBinder
     bool folding, dragging, rewinding;
     const float Half = 709;
     const float Height = 918;
-    static readonly int LiftId = Shader.PropertyToID("_PageLift");
-    float lastLift;
+    const float Block = 70;
     public const float CloseSeconds = .32f;
 
     sealed class Spread
@@ -55,10 +53,12 @@ internal sealed class BlackbookBinder
         motion = Mathf.Clamp01(PlayerPrefs.GetFloat("FS.Menu.Motion", 1f));
         hand = paper.Find(book ? "Título" : "Title").GetComponent<TMP_Text>().font;
         body = paper.Find(book ? "Edición" : "BlackbookEdition").GetComponent<TMP_Text>().font;
+        if (book && book.titles) hand = book.titles;
+        if (book && book.letters) body = book.letters;
         var night = Rect("Fondo de mesa", paper.parent, 0,0,0,0);
         night.anchorMin = Vector2.zero;
         night.anchorMax = Vector2.one;
-        night.gameObject.AddComponent<Image>().color = new Color32(10,10,12,255);
+        night.gameObject.AddComponent<Image>().color = book ? new Color32(126,127,130,255) : new Color32(10,10,12,255);
         night.SetSiblingIndex(paper.GetSiblingIndex());
         if (paper.TryGetComponent<Graphic>(out var surface)) surface.enabled = false;
         var baseLayer = Rect("Contratapa", paper);
@@ -66,14 +66,15 @@ internal sealed class BlackbookBinder
         Leather(baseLayer, 1);
         leftPile = Rect("Páginas anteriores",baseLayer);
         Leather(leftPile,-1);
-        for (int i=3; i>0; --i)
+        // The rest of the block: a blank leaf and the edges of a hundred more.
+        foreach(int side in new[]{-1,1})
         {
-            var edge = i==2 ? Ink : new Color32(189,184,179,255);
-            Stock(baseLayer,9,Half/2+i*4,-i*2,Half,Height,edge);
-            Stock(leftPile,9,-Half/2-i*4,-i*2,Half,Height,edge);
+            var pile = side<0 ? leftPile : baseLayer;
+            Stock(pile,3,side*(Half+Block/2),0,Block,Height,Papers[1],pattern:side<0?101:2);
+            Stock(pile,side<0?0:1,side*Half/2,-3,Half,Height,Papers[1],pattern:100);
         }
         rightPile = Rect("Páginas siguientes",baseLayer);
-        raised = Rect("Hoja sobre las anillas",paper);
+        raised = Rect("Hoja en el aire",paper);
         cast = Stock(raised,8,0,0,Half,Height,Color.clear);
         tools = Rect("Navegación", paper);
         toolGroup = tools.gameObject.AddComponent<CanvasGroup>();
@@ -91,38 +92,35 @@ internal sealed class BlackbookBinder
         Stock(cover,9,377,-91,19,14,new Color32(200,199,183,255),-19);
         Stock(cover,9,550,-316,204,86,Cream,6);
         Stock(cover,6,550,-316,185,54,Ink,6);
-        // Separate from both leaves. The projection of the metal never scales
-        // with a page, including when its back replaces its front edge-on.
-        fittings = Rect("Mecanismo de seis anillas",paper);
-        Stock(fittings,11,0,0,132,Height,Color.white);
-        foreach(int y in new[]{360,252,144,-144,-252,-360})
-            Stock(fittings,3,0,y,132,80,Color.white);
         RaiseTools();
     }
 
     void RaiseTools()
     {
         cover.SetAsLastSibling();
-        fittings.SetAsLastSibling();
         raised.SetAsLastSibling();
         tools.SetAsLastSibling();
     }
 
     void Leather(Transform parent,int side)
     {
-        if(parent!=cover) Stock(parent,8,side*360+14,-29,855,1100,new Color(0,0,0,.86f));
-        Stock(parent,2,side*360,0,737,954,new Color32(42,43,48,255));
+        const float width=Half+Block+22;
+        float x=side*(width/2-9);
+        if(parent!=cover) Stock(parent,8,x+14,-29,width*1.16f,1100,new Color(0,0,0,book?.6f:.86f));
+        Stock(parent,2,x,0,width,950,new Color32(42,43,48,255));
     }
 
     RawImage Sheet(Transform parent, int index, int side)
     {
         int face=2*index+(side>0?1:0);
         // Keep the same stains on the exposed edge when the page is buried.
+        // From 100 on the stock is clean: photographs carry their own dirt.
+        int wear=!book ? 17 : book.Content(index)<0 ? 101 : 1;
         return Stock(parent,side<0?0:1,side*Half/2,0,Half,Height,
-            Papers[face%Papers.Length],pattern:book?face+1:face+17);
+            Papers[face%Papers.Length],pattern:face+wear);
     }
 
-    Spread Bind(RectTransform root, int index)
+    Spread Bind(RectTransform root, int index, int set)
     {
         var spread = new Spread {root = root};
         spread.left = Rect("Hoja izquierda",root);
@@ -132,7 +130,7 @@ internal sealed class BlackbookBinder
             RectTransform page = side < 0 ? spread.left : spread.right;
             Sheet(page,index,side).raycastTarget = true;
         }
-        if (!book || index==0)
+        if (set==0)
         {
             var scrap = Rect("Muestrario",spread.right,book?688:660,-388,161,242,9);
             Stock(scrap,8,8,-9,186,265,new Color(0,0,0,.42f));
@@ -140,7 +138,7 @@ internal sealed class BlackbookBinder
             if (!book) Ticket(spread.right,410,-425,9);
             Stock(spread.left,4,book?-716:-698,book?340:77,book?136:181,66,new Color32(209,203,187,219),86);
         }
-        else if (index==1)
+        else if (set==1)
         {
             Ticket(spread.left,-585,-420,7);
             var proof=Rect("Prueba de tinta",spread.right,618,430,232,139,-8);
@@ -149,7 +147,7 @@ internal sealed class BlackbookBinder
             for(int i=0;i<4;i++) Stock(proof,9,-78+i*52,0,49,105,Inks[i]);
             Stock(proof,4,-80,62,130,35,new Color32(214,198,166,230),12);
         }
-        else if (index==2)
+        else if (set==2)
         {
             // Keep the film below the tags and clear of the ticket on the outer corner.
             var strip=Rect("Negativo",spread.left,-284,-436,147,574,87);
@@ -185,6 +183,9 @@ internal sealed class BlackbookBinder
 
     void Seal(Spread spread)
     {
+        // The paper rolls into the binding: everything printed on it darkens too.
+        Stock(spread.left,11,-115,0,230,Height,Color.white);
+        Stock(spread.right,11,115,0,230,Height,Color.white,180);
         spread.leftShade = Stock(spread.left,10,-Half/2,0,Half,Height,Color.clear);
         spread.rightShade = Stock(spread.right,10,Half/2,0,Half,Height,Color.clear,180);
     }
@@ -192,7 +193,7 @@ internal sealed class BlackbookBinder
     void BuildPause()
     {
         paper.Find("BookSurface - Papel y lomo").gameObject.SetActive(false);
-        var spread = Bind(Rect("Doble página de pausa",paper),0);
+        var spread = Bind(Rect("Doble página de pausa",paper),0,0);
         var left = spread.left;
         var right = spread.right;
         var collage = (RectTransform)paper.Find("BlackbookCollage - Recortes editables");
@@ -288,12 +289,13 @@ internal sealed class BlackbookBinder
         for(int i=0;i<book.pages.Length;i++) AddPage(i);
         Dock(book.previousButton,-281,-545,218);
         Dock(book.nextButton,281,-545,218);
-        Dock(book.closeButton,582,-545,170);
+        Dock(book.closeButton,597,-545,200);
         var count=book.pageLabel.rectTransform;
         count.SetParent(tools,false);
         count.anchoredPosition=new Vector2(0,-545);
-        book.pageLabel.color=Cream;
-        book.pageLabel.fontSize=25;
+        book.pageLabel.color=Ink;
+        book.pageLabel.font=body;
+        book.pageLabel.fontSize=26;
     }
 
     void Dock(Button button,float x,float y,float w)
@@ -304,7 +306,8 @@ internal sealed class BlackbookBinder
         r.sizeDelta=new Vector2(w,56);
         button.image.color=Ink;
         var text=button.GetComponentInChildren<TMP_Text>();
-        text.fontSize=26;
+        text.font=body;
+        text.fontSize=30;
         text.color=Cream;
     }
 
@@ -312,15 +315,16 @@ internal sealed class BlackbookBinder
     {
         var root=(RectTransform)book.pages[index].transform;
         int count=root.childCount;
-        var spread=Bind(root,index);
-        bool gallery=index*6<book.artworkButtons.Length;
+        int set=book.Content(index);
+        var spread=Bind(root,index,set);
+        bool gallery=set>=0;
         if(gallery)
         {
-            Text(spread.left,"ELIGE TU MARCA",hand,66,index==2?-318:-365,359,592,96,Ink,3);
-            string caption=index==0?"BLACKBOOK   /   COLECCIÓN DE CALLE":index==1?"TINTAS   /   VOL. 02":"PIEZAS   /   FORMATO GRANDE";
-            Text(spread.right,caption,body,25,index==1?271:336,361,535,58,Ink,-2);
-            Text(spread.left,"CLIC PARA ELEGIR    /    MANTÉN CLIC PARA PINTAR",body,index==1?17:20,index==1?-273:-357,index==2?-319:-400,624,56,Ink);
-            Text(spread.right,"E   /   TRAZO LIBRE",body,22,155,-398,252,56,Ink,3);
+            Text(spread.left,"ELIGE TU MARCA",hand,42,-318,359,592,96,Ink,3);
+            string caption=set==0?"BLACKBOOK   /   COLECCIÓN DE CALLE":set==1?"TINTAS   /   VOL. 02":"PIEZAS   /   FORMATO GRANDE";
+            Text(spread.right,caption,body,33,set==1?271:336,361,535,58,Ink,-2);
+            Text(spread.left,"CLIC PARA ELEGIR    /    MANTÉN CLIC PARA PINTAR",body,set==1?20:26,set==1?-250:-357,set==2?-319:-400,624,56,Ink);
+            Text(spread.right,"E   /   TRAZO LIBRE",body,29,155,-398,252,56,Ink,3);
         }
         for(int j=0;j<count;j++)
         {
@@ -329,9 +333,9 @@ internal sealed class BlackbookBinder
             var sheet=side<0?spread.left:spread.right;
             item.SetParent(sheet,false);
             if(gallery && item.TryGetComponent<Button>(out var button))
-                MountArtwork(item,side,j/2,count<=2,index*6+j);
+                MountArtwork(item,side,j/2,count<=2,set*6+j);
         }
-        Seal(spread);
+        Paste(spread,set);
         spread.leftRim = MakeRim(spread.left,leftPile,-1,index);
         spread.rightRim = MakeRim(spread.right,rightPile,1,index);
         spread.rightRim.SetAsFirstSibling();
@@ -344,9 +348,106 @@ internal sealed class BlackbookBinder
             ReverseRim(front.rightRim,spread.leftRim);
             ReverseRim(spread.leftRim,front.rightRim);
         }
+        Seal(spread);
     }
 
-    const float EdgeStep = 22;
+    // Photographs and band stickers. Authors and licences: Resources/UI/Blackbook/CREDITOS.txt
+    void Paste(Spread spread,int set)
+    {
+        var left=spread.left;
+        var right=spread.right;
+        switch(set)
+        {
+            case 0:
+                Decal(left,"limpbizkit",-712,398,214,9);
+                Decal(right,"korn",722,322,176,-9);
+                break;
+            case 1:
+                Decal(left,"slipknot",-694,-248,250,-9);
+                Decal(right,"parental",690,-412,196,7);
+                break;
+            case 2:
+                Decal(left,"hedpe",-672,388,272,8);
+                Decal(right,"casete",684,-352,232,-13);
+                break;
+            case -1:
+                Plate(left,"estr",-1);
+                Plate(right,"duo",1);
+                Text(right,"ESTR Y CORTINA EN AV. LA PAZ, SANTIAGO, 2017   /   FOTOS: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,15,370,-449,640,18,Ink);
+                Decal(left,"boquilla",-700,-316,178,13);
+                Decal(right,"mtv",702,112,214,-11);
+                break;
+            case -2:
+                Print(left,"tren",-366,262,530,353,4);
+                Print(left,"ny78",-466,-32,580,266,-4);
+                Print(left,"vagon",-332,-276,486,324,3);
+                Caption(left,"METRO DE NUEVA YORK, AÑOS 70   /   FOTOS: ERIK CALONIUS Y DAN McCOY (NARA); ACABASHI, CC BY-SA 4.0",-48,60);
+                Plate(right,"wild",1);
+                Caption(left,"WILDSTYLE, SANTIAGO   /   FOTO: McKAY SAVAGE, CC BY 2.0",-24,60);
+                Decal(right,"staind",690,-300,262,-82);
+                break;
+            case -3:
+                Photo(left,"dragon_i",-349,0,698,878);
+                Photo(right,"dragon_d",349,0,698,878);
+                Text(right,"CALLE ELEUTERIO RAMÍREZ, SANTIAGO, 2017   /   FOTO: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,15,370,-449,640,18,Ink);
+                Decal(left,"rundmc",-712,232,186,-8);
+                Decal(right,"slipknot",684,-318,290,12);
+                break;
+            case -4:
+                Plate(left,"faya",-1);
+                Photo(right,"hosio",366,236,600,400);
+                Photo(right,"cekis",366,-184,600,322);
+                Text(right,"HOSIO, SANTIAGO   /   FOTO: McKAY SAVAGE, CC BY 2.0",body,18,366,19,600,26,Ink);
+                Text(right,"CEKIS, METRO QUINTA NORMAL   /   FOTO: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,18,366,-362,600,26,Ink);
+                Caption(right,"FAYA, BARRIO BELLAVISTA   /   FOTO: R. FERNÁNDEZ, CC BY-SA 4.0",24,120);
+                Decal(left,"korn",-706,-300,190,11);
+                Decal(right,"mudvayne",694,-22,270,-12);
+                break;
+            case -5:
+                Plate(left,"matiz",-1);
+                Caption(right,"MATIZ, CALLE DARDIGNAC, SANTIAGO   /   FOTO: R. FERNÁNDEZ, CC BY-SA 4.0",24,60);
+                Decal(right,"mtv",236,288,300,9);
+                Decal(right,"rundmc",520,214,250,-7);
+                Decal(right,"limpbizkit",262,54,372,-6);
+                Decal(right,"parental",548,-42,300,8);
+                Decal(right,"hedpe",270,-128,390,5);
+                Decal(right,"korn",600,-272,262,-10);
+                Decal(right,"slipknot",268,-306,440,-8);
+                Decal(left,"staind",-690,-30,270,14);
+                break;
+        }
+    }
+
+    // Prints share the paper's shader so that they take its grain and its bend.
+    void Photo(Transform parent,string name,float x,float y,float w,float h,float angle=0)
+    {
+        var image=Stock(parent,14,x,y,w,h,Color.white,angle);
+        image.texture=Resources.Load<Texture2D>("UI/Blackbook/"+name);
+    }
+
+    void Plate(Transform page,string name,int side) => Photo(page,name,side*354,0,690,881);
+
+    void Print(Transform page,string name,float x,float y,float w,float h,float angle)
+    {
+        Stock(page,8,x+7,y-10,w*1.13f,h*1.17f,new Color(0,0,0,.46f),angle);
+        Photo(page,name,x,y,w,h,angle);
+    }
+
+    // Reads from the top of the page down, next to the gutter or the photograph.
+    void Caption(Transform page,string text,float x,float y) => Text(page,text,body,15.5f,x,y,680,20,Ink,-90);
+
+    static void Decal(Transform page,string name,float x,float y,float w,float tilt)
+    {
+        var art=Resources.Load<Texture2D>("UI/Blackbook/"+name);
+        var decal=Rect("Sticker "+name,page,x,y,w,w*art.height/art.width,tilt).gameObject.AddComponent<RawImage>();
+        decal.texture=art;
+        decal.raycastTarget=false;
+        var drop=decal.gameObject.AddComponent<Shadow>();
+        drop.effectColor=new Color(0,0,0,.38f);
+        drop.effectDistance=new Vector2(4,-5);
+    }
+
+    const float EdgeStep = 13;
     const int MaxDepth = 4;
 
     // Keep the entire band that could be exposed by fanning out the stack.
@@ -354,7 +455,6 @@ internal sealed class BlackbookBinder
     RectTransform MakeRim(RectTransform face,RectTransform pile,int side,int index)
     {
         var rim=Rect("Margen de "+face.parent.name,pile);
-        Stock(rim,9,side*(Half/2+2),-2,Half+2,Height+1,Ink);
         Sheet(rim,index,side);
         var print=Rect("Recortes",rim);
         foreach(var part in face.GetComponentsInChildren<Graphic>(true))
@@ -406,6 +506,9 @@ internal sealed class BlackbookBinder
         back.name="Dorso de los recortes";
         back.localScale=new Vector3(-1,1,1);
         back.SetAsFirstSibling();
+        // Logos and photographs would read mirrored from behind.
+        foreach(var part in back.GetComponentsInChildren<RawImage>())
+            if(part.texture) part.gameObject.SetActive(false);
     }
 
     void StackMargins(int left,int right)
@@ -423,9 +526,14 @@ internal sealed class BlackbookBinder
         rim.gameObject.SetActive(depth>0);
         if(depth<=0) return;
         float offset=Mathf.Min(depth,MaxDepth);
-        rim.anchoredPosition=new Vector2(side*offset*EdgeStep,-offset*12);
-        rim.localRotation=Quaternion.Euler(0,0,side*offset*.36f);
+        rim.anchoredPosition=new Vector2(side*offset*EdgeStep,-offset*2);
     }
+
+    // Where each scrap was stuck and how crooked: x, y, degrees. The middle ones hang over the edge of the page.
+    static readonly Vector3[] Spots = {
+        new(-366,202,-3), new(352,194,4), new(-450,-24,4), new(446,-24,-4), new(-344,-250,-4), new(334,-260,3),
+        new(-378,196,-4), new(346,188,3), new(-446,-28,3), new(452,-20,-3), new(-336,-252,-3), new(364,-246,4),
+        new(-372,-14,-4), new(380,-4,4) };
 
     void MountArtwork(RectTransform item,int side,int row,bool large,int id)
     {
@@ -433,23 +541,11 @@ internal sealed class BlackbookBinder
         var art=(RectTransform)item.Find("Sprite recortado - Editable");
         var mark=(RectTransform)item.Find("Marca de selección");
         bool loose=row==1 || id==5 || id==6 || id==10 || id==11;
-        float w=large?574:loose?515:463;
-        float h=large?420:190;
-        float x=side*(large?391:323);
-        float y=large?-10:199-224*row;
-        float tilt=side*(row==0?5:3);
-        // Stagger the exposed corners. The reverse of each tag should still
-        // be visible when it crosses the binding and lands under another.
-        switch(id)
-        {
-            case 2: x=-546; y=-46; tilt=5; break;
-            case 3: x=509; y=-44; tilt=-5; break;
-            case 6: x=-523; y=211; tilt=-3; break;
-            case 8: x=-526; y=-6; tilt=-5; break;
-            case 9: x=478; y=-29; tilt=-2; break;
-            case 11: x=529; y=-243; tilt=-4; break;
-            case 13: x=509; y=52; tilt=6; break;
-        }
+        float w=large?574:500;
+        float h=large?420:196;
+        // Pasted by hand: every scrap sits near its column but none lines up with the next one.
+        var spot=Spots[id%Spots.Length];
+        float x=spot.x,y=spot.y,tilt=spot.z;
         // The original collage scaled some whole buttons up to 170%. Size only
         // the illustration here so its mount and hit area stay on one leaf.
         item.localScale=Vector3.one;
@@ -466,21 +562,18 @@ internal sealed class BlackbookBinder
             Stock(mount,4,side*(w*.5f-6),18,111,38,Inks[id%Inks.Length],side*82);
         else
             Stock(mount,4,(id%3-1)*132,h*.5f-5,116,30,id%3==0?Inks[0]:new Color32(197,187,155,218),side*9);
-        float artX=id switch
-        {
-            2 => -84, 3 => 117, 6 => -79, 8 => -108,
-            9 => 122, 11 => 94, 13 => 92, _ => 0
-        };
-        art.anchoredPosition=new Vector2(artX,loose?28:18);
+        // Middle of the paper that the name leaves free.
+        art.anchoredPosition=new Vector2(0,20);
         // Las letras vienen acostadas en la lámina: se enderezan hacia el mismo lado que al pintarlas.
         art.localRotation=Quaternion.Euler(0,0,book.owner.library[id].rotateArtwork?-90:0);
         float longest=Mathf.Max(art.sizeDelta.x,art.sizeDelta.y);
         float shortest=Mathf.Min(art.sizeDelta.x,art.sizeDelta.y);
         float fit=Mathf.Min((w-46)/Mathf.Max(1,longest),(h-(large?80:57))/Mathf.Max(1,shortest));
-        art.localScale=Vector3.one*fit*(loose?1.23f:1);
+        art.localScale=Vector3.one*fit*1.08f;
         label.rectTransform.anchoredPosition=new Vector2(0,-h*.5f+22);
         label.rectTransform.sizeDelta=new Vector2(w-12,37);
-        label.fontSize=25;
+        label.font=body;
+        label.fontSize=31;
         label.color=Ink;
         mark.anchoredPosition=label.rectTransform.anchoredPosition;
         mark.sizeDelta=new Vector2(w*.85f,34);
@@ -601,7 +694,6 @@ internal sealed class BlackbookBinder
         var frontShade=forward?outgoing.rightShade:outgoing.leftShade;
         var backShade=forward?incoming.leftShade:incoming.rightShade;
         float u=Mathf.SmoothStep(0,1,turn);
-        SetLift(direction*Mathf.Sin(2*Mathf.PI*u));
         if(u<.5f)
         {
             if(!front.gameObject.activeSelf)
@@ -669,13 +761,6 @@ internal sealed class BlackbookBinder
         cast.color=new Color(.018f,.014f,.032f,.42f*bend);
     }
 
-    void SetLift(float lift)
-    {
-        if(Mathf.Approximately(lastLift,lift)) return;
-        lastLift=lift;
-        stock.SetFloat(LiftId,lift);
-    }
-
     public void Close()
     {
         Finish();
@@ -713,7 +798,6 @@ internal sealed class BlackbookBinder
             return;
         }
         toolGroup.alpha=Mathf.Clamp01((open-.82f)/.18f);
-        SetLift(open>=1?0:Mathf.Sin(2*Mathf.PI*open));
         var spread=spreads[current];
         leftPile.gameObject.SetActive(open>=.5f);
         cover.gameObject.SetActive(open<.5f);

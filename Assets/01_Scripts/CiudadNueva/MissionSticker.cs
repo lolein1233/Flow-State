@@ -25,6 +25,11 @@ internal sealed class MissionSticker
     float age, tabAge, flash = 9, bandWidth;
     Vector3 previousAngles;
     Vector2 parallax;
+    // Se asoma con cada novedad y al rato se retira por arriba. Wake lo trae de vuelta con lo mismo que decía.
+    internal const float Stay = 7;
+    float quiet, away;
+    public float Resting { get; private set; }
+    public void Wake() => quiet = 0;
 
     public MissionSticker(TMP_Text heading, TMP_Text objective, Sprite mask, Texture2D book, Camera camera, TMP_FontAsset titles = null, TMP_FontAsset content = null)
     {
@@ -163,6 +168,11 @@ internal sealed class MissionSticker
 
     public void Show(string heading, string message, string hint)
     {
+        if (heading != previousTitle || message != previousTask || hint != previousAction) Wake();
+        quiet += Time.unscaledDeltaTime;
+        float leave = quiet > Stay ? 1 : 0;
+        away = motion > 0 ? Mathf.MoveTowards(away,leave,Time.unscaledDeltaTime/.35f) : leave;
+        Resting = away >= 1 ? Resting+Time.unscaledDeltaTime : 0;
         if (heading != previousTitle)
         {
             age = 0;
@@ -201,7 +211,7 @@ internal sealed class MissionSticker
         float fold = Mathf.SmoothStep(0,1,(age-.16f)/.33f);
         float bob = motion*Mathf.Sin(age*3.4f);
         float swing = motion*Mathf.Sin(age*2.6f);
-        paper.anchoredPosition = new Vector2(115-20*(1-reveal)*motion, -110+8*(1-reveal)*motion);
+        paper.anchoredPosition = new Vector2(115-20*(1-reveal)*motion, -110+8*(1-reveal)*motion+420*away*away);
         paper.localRotation = Quaternion.Euler(0,0,1.25f);
         paper.localScale = Vector3.one * (1-.14f*(1-reveal)*motion);
         can.anchoredPosition = new Vector2(-10+27*(1-toss)*motion, -63+13*kick+8*bob) + parallax;

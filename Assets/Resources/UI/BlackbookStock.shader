@@ -3,7 +3,6 @@ Shader "FLOWSTATE/UI/BlackbookStock"
     Properties
     {
         [PerRendererData] _MainTex("Texture",2D)="white"{}
-        _PageLift("Elevación de la hoja",Range(-1,1))=0
     }
     SubShader
     {
@@ -17,7 +16,7 @@ Shader "FLOWSTATE/UI/BlackbookStock"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            float _PageLift;
+            sampler2D _MainTex;
             struct Vertex { float4 pos : POSITION; float2 uv : TEXCOORD0; fixed4 tint : COLOR; };
             struct Varying { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; fixed4 tint : COLOR; };
             Varying vert(Vertex v)
@@ -40,12 +39,11 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                 float2 d=abs(p)-halfSize+r;
                 return length(max(d,0))+min(max(d.x,d.y),0)-r;
             }
-            // Six perforations in the material itself. The UVs follow the bent
-            // page, so the metal and the page underneath show through each hole.
-            float punch(float margin, float y)
+            // Head and tail dip where the leaf rolls into the binding.
+            float trimmed(float2 q)
             {
-                float row=clamp(round((abs(y)-144)/108),0,2);
-                return length(float2(margin-30,abs(y)-(144+108*row)));
+                float dip=15*exp(-q.x/26)+5*exp(-q.x/120)+3*q.x*q.x/502681;
+                return aa(max(dip-918+q.y,.7*dip-q.y));
             }
             float slash(float2 p,float2 start,float2 end,float width)
             {
@@ -71,7 +69,7 @@ Shader "FLOWSTATE/UI/BlackbookStock"
             }
             // Coordinates are in sheet units, from the binding to the free edge.
             // All wear is locked to the paper, including while the leaf curls.
-            float3 wornSheet(float3 col,float2 q,float seed,float grain,inout float alpha)
+            float3 usedSheet(float3 col,float2 q,float seed,float grain)
             {
                 float2 s=seed*float2(31.81,12.68);
                 float2 r=q+s;
@@ -79,56 +77,35 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                 float tooth=noisePaper(r*.082);
                 float patch=.58*broad+.30*tooth+.12*grain;
                 float2 edge=min(q,float2(709,918)-q);
-                float d=min(edge.x,edge.y);
-                float rim=1-smoothstep(0,12+100*patch,d);
-                float scuff=saturate(.32+patch+.55*grain);
-                col*=1-float3(.22,.31,.43)*patch;
-                col*=1-rim*scuff*float3(.51,.55,.60);
-                col*=1-.47*aa(2.4+3*tooth-d);
-                // Creased corner and the finer ridge left by folding it back.
                 float end=hash(s+35);
-                float corner=709-q.x+(end>.5?q.y:918-q.y)*(.7+.55*end);
-                float seam=corner-112-120*hash(s+5)+4*tooth;
-                col*=1-.23*exp(-abs(seam)*.21)-.10*exp(-abs(seam-10)*.09);
-                col+=.13*exp(-abs(seam-3)*.45);
-                float tip=corner-29-25*broad;
-                alpha*=aa(-tip+grain*2);
-                float flap=aa(tip-45);
-                col*=1-.43*exp(-abs(tip-47)*.16);
-                col=lerp(col,float3(.82,.77,.66)*(.74+.22*tooth+grain*.16),flap*.86);
+                col*=1-float3(.035,.05,.08)*patch;
+                col*=1-exp(-min(edge.x,edge.y)/15)*(.25+tooth)*float3(.10,.13,.18);
 
-                // A broken can-base print, thumbnail rubs and drag marks at the gutter.
-                float2 baseMark=float2(99+507*hash(s+47),154+604*hash(s+9));
-                if(seed==4) baseMark=float2(143,292);
-                if(seed==6) baseMark=float2(516,180);
-                float2 ring=q-baseMark;
+                // Print left by the base of a can, and thumbs next to the gutter.
+                float2 ring=q-float2(99+507*hash(s+47),154+604*hash(s+9));
                 float circle=length(ring*float2(1,1.04))-(62+28*end)+tooth*4;
-                float stain=(.76*exp(-abs(circle)*.24)+.33*exp(-abs(circle+7)*.59));
-                col*=1-stain*smoothstep(.12,.6,patch+grain*.28)*float3(.75,.91,1);
-                float rub=noisePaper(float2(r.x*.29+r.y*.024,r.y*.017));
-                col*=1-.56*smoothstep(.49,.89,rub)*exp(-abs(q.x-44)*.019)*scuff;
+                float stain=.76*exp(-abs(circle)*.24)+.33*exp(-abs(circle+7)*.59);
+                col*=1-.5*stain*smoothstep(.12,.6,patch+grain*.28)*float3(.75,.91,1);
 
-                // A little black cap-test mist and a second, coloured pass.
+                // Cap tests: a coloured cloud at the fore-edge, black mist in a corner.
                 float2 sp=q-float2(690-64*end,76+766*hash(s+16));
                 float2 soot=q-float2(71+83*hash(s+31),hash(s+8)>.5?887:36);
-                if(seed==6) sp=q-float2(684,138);
                 // Keep the title and keyboard prompts legible without stamping
-                // a clean rectangle onto the coloured stock.
+                // a clean rectangle onto the stock.
                 float lower=smoothstep(12,41,abs(q.y-62));
                 float upper=smoothstep(30,70,abs(q.y-823));
                 float clearance=lerp(lower*upper,1,smoothstep(536,665,q.x));
-                float ink=saturate(1-length(sp*float2(.006,.0045))+.41*(tooth-.5));
+                float ink=saturate(1-length(sp*float2(.0052,.0038))+.41*(tooth-.5));
                 float black=saturate(1-length(soot*float2(.005,.007))+.46*(broad-.5));
                 float2 spray=r+float2(0,q.x*.28);
                 float dots=flecks(spray*.075,ink*1.19);
                 float spatter=flecks(r*.044,black*1.42);
                 float dust=step(.47-.35*ink*ink,grain);
-                float3 paint=lerp(float3(.005,.32,.36),float3(.65,.014,.12),step(.5,hash(s+17)));
+                float3 paint=hash(s+17)>.5?float3(.93,.05,.33):float3(.02,.62,.72);
                 float mask=saturate(ink*ink*(.64+dust*.62)+dots*.93);
-                col=lerp(col,paint,mask*clearance);
-                float dry=black*black*(.53+.7*step(.31,grain));
-                col=lerp(col,float3(.021,.012,.03),saturate(dry+spatter*.97)*clearance);
-                return col;
+                col=lerp(col,paint,mask*clearance*.9);
+                float dry=black*black*(.4+.6*step(.31,grain));
+                return lerp(col,float3(.03,.025,.04),saturate(dry+spatter*.9)*clearance);
             }
             fixed4 frag(Varying i) : SV_Target
             {
@@ -143,50 +120,39 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                 if(kind<2)
                 {
                     float fold=kind<1?1-uv.x:uv.x;
-                    float hole=punch(fold*709,p.y*459);
-                    a=aa(11.5-hole);
-                    col*=1-.47*aa(hole-14);
-                    col+=.17*aa(abs(hole-14.5)-.8);
-                    col*=.99-.29*exp(-fold*18)+.04*exp(-abs(fold-.115)*26)+grain*.082;
-                    float2 lines=abs(frac(uv*float2(25,32))-.5);
-                    float grid=1-smoothstep(.005,.042,min(lines.x,lines.y));
-                    col*=1-grid*(kind<1?.15:.093);
-                    col*=1-.024*hash(floor(uv*float2(246,370)));
-                    col=wornSheet(col,float2(fold*709,uv.y*918),seed,grain,a);
+                    float2 q=float2(fold*709,uv.y*918);
+                    a=trimmed(q);
+                    col*=.985+.05*grain-.03*hash(floor(uv*float2(246,370)));
+                    if(seed<100) col=usedSheet(col,q,seed,grain);
+                    // The leaf arches: a light crest, then a slow fall to its cut edge.
+                    col*=1-.05*smoothstep(.45,1,fold)-.38*aa(707.7-q.x);
                 }
                 else if(kind<3)
                 {
                     // Black vinyl with stitched, double embossed edge.
                     float d=box(p,float2(.997,.997),.033);
-                    a=aa(d)*aa(11.5-punch(uv.x*737-8.5,p.y*477));
+                    a=aa(d);
                     col*=.8+grain*.25+.13*sin(uv.y*1260)+.58*saturate(1-abs(p.x+p.y*.63));
                     col+=.028*exp(-abs(d+.022)*181)-.015*exp(-abs(d+.03)*220);
                     col+=.037*aa(abs(d+.047)-.0015)*step(.41,frac((uv.x+uv.y)*84));
                 }
                 else if(kind<4)
                 {
-                    // Project a bent wire between two recessed eyelets. The metal stays
-                    // pinned while the distance from its shadow to the sheet changes.
-                    float2 xy=p*float2(66,40);
-                    float lift=saturate(sign(p.x)*_PageLift);
-                    float2 endPoint=float2(abs(xy.x)-29,xy.y+3);
-                    float eye=length(endPoint);
-                    float hole=aa(eye-10);
-                    float3 rim=lerp(.009,.19+.1*endPoint.y/10,smoothstep(6,9,eye))*float3(.91,.93,1);
-                    float arch=4-0.008*xy.x*xy.x;
-                    float normalY=(xy.y-arch)/6;
-                    float wire=aa(length(float2(max(abs(xy.x)-29,0),6*normalY))-6);
-                    float reflection=exp(-pow(abs(normalY-.31)*4,2));
-                    float sheen=.68+.21*sin(xy.x*.17)+.1*sin(xy.x*.45);
-                    float metal=.043+.12*saturate(normalY+.4)+.84*reflection*sheen;
-                    metal+=.2*exp(-abs(normalY+.84)*8);
-                    metal*=1-.68*smoothstep(23,34,abs(xy.x));
-                    float2 offset=float2(8,-12)*(1-.72*lift);
-                    float shadow=1-smoothstep(1,16,length(endPoint-offset));
-                    float wireShadow=1-smoothstep(2,12,abs(xy.y-arch-offset.y));
-                    wireShadow*=1-smoothstep(25,38,abs(xy.x-offset.x));
-                    a=max(max(hole,wire),max(shadow*.27,wireShadow*.34));
-                    col=lerp(rim*hole,metal*float3(.92,.965,1),wire);
+                    // Fore-edge of the block: sections of leaves, each a little lower
+                    // than the last and shaded by the one above. 70 units wide.
+                    float x=70*(seed>99?1-uv.x:uv.x);
+                    float slot=floor(x/4.6);
+                    float gap=x-(slot+.75*hash(slot+seed))*4.6;
+                    float leaf=slot+step(0,gap)+seed*7;
+                    float drop=4+.17*x+3*hash(leaf+3);
+                    a=aa(max(drop-918+uv.y*918,.55*drop-uv.y*918));
+                    float depth=lerp(.22,.85,hash(slot+seed+19));
+                    col*=1-.30*step(0,gap)*exp(-gap*.55)*depth-.10*x/70+grain*.05;
+                    // Photographs printed to the edge show as slivers of colour.
+                    float bleed=step(.62,hash(leaf+41))*smoothstep(.5,.62,noisePaper(float2(leaf*9,uv.y*21)));
+                    float3 dye=.12+.75*float3(hash(leaf+floor(uv.y*9)),hash(leaf+5+floor(uv.y*7)),hash(leaf+9+floor(uv.y*11)));
+                    col=lerp(col,dye,bleed*step(0,gap)*exp(-gap*.9)*.8);
+                    col*=1-depth*exp(-abs(gap)*1.35);
                 }
                 else if(kind<5)
                 {
@@ -227,18 +193,17 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                 }
                 else if(kind<11)
                 {
-                    a=pow(uv.x,2)*aa(12-punch((1-uv.x)*709,p.y*459));
+                    a=pow(uv.x,2)*trimmed(float2((1-uv.x)*709,uv.y*918));
                 }
                 else if(kind<12)
                 {
-                    float x=p.x*66;
-                    float strip=aa(abs(x)-17);
-                    float lift=saturate(sign(x)*_PageLift);
-                    float d=max(0,abs(x)-17);
-                    float shadow=(.31+lift*.32)*exp(-d/(10+12*lift));
-                    float bevel=.062+.008*grain+.018*uv.y+.063*exp(-abs(x+14));
-                    col=lerp(.006,bevel,strip)*float3(.85,.91,1);
-                    a=max(strip,shadow);
+                    // Gutter: a deep crease, a wide soft shadow and the glow on the arch.
+                    float x=(1-uv.x)*230;
+                    float shade=.66*exp(-x/5)+.25*exp(-x/30)+.09*exp(-x/85)*(1-x/230);
+                    float glow=.04*exp(-pow((x-118)/42,2));
+                    a=saturate(shade+glow);
+                    col=glow/max(a,.001);
+                    a*=trimmed(float2(x,uv.y*918));
                 }
                 else if(kind<13)
                 {
@@ -258,7 +223,7 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                     a=max(max(ink,spray),max(flick,streak))*wipe;
                     col=lerp(float3(.009,.006,.016),float3(.97,.033,.146),flick);
                 }
-                else
+                else if(kind<14)
                 {
                     float2 q=float2(p.x,p.y-.22*sin(p.x*3));
                     float main=slash(q,float2(-.94,.08),float2(.99,.21),.29);
@@ -267,6 +232,13 @@ Shader "FLOWSTATE/UI/BlackbookStock"
                     a=max(main*step(uv.x,1.48*progress),tail*step(1-uv.x,3*progress-1.96));
                     a*=.87+.25*grain;
                     col=lerp(float3(.012,.009,.022),float3(.92,.024,.12),tail);
+                }
+                else
+                {
+                    // Offset print on matt stock. frac() breaks the derivatives at the border.
+                    fixed4 photo=tex2Dgrad(_MainTex,uv,ddx(i.uv),ddy(i.uv));
+                    col*=photo.rgb*(.985+.06*grain)+.012;
+                    a=photo.a*aa(box(p,1,0));
                 }
                 return fixed4(col,a*i.tint.a);
             }

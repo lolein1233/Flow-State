@@ -88,6 +88,7 @@ public sealed partial class ObraMission : MonoBehaviour
         TextFont = objective.font;
         quick.cardTitle = letraRotulos ? letraRotulos : TextFont;
         quick.cardText = CardFont;
+        if (quick.book) (quick.book.titles, quick.book.letters) = (letraTitulos, letraContenido);
         sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido);
         sequence = new ObraSequence(player, view, TextFont, notice, sprayCut, transform.position) { Cast = reparto };
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
@@ -324,9 +325,25 @@ public sealed partial class ObraMission : MonoBehaviour
         else if (marker) wayfinder.ShowWaypoint(view, body, marker, point, size, stampOnly: player.IsOnLedge);
         else wayfinder.Hide(true);
         ShowMasks();
-        if (!blocked) ShowObjective();
+        if (!blocked)
+        {
+            ShowObjective();
+            CallSticker();
+        }
         // La tecla de pintar se dice una vez: si ya va en la esquina, sobra el aviso del muro.
         if (CurrentStep != Step.Tutorial) aim.ShowSurfacePrompt = !aim.ConstructionAim && !AtMural && sticker.Hint != enterHint;
+    }
+
+    // El cartel vuelve solo cuando cambia lo que dice. Además: al pedir el rastro, al llegar a una marca de la misión, y si la misión sigue igual hace rato.
+    const float Reminder = 45, Breather = 10, ArriveWithin = 9;
+    Transform reached;
+    void CallSticker()
+    {
+        var mark = CurrentStep is Step.Tutorial or Step.FreePractice ? null : CurrentMarker();
+        bool arrived = mark && mark != reached && Near(mark,ArriveWithin);
+        if (arrived) reached = mark;
+        // Las esquinas de una ruta van seguidas: no lo mantienen pegado a la pantalla.
+        if (Input.GetKeyDown(KeyCode.V) || mark && sticker.Resting > (arrived ? Breather : Reminder)) sticker.Wake();
     }
 
     void OnStamp(GraffitiSurfaceCanvas canvas, Vector3? point)

@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 407d05a1e29de1b4383483e857bf0950, type: 3}
   m_Name: MAIKOL BodyFlow Profile
-  m_EditorClassIdentifier:
+  m_EditorClassIdentifier: 
   walking:
     clip: {fileID: 7400000, guid: 9c49df27649099f4d8d5c04fe7a85b0b, type: 2}
     leftSupport: {x: 0.36, y: 0.87}
@@ -23,10 +23,16 @@ MonoBehaviour:
   walkingBlendKey: 1.8
   runningBlendKey: 5.5
   phaseFeather: 0.06
+  hang: {fileID: -203655887218126122, guid: e218ba386d2e79b439f08b57ecae2221, type: 3}
+  shimmyRight: {fileID: -203655887218126122, guid: 5dfab90b9cb53e74bb3908bbf5e928b5, type: 3}
+  hopLeft: {fileID: -203655887218126122, guid: 66b79962ac604644d9292c69c9b9b9e6, type: 3}
+  hopUp: {fileID: -203655887218126122, guid: 046e6451a2f0590428fac74011b6e98f, type: 3}
+  climbOver: {fileID: -203655887218126122, guid: 48712b2d7becb37409dcd49d0c2209cd, type: 3}
+  vault: {fileID: -203655887218126122, guid: b78913a758dcf4e40bec05250a2922ba, type: 3}
   groundProbeRange: 0.32
   handProbeRange: 0.24
   wallProbeRange: 0.48
-  footCorrection: 0.10
+  footCorrection: 0.1
   handCorrection: 0.12
   horizontalAnchor: 0.035
   solePadding: 0.008

@@ -114,7 +114,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             book.OpenForDrawing();
             HidePreview();
         }
-        else book.OpenForExploration(Mathf.Max(0, selectedIndex / 6), true);
+        else book.OpenForExploration(book.PageOf(selectedIndex), true);
     }
 
     public void OpenBook()

@@ -45,10 +45,8 @@ public sealed class BlackbookCurl : BaseMeshEffect
         var v = toPage.MultiplyPoint3x4(local);
         float x = side * v.x;
         float t = x / 709f;
-        // The strip around the six punches wraps around the wire while the
-        // fore-edge rises towards the viewer. Keep the holes open edge-on.
-        float radius = x - 30f;
-        float curl = .92f * lift * lift * radius * Mathf.Exp(-Mathf.Abs(radius) / 103f);
+        // The sewn edge stays in the gutter while the paper next to it rolls over.
+        float curl = .92f * lift * lift * x * Mathf.Exp(-Mathf.Abs(x) / 103f);
         float bow = 88f * lift * t * (1f - t);
         v.x = side * ((x + bow) * projection + curl);
         v.y += lift * (.185f * t * v.y + 7f * lift * (1f - t));

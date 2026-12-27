@@ -15,6 +15,8 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     public UnityEngine.UI.Button closeButton;
     public TMP_Text pageLabel;
     public TMP_Text selectionLabel;
+    // Las dos letras del cartel de misión, que las pone ObraMission. Sin ellas, la libreta usa las de la escena.
+    internal TMP_FontAsset titles, letters;
     public bool IsOpen { get; private set; }
     public bool PreparesArtwork { get; private set; }
     public event System.Action<int> PageChanged;
@@ -24,6 +26,8 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     bool exploring;
     CursorLockMode previousLock;
     bool previousCursor;
+    // Desde 0, las dobles páginas de piezas de la escena; las negativas son láminas del álbum, que arma BlackbookBinder.
+    static readonly int[] Order = { 0, -1, 1, -2, 2, -3, -4, -5 };
     static QuickGraffitiBook explorationBook;
     static int closedExplorationFrame = -1;
     public static bool ExplorationInputBlocked => explorationBook != null || closedExplorationFrame == Time.frameCount;
@@ -38,6 +42,8 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     void Awake()
     {
         motion = canvasRoot.GetComponent<PunkMenuMotion>();
+        var pieces = pages;
+        pages = System.Array.ConvertAll(Order, n => n >= 0 ? pieces[n] : Plate(-n, pieces[0].transform.parent));
         canvasRoot.SetActive(false);
         for (int i = 0; i < artworkButtons.Length; i++)
         {
@@ -49,9 +55,21 @@ public sealed class QuickGraffitiBook : MonoBehaviour
         closeButton.onClick.AddListener(Close);
     }
 
+    static GameObject Plate(int number, Transform paper)
+    {
+        var plate = new GameObject("Lámina del álbum " + number, typeof(RectTransform));
+        plate.layer = paper.gameObject.layer;
+        plate.transform.SetParent(paper, false);
+        plate.transform.SetSiblingIndex(0);
+        return plate;
+    }
+
+    public int Content(int index) => index < Order.Length ? Order[index] : int.MinValue;
+    public int PageOf(int artwork) => Mathf.Max(0, System.Array.IndexOf(Order, artwork / 6));
+
     public void Open()
     {
-        OpenAt(Mathf.Clamp(owner.selectedIndex / 6, 0, pages.Length - 1));
+        OpenAt(PageOf(owner.selectedIndex));
     }
 
     public void OpenForDrawing()
@@ -143,8 +161,8 @@ public sealed class QuickGraffitiBook : MonoBehaviour
             pageLabel.text = "BLACKBOOK  /  " + (page + 1).ToString("00") + " — " + pages.Length.ToString("00");
         if (selectionLabel != null && owner.Selected != null)
             selectionLabel.text = "EN LA LATA: " + owner.Selected.title.ToUpperInvariant();
-        if (EventSystem.current != null && artworkButtons.Length > page * 6)
-            EventSystem.current.SetSelectedGameObject(artworkButtons[page * 6].gameObject);
+        if (EventSystem.current != null && Content(page) >= 0)
+            EventSystem.current.SetSelectedGameObject(artworkButtons[Content(page) * 6].gameObject);
         else if (EventSystem.current != null && nextButton != null)
             EventSystem.current.SetSelectedGameObject(nextButton.gameObject);
         PageChanged?.Invoke(page);

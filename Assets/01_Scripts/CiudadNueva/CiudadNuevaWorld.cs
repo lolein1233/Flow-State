@@ -107,7 +107,7 @@ public sealed class CiudadNuevaWorld : MonoBehaviour
         InviteToWorkshop();
     }
 
-    void InviteToWorkshop() => Say("Ciudad Nueva, 1993. Lata te espera en el taller. Acércate y pulsa E para hablar.");
+    void InviteToWorkshop() => Say("Ciudad Nueva, 1999. Lata te espera en el taller. Acércate y pulsa E para hablar.");
 
     void ResetWorld(){
         StopAllCoroutines();ending.enabled=false;view.enabled=true;player.SetPauseInputSuspended(false);showingCleanup=false;heardLata=false;

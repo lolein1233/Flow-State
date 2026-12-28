@@ -269,7 +269,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             cardKeys = keys;
             cardSince = Time.unscaledTime;
             var lettering = GraffitiBackpack.Lettering;
-            card = new FichaTeclas(title, keys, ObraFicha.Paper, float.PositiveInfinity,
+            card = new FichaTeclas(title, keys, float.PositiveInfinity,
                 cardTitle ? cardTitle : lettering.TitleFont, cardText ? cardText : lettering.TextFont);
         }
         card.Say(line);

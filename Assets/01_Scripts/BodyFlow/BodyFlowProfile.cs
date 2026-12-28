@@ -34,6 +34,8 @@ namespace FlowState.BodyFlow
         public AnimationClip hopLeft;
         public AnimationClip hopUp;
         public AnimationClip climbOver;
+        [Header("Ladder clip, read by FPSController")]
+        public AnimationClip climbUp;
         [Header("Obstacle clip, read by FPSController")]
         public AnimationClip vault;
 

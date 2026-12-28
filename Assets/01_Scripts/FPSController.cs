@@ -173,7 +173,7 @@ public partial class FPSController : MonoBehaviour
     public float climbMoveSpeed = 2.15f;
     public float climbSideSpeed = 1.1f;
     [Tooltip("Por una escala se sube de a un peldaño por mano: más lento que por un muro.")]
-    [Min(.1f)] public float ladderClimbSpeed = 1.1f;
+    [Min(.1f)] public float ladderClimbSpeed = 1.6f;
     public float climbSurfaceOffset = 0.45f;
     public float climbSnapSpeed = 12f;
     public float climbTopProbeHeight = 1.8f;
@@ -1986,9 +1986,8 @@ public partial class FPSController : MonoBehaviour
                 sideInput = 0f;
         }
 
-        // En una escala el cuerpo espera mientras la mano busca el peldaño y sube cuando lo tiene.
-        float riseSpeed = climbAllowSideways ? climbMoveSpeed : ladderClimbSpeed * (1.3f - 0.6f * Mathf.Max(Lifted(0), Lifted(1)));
-        if (climbInput < 0f)
+        float riseSpeed = climbAllowSideways ? climbMoveSpeed : ladderClimbSpeed;
+        if (climbInput < 0f && climbAllowSideways)
             riseSpeed = DescentSpeed(riseSpeed);
         Vector3 climbVelocity =
             Vector3.up * (climbInput * riseSpeed * climbSpeedMultiplier) +

@@ -21,6 +21,22 @@ public class ClimbableSurface : MonoBehaviour
         return best;
     }
 
+    // La misma escala contada en peldaños: 2.5 es a medio camino entre el tercero y el cuarto. Más allá de los bordes sigue contando, pero no hay de dónde tomarse.
+    public float Count(float height)
+    {
+        rungs ??= FindRungs();
+        if (height <= rungs[0]) return (height-rungs[0])/rungGap;
+        for (int i = 1; i < rungs.Length; i++)
+            if (height < rungs[i]) return i-1+Mathf.InverseLerp(rungs[i-1],rungs[i],height);
+        return rungs.Length-1+(height-rungs[^1])/rungGap;
+    }
+
+    public float Height(int rung)
+    {
+        rungs ??= FindRungs();
+        return rungs[Mathf.Clamp(rung,0,rungs.Length-1)];
+    }
+
     float[] FindRungs()
     {
         var body = GetComponentInChildren<Collider>().bounds;
@@ -29,6 +45,7 @@ public class ClimbableSurface : MonoBehaviour
             if (bar.bounds.size.y < .12f) found.Add(bar.bounds.center.y);
         if (found.Count == 2)
             for (float y = body.min.y+rungGap; y < body.max.y-.2f; y += rungGap) found.Add(y);
+        found.Sort();
         return found.ToArray();
     }
 }

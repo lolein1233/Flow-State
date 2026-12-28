@@ -28,6 +28,7 @@ MonoBehaviour:
   hopLeft: {fileID: -203655887218126122, guid: 66b79962ac604644d9292c69c9b9b9e6, type: 3}
   hopUp: {fileID: -203655887218126122, guid: 046e6451a2f0590428fac74011b6e98f, type: 3}
   climbOver: {fileID: -203655887218126122, guid: 48712b2d7becb37409dcd49d0c2209cd, type: 3}
+  climbUp: {fileID: -203655887218126122, guid: 23aeceee202e0cc45bd3f947b84863d9, type: 3}
   vault: {fileID: -203655887218126122, guid: b78913a758dcf4e40bec05250a2922ba, type: 3}
   groundProbeRange: 0.32
   handProbeRange: 0.24

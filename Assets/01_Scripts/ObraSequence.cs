@@ -30,6 +30,8 @@ internal sealed partial class ObraSequence
     const float ReturnStart = 5.12f, FlipSeconds = 1.48f, OrderStart = 1.36f, OrderSeconds = 2.49f;
     const float CampaignCut = ReturnStart + FlipSeconds + .9f, SweepDuration = 5.2f;
     public bool ShowSweep => ending==0 && official && secondShot;
+    public bool WitnessingArrest => Playing && ending==5;
+    public bool Spotting => Playing && ending==7 && time>Spotted;
     public float SweepTime => Ease((time-CampaignCut)/SweepDuration);
 
     public ObraSequence(FPSController player, Camera camera, TMP_FontAsset print,
@@ -297,7 +299,7 @@ internal sealed partial class ObraSequence
     public void Dispose()
     {
         Stop();
-        orbs?.Dispose();
+        DisposeAura();
         DisposeBlock();
         if (screen) Object.Destroy(screen.gameObject);
         if (billboardImage)

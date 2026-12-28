@@ -264,6 +264,8 @@ public sealed class CiudadNuevaScenePlayTests
         var fps = player.GetComponent(Gameplay("FPSController"));
         var tutorial = Get("Misión 1 · Pasaje de práctica").GetComponent(Gameplay("CiudadNuevaIntro"));
         var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        // Traffic has its own test: here a car stopped at a crossing would pass for a closed route.
+        Get("Tránsito").SetActive(false);
         // The construction can sit anywhere: its fixed points are relative to the mission root.
         Vector3 At(float x, float y, float z) => mission.transform.TransformPoint(new Vector3(x, y, z));
         mission.GetType().GetField("recordProgress", Private).SetValue(mission, false);
@@ -290,11 +292,15 @@ public sealed class CiudadNuevaScenePlayTests
         var card = Get("Teclas · MUÉVETE");
         Assert.That(card, Is.Not.Null);
         var labels = string.Join(" ", Array.ConvertAll(card.GetComponentsInChildren<MaskableGraphic>(), text => text.GetType().GetProperty("text")?.GetValue(text)));
-        foreach (string key in new[] { "W A S D", "MOUSE", "SHIFT", "ESPACIO", "Corre", "Salta" }) StringAssert.Contains(key, labels);
+        foreach (string key in new[] { "W A S D", "MOUSE", "SHIFT", "ESPACIO", "CORRE", "SALTA" }) StringAssert.Contains(key, labels);
         Assert.That(card.GetComponentInChildren<RawImage>().material.shader.isSupported, Is.True);
+        foreach (var word in card.GetComponentsInChildren<MaskableGraphic>())
+            if (word.GetType().GetProperty("text")?.GetValue(word) is string said)
+                Assert.AreEqual(said == "MUÉVETE" ? "Neutro-Bold SDF" : "SedgwickAveDisplay SDF", ((UnityEngine.Object)word.GetType().GetProperty("font").GetValue(word)).name, said);
         var sheet = card.GetComponentInChildren<RawImage>();
-        // El rectángulo trae aire para la pintura; el papel es lo que mide el material.
-        Assert.That(sheet.material.GetVector("_Size").x * sheet.rectTransform.localScale.x, Is.LessThan(740), "No tapa la pantalla");
+        // El rectángulo trae aire para la pintura; la lata es lo que mide el material.
+        Assert.That(sheet.material.GetVector("_Size").x * sheet.rectTransform.localScale.x, Is.LessThan(830), "No tapa la pantalla");
+        Assert.AreEqual(Vector2.one, sheet.rectTransform.anchorMin, "Arriba a la derecha");
         float tilt = sheet.rectTransform.localEulerAngles.z;
         yield return new WaitForSecondsRealtime(.6f);
         Assert.That(Mathf.Abs(Mathf.DeltaAngle(tilt, sheet.rectTransform.localEulerAngles.z)), Is.GreaterThan(.02f), "La tarjeta sigue viva después de entrar");
@@ -792,7 +798,7 @@ public sealed class CiudadNuevaScenePlayTests
     }
 
     [UnityTest]
-    public IEnumerator SpawningAndPaintingUseTheNeutralLook()
+    public IEnumerator EveryMomentHasItsEmotion()
     {
         yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
         yield return new WaitForSeconds(.5f);
@@ -811,9 +817,25 @@ public sealed class CiudadNuevaScenePlayTests
         foreach (var value in Enum.GetValues(step.FieldType))
         {
             step.SetValue(mission, value);
-            Assert.AreEqual(value.ToString() == "Sign" ? "CreativeFlow" : "Neutral", mood.Invoke(mission, null).ToString(), "Pintando en " + value);
+            Assert.AreEqual("CreativeFlow", mood.Invoke(mission, null).ToString(), "Pintando en " + value);
+        }
+        // Sin la lata: ira al huir, al ser buscado y después de ver la detención; lo demás, neutral.
+        fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
+        foreach (var value in Enum.GetValues(step.FieldType))
+        {
+            step.SetValue(mission, value);
+            bool angry = Array.IndexOf(new[] { "Prime", "Climb", "Evade", "Escape", "Alley", "Ledge" }, value.ToString()) >= 0;
+            Assert.AreEqual(angry ? "Anger" : "Neutral", mood.Invoke(mission, null).ToString(), "En " + value);
         }
         step.SetValue(mission, original);
+        // La detención se ve en blanco y negro.
+        var film = mission.GetType().GetField("sequence", Private).GetValue(mission);
+        var quick = mission.GetType().GetField("quick", Private).GetValue(mission);
+        film.GetType().GetMethod("ShowArrest").Invoke(film, new[] { mission.GetType().GetField("detencion", Private).GetValue(mission), null, quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
+        yield return null;
+        yield return null;
+        Assert.AreEqual("Comic", palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString(), "Mientras se lo llevan");
+        film.GetType().GetMethod("Stop").Invoke(film, null);
     }
 
     [UnityTest]
@@ -1134,11 +1156,47 @@ public sealed class CiudadNuevaScenePlayTests
                 for (int i = 0; i < 2; i++)
                     if (Mathf.Abs((float)surface.GetType().GetMethod("RungNear").Invoke(surface, new object[] { hands[i].position.y }) - hands[i].position.y) < .1f) onRung[i]++;
             }
-            Assert.That((fps.transform.position.y - from) * way / 2, Is.InRange(.7f, 1.4f), "Metros por segundo");
+            Assert.That((fps.transform.position.y - from) * way / 2, Is.InRange(1.4f, 1.8f), "Metros por segundo");
             Assert.That(fps.transform.position.x, Is.EqualTo(0).Within(.1f), "No sube por el medio");
             foreach (int held in onRung) Assert.Greater(held, 50, "La mano pasa más tiempo en el aire que en un peldaño");
         }
         Time.captureDeltaTime = 0;
+    }
+
+    // Las salidas que todavía no llevan a ninguna parte están tapadas por una nube, que lo dice al acercarse y lo repite si se vuelve.
+    [UnityTest]
+    public IEnumerator PaintCloudsCoverTheExitsAndSaySo()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        ((Behaviour)Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"))).enabled = false;
+        var type = Gameplay("NieblaGraffiti");
+        var clouds = UnityEngine.Object.FindObjectsByType(type, FindObjectsSortMode.None);
+        Assert.AreEqual(6, clouds.Length, "Una por salida");
+        foreach (Component cloud in clouds) Assert.IsTrue(cloud.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported);
+        const string card = "Teclas · Aún no puedes ir a este destino...";
+        var exit = (Component)Array.Find(clouds, cloud => cloud.name.EndsWith("Bellavista"));
+        Vector3 front = exit.transform.position - exit.transform.forward * exit.transform.lossyScale.z * .5f, near = new Vector3(front.x, 37, front.z + 6), far = near + Vector3.forward * 30;
+        Assert.That((float)type.GetMethod("Distance").Invoke(exit, new object[] { near }), Is.EqualTo(6).Within(.2f));
+        IEnumerator Stand(Vector3 at, bool said)
+        {
+            for (float end = Time.realtimeSinceStartup + 1.2f; Time.realtimeSinceStartup < end;)
+            {
+                fps.GetType().GetField("canMove").SetValue(fps, true);
+                fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { at, Quaternion.LookRotation(Vector3.back) });
+                yield return null;
+            }
+            Assert.AreEqual(said, Get(card) != null, "A " + type.GetMethod("Distance").Invoke(exit, new object[] { at }) + " m");
+        }
+        yield return Stand(far, false);
+        yield return Stand(near, true);
+        yield return Stand(far, false);
+        yield return Stand(near, true);
+        // Una copia puesta en otra parte avisa igual.
+        yield return Stand(far, false);
+        UnityEngine.Object.Instantiate(exit.gameObject, far + Vector3.forward * 14, Quaternion.identity);
+        yield return Stand(far, true);
     }
 
     // Deslizándose por una cornisa los pies se juntan y se separan, pero no se tocan ni se cruzan.
@@ -1822,7 +1880,11 @@ public sealed class CiudadNuevaScenePlayTests
             var painter = player.GetComponent(Gameplay("GraffitiPainter"));
             Assert.IsFalse(((Behaviour)painter.GetType().GetField("paintText").GetValue(painter)).isActiveAndEnabled, "El aviso antiguo no vuelve: " + card);
             foreach (var word in sheet.GetComponentsInChildren<UnityEngine.UI.MaskableGraphic>())
-                StringAssert.DoesNotContain("ESC", word.GetType().GetProperty("text")?.GetValue(word) as string ?? "");
+            {
+                string said = word.GetType().GetProperty("text")?.GetValue(word) as string ?? "";
+                StringAssert.DoesNotContain("ESC", said);
+                Assert.AreEqual(said.ToUpperInvariant(), said, "En la lata todo va en mayúsculas");
+            }
             if (tool != "Rodillo") StringAssert.Contains("[ESC]", Corner(), card);
             fps.GetType().GetMethod("ExitGraffitiMode").Invoke(fps, null);
             yield return new WaitForSecondsRealtime(.4f);
@@ -2672,18 +2734,63 @@ public sealed class CiudadNuevaScenePlayTests
         clock.SetValue(sequence, 34f);
         yield return new WaitForSeconds(.1f);
         Assert.That(Camera.main.transform.position.x, Is.LessThan(-60), "En cinco segundos ya cruzó el Mapocho");
-        clock.SetValue(sequence, 41.6f);
+        // Al terminar la vuelta, cada barrio de la ciudad tiene pintadas todas sus marcas.
+        clock.SetValue(sequence, 79.5f);
         yield return new WaitForSeconds(.2f);
         int marks = Get("Final · Orbes").transform.childCount, drawn = 0;
-        foreach (var line in Get("Rastro de la ciudad").GetComponentsInChildren<MeshRenderer>()) if (line.name == "Trazo" && line.enabled) drawn++;
-        Assert.That(marks, Is.GreaterThan(40));
-        Assert.AreEqual(marks, drawn, "Todas las marcas llegan antes del fundido");
-        clock.SetValue(sequence, 45.5f);
+        foreach (Transform district in Get("Final · Orbes por barrio").transform) marks += district.childCount;
+        foreach (var line in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            if (line.name == "Trazo" && line.enabled && line.transform.parent.name == "Rastro de la ciudad") drawn++;
+        Assert.That(marks, Is.GreaterThan(150));
+        Assert.AreEqual(marks, drawn, "Todas las marcas llegan antes de escribir");
+        // La frase no aparece hecha: una sola línea sale de una máscara, la escribe por las calles y la cámara la persigue.
+        var phrase = Get("Deja tu huella").transform;
+        var ribbon = phrase.Find("Trazo").GetComponent<MeshRenderer>();
+        var letters = film.GetField("letters", Private).GetValue(sequence);
+        Vector3 Pen(float at) => (Vector3)letters.GetType().GetMethod("Pen").Invoke(letters, new object[] { at });
+        float Moment(string name) => (float)letters.GetType().GetField(name).GetValue(null);
+        const float writes = 80.1f;
+        Assert.IsFalse(ribbon.enabled);
+        float nearest = float.MaxValue;
+        foreach (Transform district in Get("Final · Orbes por barrio").transform)
+            foreach (Transform mark in district) nearest = Mathf.Min(nearest, Vector3.Distance(mark.position, Pen(0)));
+        Assert.That(nearest, Is.LessThan(2), "La línea sale de una marca ya pintada");
+        for (float at = 0; at < Moment("Ends"); at += .02f)
+            Assert.That(Vector3.Distance(Pen(at), Pen(at + .02f)), Is.LessThan(6), "No se levanta ni salta a los " + at);
+        int lost = 0;
+        for (float at = .2f; at < Moment("SecondEnds"); at += .4f)
+        {
+            clock.SetValue(sequence, writes + at);
+            yield return new WaitForSeconds(.05f);
+            Assert.IsTrue(ribbon.enabled);
+            var pen = phrase.Find("Orbe");
+            Assert.IsTrue(pen.gameObject.activeSelf, "Escribe a los " + at);
+            var seen = Camera.main.WorldToViewportPoint(pen.position);
+            Assert.That(seen.z, Is.GreaterThan(0), "La cámara va detrás a los " + at);
+            // Cuando un trazo vuelve hacia la cámara la punta le pasa un instante por debajo.
+            if (seen.x < 0 || seen.x > 1 || seen.y < .089f || seen.y > .911f) lost++;
+            if (at > 3) Assert.That(Vector3.Distance(pen.position, Camera.main.transform.position), Is.InRange(20, 130), "La persigue de cerca a los " + at);
+            Assert.IsFalse(Physics.CheckSphere(Camera.main.transform.position, 3, ~4, QueryTriggerInteraction.Ignore), "No atraviesa edificios a los " + at);
+        }
+        Assert.That(lost, Is.LessThan(4), "La cámara no pierde la punta");
+        // Desde el cielo se lee la frase completa, entre las dos franjas negras.
+        clock.SetValue(sequence, 124f);
+        yield return new WaitForSeconds(.2f);
+        Assert.That(Camera.main.transform.forward.y, Is.LessThan(-.99f), "Mira derecho hacia abajo");
+        foreach (var (from, to) in new[] { (Moment("FirstStarts"), Moment("FirstEnds")), (Moment("SecondStarts"), Moment("SecondEnds")) })
+            for (float at = from; at <= to; at += .1f)
+            {
+                var seen = Camera.main.WorldToViewportPoint(Pen(at));
+                Assert.That(seen.x, Is.InRange(0f, 1f));
+                Assert.That(seen.y, Is.InRange(.089f, .911f));
+            }
+        clock.SetValue(sequence, 127.9f);
         for (float end = Time.time + 2; Time.time < end && !(bool)job.GetProperty("Finished").GetValue(mission);) yield return null;
         Assert.IsTrue((bool)job.GetProperty("Finished").GetValue(mission), "Termina en negro");
         Assert.That(((UnityEngine.UI.Image)film.GetField("shutter", Private).GetValue(sequence)).color, Is.EqualTo(Color.black));
         yield return null;
         Assert.IsNull(Get("Rastro de la ciudad"), "Los orbes se limpian");
+        Assert.IsNull(Get("Deja tu huella"));
         for (float end = Time.realtimeSinceStartup + 20; Time.realtimeSinceStartup < end && SceneManager.GetActiveScene().name != "MainMenu_FlowState";) yield return null;
         Assert.AreEqual("MainMenu_FlowState", SceneManager.GetActiveScene().name, "Del negro se vuelve al menú");
     }

@@ -133,7 +133,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             {
                 // En la obra, moverse, mirar, correr y saltar van juntos en una sola tarjeta.
                 sprintShown = true;
-                keys = obra.KeyCard("MUÉVETE","[W A S D]  Camina     [MOUSE]  Mira     [SHIFT]  Corre     [ESPACIO]  Salta",ObraFicha.Paper,7.5f);
+                keys = obra.KeyCard("MUÉVETE","[W A S D]  Camina     [MOUSE]  Mira     [SHIFT]  Corre     [ESPACIO]  Salta",7.5f);
             }
             else presentation.ShowMovement();
         }

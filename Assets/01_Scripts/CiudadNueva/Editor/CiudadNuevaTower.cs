@@ -53,7 +53,7 @@ public static partial class CiudadNuevaLayout
         Panel("CN_A04_ExposeWhiteStrip",P(-176.6f,WorkHeight+2.58f,z),12.7f,5.2f,"BLK_Concreto");
         Label("R I E L",P(-191.6f,WorkHeight+2.61f,z+.125f),3.8f,15,180,true,new Color(.23f,.055f,.20f));
         Label("R I E L",P(-191.4f,WorkHeight+2.78f,z+.136f),3.55f,15,180,true,new Color(.97f,.73f,.32f));
-        Label("SANTIAGO   •   93",P(-191,WorkHeight+.76f,z+.145f),.52f,6);
+        Label("SANTIAGO   •   99",P(-191,WorkHeight+.76f,z+.145f),.52f,6);
         Label("FS  //",P(-177,WorkHeight+2.1f,z+.14f),1.7f,8,180,true,new Color(.3f,.29f,.28f));
         Box("CN_A04_FalseSignatureInspection",P(-171.2f,WorkHeight+.90f,-1195.9f),P(1.15f,1.8f,.7f),"BLK_Madera");
         Box("CN_A04_ArtworkConfirmation",P(-201.2f,WorkHeight+1.04f,-1188.6f),P(2,2.08f,.64f),"BLK_Oxido");
@@ -80,7 +80,7 @@ public static partial class CiudadNuevaLayout
         // East side of the square faces the bridge. Murals at the kiosk and here are distinct.
         Box("Mural de los oficios",P(-176.2f,38.11f,-1168.0f),P(14.8f,5.76f,.46f),"BLK_Oxido");
         Label("EL BARRIO",P(-176.2f,38.7f,-1167.72f),2.0f,13.8f,180,true);
-        Label("SE HACE A MANO  /  RIEL 93",P(-176.2f,36.56f,-1167.72f),.61f,13.8f);
+        Label("SE HACE A MANO  /  RIEL 99",P(-176.2f,36.56f,-1167.72f),.61f,13.8f);
         Box("CN_A06_MuralErasure",P(-176.2f,38.11f,-1167.6f),P(14.89f,5.76f,.13f),"BLK_Concreto",null,false);
         var operation=Node("CN_A06_CleanupOperation",zone,Vector3.zero);
         zone=operation;

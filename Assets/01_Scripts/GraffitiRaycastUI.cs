@@ -137,7 +137,7 @@ public class GraffitiRaycastUI : MonoBehaviour
         if (wanted && card == null && cardPause > .12f && cardRest <= 0f)
         {
             var lettering = GraffitiBackpack.Lettering;
-            card = new FichaTeclas("MURO LIBRE", "[" + interactKey + "]  Pinta", ObraFicha.Paper, float.PositiveInfinity,
+            card = new FichaTeclas("MURO LIBRE", "[" + interactKey + "]  Pinta", float.PositiveInfinity,
                 quick && quick.cardTitle ? quick.cardTitle : lettering.TitleFont, quick && quick.cardText ? quick.cardText : lettering.TextFont);
             card.Say("Dale color");
         }

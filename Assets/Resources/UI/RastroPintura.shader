@@ -33,6 +33,8 @@ Shader "FLOWSTATE/RastroPintura"
             half _Residue;
             // 1 = máscara lisa, sin rayo ni chorreados: para verla de lejos en toda la ciudad.
             half _Plain;
+            // 1 = línea de la frase: conserva todo su cuerpo en vez de adelgazar y secarse.
+            half _Body;
             // Largo del trazo en tramos de 20 m, para que el grano no se estire.
             float _Span;
             // Giro de la máscara en la pared: los chorreados caen derechos igual.
@@ -78,11 +80,11 @@ Shader "FLOWSTATE/RastroPintura"
                 float dust=seed(floor(p*float2(12,15)));
                 float grain=noise(p*3.9)-.5;
                 float cloud=noise(p)+.48*noise(p*2.3);
-                float d=y-.12*sin(13*q-t*1.9)-.10*(cloud-.7);
+                float d=y-(.12*sin(13*q-t*1.9)+.10*(cloud-.7))*(1-.75*_Body);
                 float head=exp2(-abs(lag)*26);
                 float aa=clamp(fwidth(d)*.62,.012,.12);
-                float width=(.16+.054*sin(28*q-t*4)+.06*cloud+.094*head)
-                            *(1-smoothstep(.15,.78,lag));
+                float width=(.16+.054*sin(28*q-t*4)*(1-.6*_Body)+.06*cloud+.094*head)
+                            *(1-smoothstep(.15,.78,lag)*(1-_Body))+.17*_Body;
                 float edge=abs(d)+.068*grain+.038*(dust-.5)-width;
                 float fill=1-smoothstep(-aa,aa,edge);
                 float key=1-smoothstep(.041,.041+aa,edge);
@@ -92,7 +94,7 @@ Shader "FLOWSTATE/RastroPintura"
                 float streak=abs(d+.087+.039*sin(14*q-t*2))+.026*grain;
                 float glint=(1-smoothstep(.013,.031+aa,streak))*smoothstep(.31,.69,cloud);
                 float gaps=smoothstep(.18,.62,lag);
-                float wet=1-smoothstep(.11,.64,lag+grain*.18);
+                float wet=max(_Body,1-smoothstep(.11,.64,lag+grain*.18));
                 float dots=spray(float2(q*70-t*3,y*11))+.67*spray(float2(q*137-t*6,y*17));
                 float haze=saturate((.96-abs(d))*cloud);
                 float sprayAlpha=haze*(.21+dust*.32+dots*1.64+head*.35);

@@ -81,7 +81,7 @@ public partial class FPSController
     enum Act { Ground, Hang, Stand, Paint, Vault, TopOut, Climb, Roll, Leap, Fall, Crouch, Other }
 
     ObraActor figure;
-    ObraActor.Reel hangReel, shimmyReel, hopReel, hopUpReel, overReel, vaultReel;
+    ObraActor.Reel hangReel, shimmyReel, hopReel, hopUpReel, overReel, vaultReel, climbReel;
     Act lastAct;
     bool driving;
 
@@ -102,6 +102,7 @@ public partial class FPSController
         hopUpReel = figure.Load(clips.hopUp);
         overReel = figure.Load(clips.climbOver);
         vaultReel = figure.Load(clips.vault);
+        climbReel = figure.Load(clips.climbUp);
     }
 
     void PoseBody(float dt)
@@ -450,8 +451,8 @@ public partial class FPSController
         climbVelocity = gripFresh ? Vector3.zero : Vector3.Lerp(climbVelocity,moved,1-Mathf.Exp(-dt/.05f));
     }
 
-    // Con cue, el pie sale junto con su mano en vez de esperar a quedarse atrás. Un hold no se elige: es ese peldaño.
-    Vector3 Take(int i, Vector3 home, float slack, float seconds, float lift, float dt, bool cue = false, bool hold = false)
+    // Con cue, el pie sale junto con su mano en vez de esperar a quedarse atrás.
+    Vector3 Take(int i, Vector3 home, float slack, float seconds, float lift, float dt, bool cue = false)
     {
         ref var grip = ref grips[i];
         if (gripFresh || (grip.at-home).sqrMagnitude > 1.2f) grip = new Grip { from = home, at = home, t = 1 };
@@ -459,7 +460,7 @@ public partial class FPSController
         {
             grip.t = Mathf.Min(1,grip.t+dt/seconds);
             // Cae adelante de su sitio, para que el cuerpo lo alcance. Apunta mientras va por el aire: si el cuerpo frena a mitad de paso, no pisa de más.
-            var goal = hold ? home : home+Vector3.ClampMagnitude(climbVelocity*(seconds*(1-grip.t)),.45f)+Vector3.ClampMagnitude(climbVelocity,1)*slack*.8f;
+            var goal = home+Vector3.ClampMagnitude(climbVelocity*(seconds*(1-grip.t)),.45f)+Vector3.ClampMagnitude(climbVelocity,1)*slack*.8f;
             grip.at = Vector3.Lerp(grip.from,goal,SmoothStep01(grip.t));
         }
         else if (grips[i^1].t > .72f && (grip.at-home).magnitude > (cue ? slack*.25f : slack))
@@ -497,27 +498,14 @@ public partial class FPSController
         RefreshGrips(dt);
         wallDepth = GetClimbSurfaceOffset();
         if (Physics.Raycast(transform.position,transform.forward,out var face,1.6f,movementCollisionMask | parkourMask,QueryTriggerInteraction.Ignore) && !IsSelf(face.collider)) wallDepth = face.distance;
+        if (!climbAllowSideways && climbReel != null && climbCollider.GetComponentInParent<ClimbableSurface>() is { } ladder) { PoseLadder(ladder,dt); return; }
         float pace = Mathf.Clamp01(climbVelocity.magnitude/1.6f), seconds = Mathf.Lerp(.34f,.21f,pace), side = Vector3.Dot(climbVelocity,transform.right), rise = climbVelocity.y;
         // Quieto descansa sobre una pierna casi estirada, con el otro pie más arriba; en marcha los dos dan el mismo paso.
         float apart = .13f*(1-pace), slack = Mathf.Lerp(.07f,.22f,pace);
-        // En una escala el pie entra sobre el peldaño. En un muro sólo se apoya la punta.
-        bool rungs = !climbAllowSideways;
-        float gap = rungs ? .22f : .36f, tread = (rungs ? .46f : .48f)-.09f*Mathf.Clamp01(-rise);
+        const float gap = .36f;
+        float tread = .48f-.09f*Mathf.Clamp01(-rise);
         Vector3 leftHold = OnWall(-.34f,2.43f+apart*.7f,.06f), rightHold = OnWall(.34f,2.43f-apart*.7f,.06f);
-        if (rungs && climbCollider.GetComponentInParent<ClimbableSurface>() is { } ladder)
-        {
-            // Una mano llega primero a cada peldaño y la otra la alcanza: medio peldaño de diferencia entre las dos.
-            seconds = .3f;
-            slack = .26f;
-            // Descansa con el pie izquierdo arriba: así el que sale primero, subiendo o bajando, es el contrario a la mano.
-            apart = -apart;
-            // Más arriba el brazo no llega: sólo apunta más alto lo que el cuerpo va a subir mientras la mano viaja.
-            float ahead = figure.Root.position.y+2.25f+Mathf.Max(0,rise)*seconds, half = ladder.rungGap*.25f;
-            leftHold.y = ladder.RungNear(ahead+half)-.03f;
-            rightHold.y = ladder.RungNear(ahead-half)-.03f;
-        }
-        Vector3 left = Take(0,leftHold,slack,seconds,.14f,dt,false,rungs), right = Take(1,rightHold,slack,seconds,.14f,dt,false,rungs);
-        if (rungs) seconds = .35f;
+        Vector3 left = Take(0,leftHold,slack,seconds,.14f,dt), right = Take(1,rightHold,slack,seconds,.14f,dt);
         Vector3 leftHome = OnWall(-.18f,tread-apart,gap), rightHome = OnWall(.18f,tread+apart,gap);
         // Sale el pie más atrasado: si partiera el que ya está bien puesto, la otra pierna se doblaría esperándolo.
         bool leftFirst = (grips[2].at-leftHome).sqrMagnitude > (grips[3].at-rightHome).sqrMagnitude;
@@ -537,11 +525,78 @@ public partial class FPSController
             figure.Grab(i,i == 0 ? left : right,transform.right*(half*.5f)-Vector3.up-transform.forward*.25f);
             figure.Hand(i,Vector3.up+transform.right*(half*.25f)+transform.forward*.12f,-transform.forward+Vector3.up*.2f,18+14*held,.4f+.6f*held);
             var leg = i == 0 ? figure.leftLeg : figure.rightLeg;
-            Knee(leg,i == 0 ? leftFoot : rightFoot,half,wallDepth+(rungs ? .15f : 0));
+            Knee(leg,i == 0 ? leftFoot : rightFoot,half,wallDepth);
             // En el aire la punta cae; al estirarse la pierna, empuja con ella.
             float stretched = Mathf.InverseLerp(.9f,1.01f,Vector3.Distance(leg[0].position,leg[2].position));
-            leg[2].rotation = Quaternion.AngleAxis(half*7,Vector3.up)*Quaternion.AngleAxis(-Mathf.Lerp(rungs ? 4 : 14,-18,Mathf.Max(swing,stretched*.7f)),transform.right)*figure.Sole(i);
+            leg[2].rotation = Quaternion.AngleAxis(half*7,Vector3.up)*Quaternion.AngleAxis(-Mathf.Lerp(14,-18,Mathf.Max(swing,stretched*.7f)),transform.right)*figure.Sole(i);
         }
+    }
+
+    // ---- Escala: el cuerpo entero del clip de trepar, y manos y pies en los peldaños. Cada uno sube de a dos y los demás esperan: mano derecha, pie izquierdo,
+    // mano izquierda, pie derecho. Todo sale de cuántos peldaños lleva subidos, así que al bajar es la misma película hacia atrás.
+    // Medidas en peldaños: cada uno es media vuelta del clip, y la otra media es la misma en espejo.
+    const float LadderReach = .385f, LadderRest = .55f, HandOff = .9f, HandOn = 1.54f, FootOff = .55f, FootOn = 1.45f;
+    float ladderLag, ladderLagSpeed, ladderStill;
+
+    void PoseLadder(ClimbableSurface ladder, float dt)
+    {
+        float counted = ladder.Count(figure.Root.position.y+LadderReach);
+        // Quieto, se acomoda donde los cuatro apoyos quedan puestos; al seguir, vuelve de a poco.
+        bool moving = climbInput != 0;
+        float settle = Mathf.Round(counted-LadderRest)+LadderRest-counted;
+        if (gripFresh) (ladderLag,ladderLagSpeed,ladderStill) = (settle,0,1);
+        ladderLag = Mathf.SmoothDamp(ladderLag,moving ? 0 : settle,ref ladderLagSpeed,moving ? .3f : .13f,9,dt);
+        ladderStill = Mathf.MoveTowards(ladderStill,moving ? 0 : 1,dt/.2f);
+        float at = counted+ladderLag, half = at-.75f, along = half-Mathf.Floor(half);
+        bool mirrored = (Mathf.FloorToInt(half)&1) != 0;
+        float breath = ladderStill*Mathf.Sin(Time.time*2.1f);
+
+        // La costura entre una media vuelta y la siguiente se funde.
+        float seam = SmoothStep01(Mathf.InverseLerp(.8f,1,along));
+        figure.Show(climbReel,LadderClip(along),mirrored,1);
+        var hips = climbReel.At(0,LadderClip(along),mirrored);
+        if (mirrored) hips.x -= .14f; else hips.x += .14f;
+        if (seam > 0)
+        {
+            figure.Show(climbReel,LadderClip(along-1),!mirrored,seam);
+            var next = climbReel.At(0,LadderClip(along-1),!mirrored);
+            next.x += mirrored ? .14f : -.14f;
+            hips = Vector3.Lerp(hips,next,seam);
+        }
+        const float scale = ObraActor.PlayerScale;
+        figure.Hips.position = figure.Root.position+transform.right*(hips.x*scale*.8f)+transform.forward*(wallDepth-.12f+(hips.z-.16f)*scale)
+            +Vector3.up*((.97f+(hips.y-.97f)*.55f)*scale-.13f+ladderLag*ladder.rungGap+.012f*breath);
+
+        for (int i = 0; i < 2; i++)
+        {
+            float side = i == 0 ? -1 : 1;
+            var foot = Rung(ladder,at,1-i,FootOff,FootOn,1,out float step);
+            var hand = Rung(ladder,at,i,HandOff,HandOn,4,out float reach);
+            var leg = i == 0 ? figure.leftLeg : figure.rightLeg;
+            foot += transform.right*(side*.17f)+Vector3.up*.12f-transform.forward*(.2f+.2f*step);
+            ObraActor.Reach(leg,foot,figure.Bend(i,false)+transform.forward*.2f);
+            leg[2].rotation = Quaternion.AngleAxis(side*7,Vector3.up)*Quaternion.AngleAxis(24*step-6,transform.right)*figure.Sole(i);
+            hand += transform.right*(side*.27f)-Vector3.up*.03f-transform.forward*(.05f+.2f*reach);
+            figure.Grab(i,hand,figure.Bend(i,true)-Vector3.up*.2f);
+            figure.Hand(i,Vector3.up+transform.right*(side*.2f)+transform.forward*.12f,-transform.forward+Vector3.up*.2f,18+14*(1-reach),.4f+.6f*(1-reach));
+        }
+    }
+
+    // Segundos del clip en cada punto de la media vuelta: suelta la mano, la lleva arriba, se toma y tira.
+    static float LadderClip(float along) =>
+        along < .15f ? .92f+along*1.53f : along < .45f ? Mathf.Lerp(1.15f,1.42f,(along-.15f)/.3f) : along < .79f ? Mathf.Lerp(1.42f,1.7f,(along-.45f)/.34f) : 1.7f+(along-.79f)*1.05f;
+
+    // Dónde va ese apoyo: quieto en un peldaño, o en el aire hacia el de dos más arriba. air: 0 apoyado, 1 a medio camino.
+    Vector3 Rung(ClimbableSurface ladder, float at, int turn, float off, float on, int above, out float air)
+    {
+        float since = at-turn+1-off;
+        int round = Mathf.FloorToInt(since*.5f)*2;
+        float way = Mathf.Clamp01((since-round)/(on-off));
+        // Si se detiene con uno en el aire, lo apoya en el más cercano.
+        way = Mathf.Lerp(way,Mathf.Round(way),SmoothStep01(ladderStill));
+        air = Mathf.Sin(way*Mathf.PI);
+        int from = round+turn+above-2;
+        return new Vector3(transform.position.x,Mathf.Lerp(ladder.Height(from),ladder.Height(from+2),SmoothStep01(way)),transform.position.z)+transform.forward*wallDepth;
     }
 
     // ---- Colgado: la pose y las ventanas en que las manos sueltan y vuelven a tomar el borde.

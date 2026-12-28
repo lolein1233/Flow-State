@@ -110,7 +110,7 @@ internal sealed partial class ObraSequence
         Stripe(page,0,0,784,980,paper);
         Rule(465,3);
         Type("SANTIAGO DE CHILE",-267,445,196,18,bodyType,black,left);
-        Type("MIÉRCOLES 6 DE ABRIL DE 1994",0,445,332,18,bodyType,black);
+        Type("MARTES 6 DE ABRIL DE 1999",0,445,332,18,bodyType,black);
         Type("AÑO VI  NÚM. 1.824",267,445,196,18,bodyType,black,right);
         Stripe(page,-80,350,570,150,red);
         Type("LA CALLE",-80,350,545,140,titles,paper).characterSpacing=3;

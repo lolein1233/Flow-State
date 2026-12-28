@@ -23,8 +23,8 @@ public sealed partial class ObraMission
     FichaTeclas keyCard;
     Step cardStep;
 
-    internal FichaTeclas KeyCard(string titulo, string teclas, Color32 tono, float segundos) =>
-        new(titulo,teclas,tono,segundos,letraRotulos ? letraRotulos : TextFont,CardFont);
+    internal FichaTeclas KeyCard(string titulo, string teclas, float segundos) =>
+        new(titulo,teclas,segundos,letraRotulos ? letraRotulos : TextFont,CardFont);
 
     // Cómo pedir el rastro: una sola vez, después de los movimientos. Si la mochila se tomó antes, al salir a la calle.
     bool trailTaught;
@@ -32,7 +32,7 @@ public sealed partial class ObraMission
     {
         if (trailTaught) return null;
         trailTaught = true;
-        return KeyCard("RASTRO","[V]  Marca el objetivo",ObraFicha.Paper,6);
+        return KeyCard("RASTRO","[V]  Marca el objetivo",6);
     }
 
     // Una vez cada una: al salir a la calle, el rastro; al llegar a la zona vigilada, cómo esconderse.
@@ -42,7 +42,7 @@ public sealed partial class ObraMission
         {
             cardStep = CurrentStep;
             keyCard?.Dispose();
-            keyCard = CurrentStep == Step.Approach ? TrailCard() : CurrentStep == Step.Stealth ? KeyCard("SIGILO","[CTRL]  Agáchate     [SHIFT]  Apura     [X]  Escucha",ObraFicha.Mint,6.5f) : null;
+            keyCard = CurrentStep == Step.Approach ? TrailCard() : CurrentStep == Step.Stealth ? KeyCard("SIGILO","[CTRL]  Agáchate     [SHIFT]  Apura     [X]  Escucha",6.5f) : null;
         }
         if (keyCard != null && !keyCard.Tick(PauseMenuController.GameplayInputBlocked || GraffitiBackpack.InputBlocked || sequence.Playing || Picking || quick.BookOpen)) keyCard = null;
     }

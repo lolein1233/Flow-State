@@ -136,20 +136,25 @@ public sealed partial class ObraMission
         return true;
     }
 
+    // Con la lata en la mano, flow máximo. Huyendo o mientras lo buscan, ira. Cuando se llevan al otro grafitero, cómic en blanco y negro,
+    // y de ahí sigue con rabia hasta llegar a la azotea. Todo lo demás, neutral.
     FlowEmotion Mood()
     {
-        // Pintar siempre se ve en neutral; sólo el cartel de la azotea tiene su propio clímax.
-        if (player.IsGraffitiMode() && CurrentStep != Step.Sign) return FlowEmotion.Neutral;
+        if (sequence.WitnessingArrest) return FlowEmotion.Comic;
+        if (player.IsGraffitiMode()) return FlowEmotion.CreativeFlow;
         switch (CurrentStep)
         {
-            case Step.Sign: return FlowEmotion.CreativeFlow;
-            case Step.Escape when AtMural: return FlowEmotion.Neutral;
+            // La pieza terminada y la película que la muestra.
+            case Step.Sign when billboardComplete: return FlowEmotion.CreativeFlow;
+            case Step.Stealth when WorkerIsAlerted() || sneakGrace > 0:
+            case Step.Climb when adrenaline > 0 || reprieve > 2.4f:
+            case Step.Prime when adrenaline > 0 || reprieve > 2.4f:
+            case Step.Leave when sequence.Spotting:
+            case Step.Evade when !atGroundAfterSign:
+            case Step.Explore when sequence.ShowSweep:
             case Step.Escape:
-            case Step.Evade: return atGroundAfterSign && CurrentStep == Step.Evade ? FlowEmotion.Neutral : FlowEmotion.Anger;
-            case Step.Explore: return sequence.ShowSweep ? FlowEmotion.Anger : FlowEmotion.Neutral;
-            case Step.Stealth when WorkerIsAlerted(): return FlowEmotion.Anger;
-            case Step.Climb when adrenaline > 0:
-            case Step.Prime when adrenaline > 0: return FlowEmotion.Anger;
+            case Step.Alley:
+            case Step.Ledge: return FlowEmotion.Anger;
             default: return FlowEmotion.Neutral;
         }
     }

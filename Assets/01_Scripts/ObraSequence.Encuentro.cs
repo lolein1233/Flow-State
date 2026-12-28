@@ -17,20 +17,14 @@ internal sealed partial class ObraSequence
     // Dónde queda cada guardia cuando el jugador retoma el control.
     public static Vector3 ChaseStart(Transform corner, int guard) => corner.TransformPoint(GuardRun[guard][2]);
 
-    public void ShowEncounter(Transform corner, Transform control, AudioClip alarm)
+    public void ShowEncounter(Transform corner, Transform control)
     {
         if (Playing) return;
         if (!screen) BuildOverlay();
-        whistle = alarm;
         ending = 7;
-        official = paused = secondShot = false;
-        beats = 0;
+        official = secondShot = false;
         LockShot();
-        dialogue = Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle = FontStyles.Bold;
-        dialogue.outlineWidth = .25f;
-        dialogue.outlineColor = Color.black;
-        dialogue.text = "";
+        Subtitle();
 
         stage = new GameObject("Encuentro con los guardias").transform;
         stage.SetPositionAndRotation(corner.position,corner.rotation);
@@ -68,7 +62,6 @@ internal sealed partial class ObraSequence
     {
         float t = time;
         Meet(t);
-        if (beats == 0 && t > Spotted+.12f) { beats = 1; if (whistle) sound.PlayOneShot(whistle,.55f); }
         dialogue.text = t < Spotted+.1f ? "" : t < Bolt ? "<color=#FF9B54>OBRERO</color>   ¡Oye, cabro! ¿Qué haces aquí?" : "<color=#FF9B54>OBRERO</color>   ¡Se arranca! ¡Agárralo!";
         GuardFaces(t);
         void Film(Vector3 from, Vector3 to, Vector3 look, float lens, float start, float end) =>
@@ -98,32 +91,50 @@ internal sealed partial class ObraSequence
     {
         if (t < Spotted)
         {
-            float u = Part(t,0,Spotted);
+            // Llega al trote y al asomarse ya viene frenando.
+            const float pace = 4.3f, brake = .55f;
+            float u = Part(t,0,Spotted), slow = Mathf.Max(0,t-(Spotted-brake));
             var from = new Vector3(-4.4f,0,-1.6f);
-            maikol.Place(On(from.x*(1-u),0,from.z*(1-u)),Yaw(Mathf.Lerp(Mathf.Atan2(-from.x,-from.z)*Mathf.Rad2Deg,8,Ease(u*2-1))));
-            maikol.Walk(3.4f);
-            maikol.Lean(8,2);
+            float left = Mathf.Max(0,pace*(Spotted-t)-pace*.5f*brake+pace*slow*slow/(2*brake))/from.magnitude;
+            maikol.Place(On(from.x*left,0,from.z*left),Yaw(Mathf.Lerp(Mathf.Atan2(-from.x,-from.z)*Mathf.Rad2Deg,8,Ease(u*2-1))));
+            maikol.Walk(Mathf.Lerp(pace,.6f,slow/brake));
+            maikol.Lean(Mathf.Lerp(9,-3,slow/brake),2);
+            maikol.Twist(0,14*Ease(Part(t,.7f,1.1f)));
         }
         else if (t < Bolt)
         {
-            // Frena en seco, se echa atrás y busca por dónde salir.
-            float shock = Part(t,Spotted+.05f,Spotted+.3f), turn = Ease(Part(t,Bolt-.35f,Bolt));
-            var stand = Pose.Stand;
-            var startled = stand; startled.hips = new(0,1.12f,-.2f); startled.bend = -9; startled.nod = -4; startled.left = new(-.62f,1.72f,.5f); startled.right = new(.58f,1.85f,.42f);
-            startled.leftFoot = new(-.24f,.24f,.42f); startled.rightFoot = new(.24f,.24f,-.44f);
-            var ready = startled; ready.hips = new(0,1,-.05f); ready.bend = 20; ready.twist = -34; ready.left = new(-.6f,1.35f,-.25f); ready.right = new(.35f,1.5f,.6f);
-            maikol.Place(On(0,0,0),Yaw(Mathf.Lerp(8,-62,turn)));
-            maikol.Take(shock < 1 ? Pose.Lerp(stand,startled,shock) : Pose.Lerp(startled,ready,Part(t,Bolt-.45f,Bolt)));
+            // Se encoge del susto, salta hacia atrás con los brazos abiertos, busca por dónde salir y toma impulso.
+            Pose Shock(float at)
+            {
+                var stop = Pose.Stand; stop.hips = new(0,1.24f,.08f); stop.bend = 8; stop.leftFoot = new(-.19f,.24f,.3f); stop.rightFoot = new(.2f,.24f,-.24f); stop.left = new(-.42f,1.32f,-.16f); stop.right = new(.4f,1.4f,.38f);
+                var duck = stop; duck.hips = new(0,1.04f,-.02f); duck.bend = 25; duck.nod = 6; duck.left = new(-.3f,1.5f,.42f); duck.right = new(.3f,1.56f,.44f); duck.grip = 40;
+                var fling = stop; fling.hips = new(0,1.2f,-.33f); fling.bend = -15; fling.nod = -10; fling.left = new(-.84f,1.86f,.2f); fling.right = new(.8f,2.04f,.16f); fling.leftFoot = new(-.27f,.24f,.36f); fling.rightFoot = new(.27f,.24f,-.6f); fling.grip = -10;
+                var brace = fling; brace.hips = new(0,1.1f,-.2f); brace.bend = 3; brace.nod = -2; brace.left = new(-.56f,1.56f,.46f); brace.right = new(.52f,1.68f,.46f); brace.grip = 14;
+                var coil = brace; coil.hips = new(0,.98f,-.12f); coil.bend = 30; coil.twist = 22; coil.nod = -14; coil.left = new(-.4f,1.35f,.5f); coil.right = new(.55f,1.25f,-.3f); coil.grip = 45;
+                var push = coil; push.hips = new(0,1.06f,.14f); push.bend = 26; push.twist = -26; push.left = new(-.5f,1.3f,-.42f); push.right = new(.34f,1.56f,.62f); push.leftFoot = new(-.2f,.24f,.42f); push.rightFoot = new(.24f,.24f,-.5f);
+                // Respira agitado mientras lo alumbran.
+                float breath = Mathf.Sin(at*13)*Part(at,Spotted+.5f,Spotted+.8f);
+                brace.hips.y += .018f*breath; brace.bend += 2.2f*breath; brace.left.y += .03f*breath; brace.right.y += .03f*breath;
+                return ObraActor.Track(at,(Spotted,stop),(Spotted+.14f,duck),(Spotted+.36f,fling),(Spotted+.66f,brace),(Bolt-.4f,brace),(Bolt-.16f,coil),(Bolt+.02f,push));
+            }
+            maikol.Place(On(0,0,0),Yaw(Mathf.Lerp(8,-62,Ease(Part(t,Bolt-.32f,Bolt)))));
+            maikol.Act(Shock,t);
+            // De un guardia al otro, y después a la salida.
+            maikol.Twist(0,-16*Ease(Part(t,Fright-.2f,Fright+.05f))+40*Ease(Part(t,Fright+.12f,Fright+.27f))-66*Ease(Part(t,Fright+.32f,Fright+.48f)));
         }
         else
         {
             // Acelera los primeros pasos y ya va a toda carrera cuando se retoma el control.
             float length = getaway.magnitude, left = player.sprintSpeed*(MeetSeconds-t), u = Mathf.Clamp01(1-left/length);
             u = Mathf.Max(u,.09f*Ease(Part(t,Bolt,Bolt+.45f)));
+            float drive = 1-Ease(Part(t,Bolt,Bolt+.8f));
             maikol.Place(On(getaway.x*u,0,getaway.z*u),Yaw(Mathf.Atan2(getaway.x,getaway.z)*Mathf.Rad2Deg));
             maikol.Walk(player.sprintSpeed);
-            maikol.Lean(16,-9);
+            maikol.Lean(16+16*drive,-9-10*drive);
+            // Mira una vez por sobre el hombro.
+            maikol.Twist(0,48*Ease(Part(t,3.15f,3.35f))*(1-Ease(Part(t,3.6f,3.8f))));
         }
+        maikol.Settle(t < Spotted ? 0 : t < Bolt ? 1 : 2);
 
         for (int i = 0; i < 2; i++)
         {
@@ -132,12 +143,28 @@ internal sealed partial class ObraSequence
             float seen = Ease(Part(t,Spotted-.1f*i,Spotted+.25f)), side = i == 0 ? 1 : -1;
             if (t < Bolt+.15f*i)
             {
-                // Conversando con la linterna baja; al verlo, los dos lo alumbran y uno lo señala.
+                // Conversando con la linterna baja; al verlo saltan, lo alumbran y uno lo señala.
                 guard.Place(On(run[0].x,0,run[0].z),Yaw(Mathf.Lerp(180+58*side,180+7*side,seen)));
-                var rest = Pose.Stand; rest.right = new(.42f,1.5f,.42f); rest.hips.y += .015f*Mathf.Sin(t*3+i);
-                var alert = Pose.Stand; alert.hips = new(0,1.2f,.1f); alert.bend = 10; alert.right = new(.3f,1.95f,.62f); alert.leftFoot = new(-.2f,.24f,.36f); alert.rightFoot = new(.2f,.24f,-.34f);
-                alert.left = i == 0 ? new(-.18f,2.05f,.95f) : new(-.5f,1.7f,.35f);
-                guard.Take(Pose.Lerp(rest,alert,seen));
+                float late = Spotted-.1f*i, phase = i*2.3f;
+                Pose Watch(float at)
+                {
+                    float sway = Mathf.Sin(at*2.2f+phase);
+                    var rest = Pose.Stand; rest.hips += new Vector3(.055f*sway,-.015f+.012f*Mathf.Sin(at*4.4f+phase),0); rest.twist = 5*sway; rest.right = new(.42f,1.42f,.42f); rest.nod = 3+4*Mathf.Sin(at*5.1f+phase);
+                    // Uno cuenta algo con la mano; el otro escucha con la suya en la cintura.
+                    rest.left = i == 0 ? new(-.34f+.06f*Mathf.Sin(at*4.7f),1.62f+.1f*Mathf.Sin(at*7.3f),.5f) : new(-.4f,1.34f,.1f);
+                    var jolt = rest; jolt.hips = new(0,1.21f,-.12f); jolt.bend = -9; jolt.nod = -7; jolt.right = new(.4f,1.66f,.4f); jolt.left = new(-.46f,1.72f,.34f);
+                    var alert = Pose.Stand; alert.hips = new(0,1.16f,.2f); alert.bend = 15; alert.nod = -8; alert.right = new(.3f,1.95f,.62f); alert.leftFoot = new(-.22f,.24f,.46f); alert.rightFoot = new(.22f,.24f,-.36f); alert.grip = 20;
+                    alert.left = i == 0 ? new(-.16f,2.04f,1) : new(-.56f,1.6f,.5f); alert.twist = i == 0 ? 14 : -6;
+                    // Cada grito le sacude el cuerpo.
+                    float shout = Mathf.Max(0,Mathf.Sin((at-Spotted)*8.5f))*Part(at,late+.4f,late+.6f);
+                    var hold = alert; hold.hips = new(0,1.2f,.12f); hold.bend = 9+4*shout; hold.left.y -= .05f*shout; hold.left.z -= .08f;
+                    var crouch = hold; crouch.hips = new(0,1.04f,.02f); crouch.bend = 27; crouch.left = new(-.46f,1.36f,.36f); crouch.right = new(.42f,1.5f,.5f);
+                    return ObraActor.Track(at,(late-.1f,rest),(late+.1f,jolt),(late+.36f,alert),(late+.6f,hold),(Bolt+.15f*i-.24f,hold),(Bolt+.15f*i,crouch));
+                }
+                guard.Act(Watch,t);
+                if (i == 0) guard.Close(0,58*seen,true);
+                // Primero gira la cabeza.
+                if (guard.Look) guard.Look.Mirar(Vector3.Lerp(sentries[1-i].Root.position+Vector3.up*2.5f,maikol.Root.position+Vector3.up*2,Ease(Part(t,late-.1f,late+.16f))),.85f);
             }
             else
             {
@@ -147,8 +174,13 @@ internal sealed partial class ObraSequence
                 var way = near ? run[1]-run[0] : run[2]-run[1];
                 guard.Place(On(spot.x,0,spot.z),Yaw(Mathf.Atan2(way.x,way.z)*Mathf.Rad2Deg));
                 guard.Walk(6.5f);
-                guard.Lean(12,0);
+                guard.Lean(12+13*(1-Ease(Part(t,Bolt+.15f*i,Bolt+.8f))),-6);
+                // El de adelante estira la mano para agarrarlo.
+                if (i == 0) guard.GrabLeft(Vector3.Lerp(guard.LeftHand.position,guard.Root.TransformPoint(-.15f,1.75f,.95f),.75f*Ease(Part(t,Bolt+.25f,Bolt+.6f))));
             }
+            guard.Settle(t < Bolt+.15f*i ? 0 : 1);
+            // En la última toma corren entre la cámara y Maikol.
+            guard.Show(t < Behind);
             var goal = Vector3.Lerp(guard.Root.position+guard.Root.forward*2.6f,maikol.Root.position+Vector3.up*1.4f,seen);
             beams[i].Illuminate(guard.RightHand.position,goal,seen,Mathf.Lerp(.7f,1.5f,seen),2);
         }

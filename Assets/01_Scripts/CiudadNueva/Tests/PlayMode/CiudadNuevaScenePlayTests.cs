@@ -754,8 +754,8 @@ public sealed class CiudadNuevaScenePlayTests
         float street = stranger.transform.position.y;
         Assert.That(Hips(stranger).position.y - street, Is.GreaterThan(1f), "Pinta de pie");
         clock.SetValue(sequence, 11f);
-        yield return null;
-        yield return null;
+        // El cuerpo llega a la pose nueva desde la que tenía.
+        yield return new WaitForSeconds(.3f);
         Assert.That(Hips(stranger).position.y - street, Is.LessThan(.6f), "Lo tienen contra el suelo");
         Assert.IsNotNull(Get("Ciudad Clara 1"));
         Assert.IsNotNull(Get("Ciudad Clara 2"));
@@ -831,7 +831,7 @@ public sealed class CiudadNuevaScenePlayTests
         // La detención se ve en blanco y negro.
         var film = mission.GetType().GetField("sequence", Private).GetValue(mission);
         var quick = mission.GetType().GetField("quick", Private).GetValue(mission);
-        film.GetType().GetMethod("ShowArrest").Invoke(film, new[] { mission.GetType().GetField("detencion", Private).GetValue(mission), null, quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
+        film.GetType().GetMethod("ShowArrest").Invoke(film, new[] { mission.GetType().GetField("detencion", Private).GetValue(mission), quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
         yield return null;
         yield return null;
         Assert.AreEqual("Comic", palette.GetType().GetProperty("CurrentEmotion").GetValue(palette).ToString(), "Mientras se lo llevan");
@@ -1161,6 +1161,150 @@ public sealed class CiudadNuevaScenePlayTests
             foreach (int held in onRung) Assert.Greater(held, 50, "La mano pasa más tiempo en el aire que en un peldaño");
         }
         Time.captureDeltaTime = 0;
+    }
+
+    // La película del cartel termina con el diario: al irse queda la vista del jugador, no la calle.
+    [UnityTest]
+    public IEnumerator ThePressFilmEndsWithTheNewspaper()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(.5f);
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var film = mission.GetType().GetField("sequence", Private).GetValue(mission);
+        var board = (Collider)mission.GetType().GetField("billboard", Private).GetValue(mission);
+        var clock = film.GetType().GetField("time", Private);
+        bool Playing() => (bool)film.GetType().GetProperty("Playing").GetValue(film);
+        var view = Camera.main.transform;
+        Vector3 home = view.position;
+        film.GetType().GetMethod("Begin").Invoke(film, new object[] { false, new Bounds(board.bounds.center, new Vector3(4, 3, 4)), board });
+        clock.SetValue(film, 6f);
+        yield return null;
+        yield return null;
+        Assert.IsTrue(Get("La Calle · Pliegos").activeInHierarchy, "El diario se despliega");
+        Assert.That(Vector3.Distance(view.position, home), Is.GreaterThan(20), "Detrás sigue el cartel");
+        clock.SetValue(film, 8.9f);
+        yield return null;
+        yield return null;
+        Assert.That(Vector3.Distance(view.position, home), Is.LessThan(.1f), "Al irse el diario ya está el jugador");
+        for (float end = Time.time + 1.5f; Playing() && Time.time < end;) yield return null;
+        Assert.IsFalse(Playing(), "Y ahí termina");
+    }
+
+    // Los actores de las películas mueven codos, dedos y pies, y nadie salta de una pose a otra.
+    [UnityTest]
+    public IEnumerator FilmActorsMoveWithoutJumps()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(.5f);
+        Time.captureDeltaTime = 1f / 60;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        var film = Read("sequence");
+        var quick = Read("quick");
+        var clock = film.GetType().GetField("time", Private);
+        bool Playing() => (bool)film.GetType().GetProperty("Playing").GetValue(film);
+        // Los cortes de cámara pueden cambiar de lugar a un actor: ahí no se mide.
+        IEnumerator Watch(string stage, string[] cast, float[] cuts, float from, float to)
+        {
+            clock.SetValue(film, from);
+            var last = new System.Collections.Generic.Dictionary<string, Quaternion[]>();
+            string worst = "";
+            float most = 0;
+            while (Playing() && (float)clock.GetValue(film) < to)
+            {
+                yield return null;
+                float now = (float)clock.GetValue(film);
+                var root = Get(stage);
+                if (!root) break;
+                foreach (string name in cast)
+                {
+                    var actor = root.transform.Find(name);
+                    if (!actor || !actor.gameObject.activeInHierarchy) { last.Remove(name); continue; }
+                    var bones = Array.FindAll(actor.GetComponentsInChildren<Transform>(), bone => bone.name.EndsWith(":Spine2") || bone.name.EndsWith(":LeftArm") || bone.name.EndsWith(":RightArm") || bone.name.EndsWith(":Neck") || bone.name.EndsWith(":LeftUpLeg") || bone.name.EndsWith(":RightUpLeg"));
+                    var pose = Array.ConvertAll(bones, bone => bone.localRotation);
+                    if (last.TryGetValue(name, out var before) && !Array.Exists(cuts, cut => Mathf.Abs(now - cut) < .05f))
+                        for (int i = 0; i < pose.Length; i++)
+                        {
+                            float turn = Quaternion.Angle(before[i], pose[i]);
+                            if (turn > most) { most = turn; worst = name + " " + bones[i].name + " a los " + now; }
+                        }
+                    last[name] = pose;
+                }
+            }
+            Debug.Log("GIRO MAYOR " + stage + ": " + most + "° por cuadro, " + worst);
+            Assert.That(most, Is.LessThan(38), worst);
+        }
+        film.GetType().GetMethod("ShowEncounter").Invoke(film, new[] { Read("encuentro"), Read("arranque") });
+        yield return Watch("Encuentro con los guardias", new[] { "Maikol", "Obrero 1", "Obrero 2" }, new float[0], .1f, 4.8f);
+        film.GetType().GetMethod("Stop").Invoke(film, null);
+        yield return null;
+        film.GetType().GetMethod("ShowArrest").Invoke(film, new[] { Read("detencion"), quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
+        yield return Watch("Detención en el callejón", new[] { "Grafitero de otra crew", "Ciudad Clara 1", "Ciudad Clara 2" }, new[] { 13f, 16.6f }, 3, 18.5f);
+        film.GetType().GetMethod("Stop").Invoke(film, null);
+        Time.captureDeltaTime = 0;
+    }
+
+    // La muralla del Mapocho se atraviesa: al cruzarla hacia el poniente para el juego y avisa, y de vuelta no dice nada.
+    [UnityTest]
+    public IEnumerator CrossingTheMapochoShowsTheDemoNotice()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(.5f);
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = Gameplay("AvisoDemo");
+        Component Notice() => (Component)UnityEngine.Object.FindFirstObjectByType(type);
+        IEnumerator Stand(float x, float z)
+        {
+            fps.GetType().GetField("canMove").SetValue(fps, true);
+            fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(x, 42.6f, z), Quaternion.Euler(0, 270, 0) });
+            for (int i = 0; i < 3; i++) yield return null;
+        }
+        // Por el puente del medio, por el del norte y por los dos extremos del río.
+        foreach (float z in new[] { -1923f, -1743f, -2130f, -1555f })
+        {
+            yield return Stand(-48, z);
+            Assert.IsNull(Notice(), "Antes de la muralla no avisa");
+            yield return Stand(-58, z);
+            Assert.IsNotNull(Notice(), "Al cruzar avisa en z " + z);
+            Assert.AreEqual(0, Time.timeScale, "El juego espera detrás");
+            Assert.IsTrue((bool)Gameplay("PauseMenuController").GetProperty("GameplayInputBlocked").GetValue(null));
+            if (z == -1923) yield return new WaitForSecondsRealtime(2);
+            Assert.IsNotNull(Notice(), "Sin ENTER no se va");
+            type.GetField("left", Private).SetValue(Notice(), 0f);
+            for (float end = Time.realtimeSinceStartup + 2; Notice() && Time.realtimeSinceStartup < end;) yield return null;
+            Assert.IsNull(Notice());
+            yield return null;
+            Assert.AreEqual(1, Time.timeScale);
+            Assert.IsFalse((bool)Gameplay("PauseMenuController").GetProperty("GameplayInputBlocked").GetValue(null));
+        }
+        yield return Stand(-48, -1923);
+        Assert.IsNull(Notice(), "De vuelta a la mitad que se juega no avisa");
+    }
+
+    // Al terminar el video de inicio el menú espera detrás del aviso de la demo.
+    [UnityTest]
+    public IEnumerator TheDemoNoticeWaitsForEnterAfterTheStartupFilm()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/MainMenu_FlowState.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var type = Gameplay("AvisoDemo");
+        Component Notice() => (Component)UnityEngine.Object.FindFirstObjectByType(type);
+        var input = (Behaviour)Array.Find(UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None), script => script.GetType().Name == "MenuInput");
+        var film = new GameObject("Video").AddComponent(Gameplay("FlowStateStartupVideo"));
+        yield return new WaitForSecondsRealtime(.5f);
+        Assert.IsFalse(input.enabled);
+        film.GetType().GetMethod("BeginFinish", Private).Invoke(film, null);
+        yield return new WaitForSecondsRealtime(3);
+        Assert.IsNotNull(Notice());
+        Assert.IsFalse(input.enabled, "El menú sigue cerrado");
+        Assert.IsTrue(film, "El negro del video se queda debajo");
+        var said = string.Join(" ", Array.ConvertAll(Notice().GetComponentsInChildren<MaskableGraphic>(), text => text.GetType().GetProperty("text")?.GetValue(text)));
+        foreach (string part in new[] { "DEMO", "mecánicas", "calidad final", "Gracias", "Flow State", "[ENTER]" }) StringAssert.Contains(part, said);
+        type.GetField("left", Private).SetValue(Notice(), 0f);
+        yield return new WaitForSecondsRealtime(1);
+        Assert.IsNull(Notice());
+        Assert.IsFalse(film);
+        Assert.IsTrue(input.enabled, "Con ENTER se llega al menú");
     }
 
     // Las salidas que todavía no llevan a ninguna parte están tapadas por una nube, que lo dice al acercarse y lo repite si se vuelve.
@@ -1619,7 +1763,7 @@ public sealed class CiudadNuevaScenePlayTests
         Type cut = film.GetType();
         ((Behaviour)mission).enabled = false;
         var quick = Field("quick");
-        cut.GetMethod("ShowArrest").Invoke(film, new[] { Field("detencion"), null, quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
+        cut.GetMethod("ShowArrest").Invoke(film, new[] { Field("detencion"), quick.GetType().GetField("artworkMaterial").GetValue(quick), quick.GetType().GetField("library").GetValue(quick) });
         var clock = cut.GetField("time", Private);
         object Face(string who) { var actor = cut.GetField(who, Private).GetValue(film); return actor.GetType().GetField("Face").GetValue(actor); }
         string Part(string who, string part) => face.GetProperty(part).GetValue(Face(who)).ToString();
@@ -2538,6 +2682,46 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.IsTrue(On("IsOnLedge"), "Vuelve al borde");
     }
 
+    // Trepar por los aires acondicionados, mirando a donde sea, no le mete la cámara en la cabeza.
+    [UnityTest]
+    public IEnumerator TheCameraKeepsItsDistanceWhileClimbing()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return new WaitForSeconds(1);
+        Time.captureDeltaTime = 1f / 30;
+        ((Behaviour)Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"))).enabled = false;
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        var type = fps.GetType();
+        type.GetField("canMove").SetValue(fps, true);
+        void Put(string name, object value) => type.GetField(name, Private).SetValue(fps, value);
+        int frames = 0, close = 0;
+        foreach (var found in UnityEngine.Object.FindObjectsByType(Gameplay("Cornisa"), FindObjectsSortMode.None))
+        {
+            var ledge = (Component)found;
+            if (!ledge.name.Contains("· Aire acondicionado")) continue;
+            float wall = Quaternion.LookRotation(-ledge.transform.forward).eulerAngles.y;
+            foreach (float aside in new[] { 0f, 120f, 180f })
+            {
+                type.GetMethod("HangOn").Invoke(fps, new object[] { ledge, 0f });
+                Put("orbitYaw", wall + aside);
+                for (int i = 0; i < 70; i++)
+                {
+                    // Sin el teclado de verdad, la prueba lleva la vista y la tecla W.
+                    Put("resumeInputBlockFrames", 1);
+                    Put("lastLookTime", Time.time);
+                    type.GetMethod("UpdateCameraOrbit", Private).Invoke(fps, new object[] { Time.deltaTime });
+                    if ((bool)type.GetProperty("IsOnLedge").GetValue(fps)) type.GetMethod("StepLedge", Private).Invoke(fps, new object[] { i < 45 ? Vector2.up : Vector2.zero, false, false, false, Time.deltaTime });
+                    yield return null;
+                    if (i < 12) continue;
+                    frames++;
+                    if (Vector3.Distance(Camera.main.transform.position, fps.transform.position + Vector3.up * 1.1f) < 1.9f) close++;
+                }
+            }
+        }
+        Assert.That(frames, Is.GreaterThan(500));
+        Assert.That(close, Is.LessThan(frames * .05f), $"Cámara encima en {close} de {frames} cuadros");
+    }
+
     [UnityTearDown]
     public IEnumerator RealTimeAgain() { Time.captureDeltaTime = 0; yield break; }
 
@@ -2734,57 +2918,34 @@ public sealed class CiudadNuevaScenePlayTests
         clock.SetValue(sequence, 34f);
         yield return new WaitForSeconds(.1f);
         Assert.That(Camera.main.transform.position.x, Is.LessThan(-60), "En cinco segundos ya cruzó el Mapocho");
-        // Al terminar la vuelta, cada barrio de la ciudad tiene pintadas todas sus marcas.
-        clock.SetValue(sequence, 79.5f);
+        clock.SetValue(sequence, 41.6f);
         yield return new WaitForSeconds(.2f);
         int marks = Get("Final · Orbes").transform.childCount, drawn = 0;
-        foreach (Transform district in Get("Final · Orbes por barrio").transform) marks += district.childCount;
-        foreach (var line in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
-            if (line.name == "Trazo" && line.enabled && line.transform.parent.name == "Rastro de la ciudad") drawn++;
-        Assert.That(marks, Is.GreaterThan(150));
-        Assert.AreEqual(marks, drawn, "Todas las marcas llegan antes de escribir");
-        // La frase no aparece hecha: una sola línea sale de una máscara, la escribe por las calles y la cámara la persigue.
-        var phrase = Get("Deja tu huella").transform;
-        var ribbon = phrase.Find("Trazo").GetComponent<MeshRenderer>();
-        var letters = film.GetField("letters", Private).GetValue(sequence);
-        Vector3 Pen(float at) => (Vector3)letters.GetType().GetMethod("Pen").Invoke(letters, new object[] { at });
-        float Moment(string name) => (float)letters.GetType().GetField(name).GetValue(null);
-        const float writes = 80.1f;
-        Assert.IsFalse(ribbon.enabled);
-        float nearest = float.MaxValue;
-        foreach (Transform district in Get("Final · Orbes por barrio").transform)
-            foreach (Transform mark in district) nearest = Mathf.Min(nearest, Vector3.Distance(mark.position, Pen(0)));
-        Assert.That(nearest, Is.LessThan(2), "La línea sale de una marca ya pintada");
-        for (float at = 0; at < Moment("Ends"); at += .02f)
-            Assert.That(Vector3.Distance(Pen(at), Pen(at + .02f)), Is.LessThan(6), "No se levanta ni salta a los " + at);
-        int lost = 0;
-        for (float at = .2f; at < Moment("SecondEnds"); at += .4f)
-        {
-            clock.SetValue(sequence, writes + at);
-            yield return new WaitForSeconds(.05f);
-            Assert.IsTrue(ribbon.enabled);
-            var pen = phrase.Find("Orbe");
-            Assert.IsTrue(pen.gameObject.activeSelf, "Escribe a los " + at);
-            var seen = Camera.main.WorldToViewportPoint(pen.position);
-            Assert.That(seen.z, Is.GreaterThan(0), "La cámara va detrás a los " + at);
-            // Cuando un trazo vuelve hacia la cámara la punta le pasa un instante por debajo.
-            if (seen.x < 0 || seen.x > 1 || seen.y < .089f || seen.y > .911f) lost++;
-            if (at > 3) Assert.That(Vector3.Distance(pen.position, Camera.main.transform.position), Is.InRange(20, 130), "La persigue de cerca a los " + at);
-            Assert.IsFalse(Physics.CheckSphere(Camera.main.transform.position, 3, ~4, QueryTriggerInteraction.Ignore), "No atraviesa edificios a los " + at);
-        }
-        Assert.That(lost, Is.LessThan(4), "La cámara no pierde la punta");
-        // Desde el cielo se lee la frase completa, entre las dos franjas negras.
-        clock.SetValue(sequence, 124f);
-        yield return new WaitForSeconds(.2f);
-        Assert.That(Camera.main.transform.forward.y, Is.LessThan(-.99f), "Mira derecho hacia abajo");
-        foreach (var (from, to) in new[] { (Moment("FirstStarts"), Moment("FirstEnds")), (Moment("SecondStarts"), Moment("SecondEnds")) })
-            for (float at = from; at <= to; at += .1f)
-            {
-                var seen = Camera.main.WorldToViewportPoint(Pen(at));
-                Assert.That(seen.x, Is.InRange(0f, 1f));
-                Assert.That(seen.y, Is.InRange(.089f, .911f));
-            }
-        clock.SetValue(sequence, 127.9f);
+        foreach (var line in Get("Rastro de la ciudad").GetComponentsInChildren<MeshRenderer>()) if (line.name == "Trazo" && line.enabled) drawn++;
+        Assert.That(marks, Is.GreaterThan(40));
+        Assert.AreEqual(marks, drawn, "Todas las marcas llegan antes del fundido");
+        // Ya en negro se pinta la frase y, abajo, el logo del menú.
+        Assert.IsNull(Get("Deja tu huella"));
+        clock.SetValue(sequence, 45.7f);
+        yield return new WaitForSeconds(3.2f);
+        Assert.That(((UnityEngine.UI.Image)film.GetField("shutter", Private).GetValue(sequence)).color, Is.EqualTo(Color.black));
+        var card = Get("Deja tu huella").transform;
+        var phrase = card.Find("Frase").GetComponent<RawImage>();
+        Assert.IsNotNull(phrase.texture);
+        Assert.IsTrue(phrase.material.shader.isSupported);
+        Assert.That(phrase.material.GetFloat("_Written"), Is.GreaterThan(1), "La frase queda completa");
+        var logo = card.Find("Logo").GetComponent<RawImage>();
+        Assert.That(logo.rectTransform.anchoredPosition.y, Is.LessThan(phrase.rectTransform.anchoredPosition.y), "El logo va abajo");
+        yield return new WaitForSeconds(3);
+        var print = (RenderTexture)logo.texture;
+        var copy = new Texture2D(print.width, print.height, TextureFormat.RGB24, false);
+        RenderTexture.active = print;
+        copy.ReadPixels(new Rect(0, 0, print.width, print.height), 0, 0);
+        RenderTexture.active = null;
+        int lit = 0;
+        foreach (var pixel in copy.GetPixels32()) if (pixel.r + pixel.g + pixel.b > 90) lit++;
+        Assert.That(lit / (float)(print.width * print.height), Is.GreaterThan(.1f), "El logo se pintó");
+        clock.SetValue(sequence, 54.7f);
         for (float end = Time.time + 2; Time.time < end && !(bool)job.GetProperty("Finished").GetValue(mission);) yield return null;
         Assert.IsTrue((bool)job.GetProperty("Finished").GetValue(mission), "Termina en negro");
         Assert.That(((UnityEngine.UI.Image)film.GetField("shutter", Private).GetValue(sequence)).color, Is.EqualTo(Color.black));
@@ -3214,10 +3375,20 @@ public sealed class CiudadNuevaScenePlayTests
         Transform Stop(int i) => (Transform)interior.GetValue(i).GetType().GetField("target").GetValue(interior.GetValue(i));
         string Phase() => phase.GetValue(mission).ToString();
         int watched = Field<int>("pisoVigilado");
-        // Off the walkway: over the low rail and down to the roof, with or without a trestle below.
+        // Off the walkway: crouched under the high rail and down to the roof. No jump needed, and the card says so.
         var rail = Field<Transform>("bajadaCartel");
         yield return Run(fps, body, rail.position, 7);
-        yield return Run(fps, body, rail.position + rail.forward * 2.7f, 7, () => body.isGrounded && body.bounds.min.y < rail.position.y - 2);
+        yield return null;
+        var corner = Field<object>("sticker");
+        Assert.AreEqual("[CTRL]   Agáchate", corner.GetType().GetProperty("Hint", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(corner));
+        var duck = fps.GetType().GetMethod("TrySetCrouched", Private);
+        Assert.IsTrue((bool)duck.Invoke(fps, new object[] { true }));
+        for (float limit = Time.time + 6; Time.time < limit && !(body.isGrounded && body.bounds.min.y < rail.position.y - 2);)
+        {
+            if (Vector3.Dot(body.transform.position - rail.position, rail.forward) < 2.7f) body.Move(rail.forward * (3 * Time.deltaTime));
+            yield return null;
+        }
+        Assert.That(body.bounds.min.y, Is.LessThan(rail.position.y - 2), "Agachado se pasa bajo la baranda");
         yield return Run(fps, body, Stop(interior.Length - 2).position, 7);
         Assert.That(body.bounds.min.y, Is.EqualTo(Stop(interior.Length - 2).position.y).Within(.4f), "Del cartel se baja a la azotea");
         for (int i = interior.Length - 2; i > watched && Phase() == "Leave"; i--)
@@ -3236,15 +3407,16 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.AreEqual("Leave", Phase(), "En el pasillo todavía no lo ven");
         Assert.IsFalse(Filming());
         Assert.AreEqual(Stop(watched - 1), mission.GetType().GetMethod("CurrentMarker", Private).Invoke(mission, null), "La meta es el hueco que baja al piso 3");
-        var corner = Field<Transform>("encuentro").position;
-        var trail = Trail(body, corner);
+        var meeting = Field<Transform>("encuentro").position;
+        var trail = Trail(body, meeting);
         for (int i = 4; i < trail.Count && !Filming(); i += 4) yield return Run(fps, body, trail[i], 7, Filming);
         float soon = Time.time + 2;
         while (!Filming() && Time.time < soon) yield return null;
         Assert.IsTrue(Filming(), "Al doblar la esquina se topan");
-        Assert.That(Vector3.ProjectOnPlane(body.transform.position - corner, Vector3.up).magnitude, Is.LessThan(6), "Junto a la esquina, no antes");
+        Assert.That(Vector3.ProjectOnPlane(body.transform.position - meeting, Vector3.up).magnitude, Is.LessThan(6), "Junto a la esquina, no antes");
         while (Filming()) yield return null;
         Assert.IsTrue((bool)fps.GetType().GetField("canMove").GetValue(fps));
+        Assert.IsFalse((bool)fps.GetType().GetProperty("IsCrouched").GetValue(fps), "Sale corriendo aunque haya llegado agachado");
         Assert.That(Vector3.ProjectOnPlane(body.transform.position - Field<Transform>("arranque").position, Vector3.up).magnitude, Is.LessThan(2.5f), "Retoma el control ya en carrera");
         Assert.AreEqual("Evade", Phase());
         Assert.That(body.bounds.min.y, Is.EqualTo(Stop(watched).position.y).Within(2f), "La alarma salta en el piso 4");
@@ -3260,7 +3432,13 @@ public sealed class CiudadNuevaScenePlayTests
         while (float.IsNegativeInfinity(Caught()) && Time.time < deadline) yield return null;
         Assert.IsFalse(float.IsNegativeInfinity(Caught()), "Quieto, los obreros deben alcanzarte.");
         float first = Caught();
-        Assert.That(Vector3.ProjectOnPlane(body.transform.position - Stop(watched).position, Vector3.up).magnitude, Is.LessThan(1f));
+        Assert.That(Vector3.ProjectOnPlane(body.transform.position - Field<Transform>("reaparece").position, Vector3.up).magnitude, Is.LessThan(1f));
+        // Mira hacia el andamio, no hacia la obra, y los obreros vuelven con distancia.
+        var jump = Field<Transform[]>("fugaAndamio")[0].position;
+        Assert.That(Vector3.Angle(Vector3.ProjectOnPlane(jump - body.transform.position, Vector3.up), body.transform.forward), Is.LessThan(20));
+        Assert.That(Vector3.ProjectOnPlane(jump - body.transform.position, Vector3.up).magnitude, Is.LessThan(9), "Reaparece junto al andamio");
+        foreach (var guard in guards)
+            Assert.That(Vector3.Distance(((Transform)guard.GetType().GetField("Root").GetValue(guard)).position, body.transform.position), Is.GreaterThan(12));
         while (Time.time < first + 3)
         {
             foreach (var guard in guards)

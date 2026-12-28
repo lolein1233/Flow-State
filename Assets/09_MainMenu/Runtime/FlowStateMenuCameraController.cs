@@ -12,9 +12,11 @@ namespace FlowState.Menu
         public MenuCameraFeedback feedback;
         public CanMotion canMotion;
         [Header("Ambient limits (local units / degrees)")]
-        [Min(0)] public float maxHorizontal=.23f;
-        [Min(0)] public float maxVertical=.13f;
-        [Min(0)] public float yaw=2.8f, pitch=1.5f, roll=.25f;
+        [Min(0)] public float maxHorizontal=.95f;
+        [Min(0)] public float maxVertical=.42f;
+        [Tooltip("Negative looks back at the wall while the camera slides: it circles the scene and nothing leaves the frame.")]
+        public float yaw=-4.4f, pitch=-1.9f;
+        [Min(0)] public float roll=.4f;
         [Header("Spring and return")]
         [Min(1)] public float springStrength=145;
         [Min(0)] public float damping=18;

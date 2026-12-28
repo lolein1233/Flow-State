@@ -96,8 +96,8 @@ Shader "FLOWSTATE/Menu/Living Logo"
   }
   ws=lerp(ws,_HeroPosition.xyz,depth/max(.01,distance(ws,_HeroPosition.xyz)));
   ws+=leap*_LogoTravel;
-  // The logo partly follows the camera so it never leaves the frame at full mouse travel.
-  ws.xy+=_BackdropParallax.xy*(float2(.85,.3)-follow)*_BackdropMotion;
+  // The camera already circles the logo; each layer only adds its own depth.
+  ws.xy-=_BackdropParallax.xy*follow*_BackdropMotion;
   o.positionCS=TransformWorldToHClip(ws);
   return o;
  }

@@ -12,6 +12,10 @@ namespace FlowState.Menu
         public InputActionAsset actions;
         public Camera viewportCamera;
         [Min(0)] public float mouseIdleDelay=.8f;
+        [Tooltip("A turn of the wheel arrives as many small ticks: until it rests this long it is still the same turn.")]
+        [Min(0)] public float wheelRest=.16f;
+        [Tooltip("Turning without a pause changes option this often.")]
+        [Min(.1f)] public float wheelRepeat=.8f;
         public event Action<int> Navigate;
         public event Action Confirm, Back, Skip;
         public Vector2 AmbientInput {get;private set;}
@@ -20,7 +24,7 @@ namespace FlowState.Menu
         InputActionMap map;
         InputAction navigate,submit,cancel,scroll,click,ambient,skip;
         int held;
-        float nextRepeat,lastMouseMove;
+        float nextRepeat,lastMouseMove,lastWheel=-1,lastWheelStep=-1;
         Vector2 previousMouse;
         bool hasMouseSample,mouseSource,suppressUntilRelease,focused=true;
         public Vector2 RawMousePosition {get;private set;}
@@ -75,7 +79,12 @@ namespace FlowState.Menu
             }
             held=direction;
             float wheel=scroll.ReadValue<Vector2>().y;
-            if(Mathf.Abs(wheel)>.1f)Navigate?.Invoke(wheel>0?1:-1);
+            if(Mathf.Abs(wheel)>.01f)
+            {
+                float now=Time.unscaledTime;
+                if(now-lastWheel>wheelRest||now-lastWheelStep>wheelRepeat){lastWheelStep=now;Navigate?.Invoke(wheel>0?1:-1);}
+                lastWheel=now;
+            }
             if(submit.WasPressedThisFrame()||click.WasPressedThisFrame())Confirm?.Invoke();
             if(cancel.WasPressedThisFrame())Back?.Invoke();
         }

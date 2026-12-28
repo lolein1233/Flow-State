@@ -153,8 +153,7 @@ public sealed partial class ObraMission
         foot.y = Feet+.1f;
         if ((techoAuto.ClosestPoint(foot)-foot).sqrMagnitude > .0001f) return;
         Reward("auto",1,2);
-        if (!whistle) whistle = Whistle();
-        sequence.ShowArrest(detencion,whistle,quick.artworkMaterial,quick.library);
+        sequence.ShowArrest(detencion,quick.artworkMaterial,quick.library);
     }
 
     [Header("El callejón")]

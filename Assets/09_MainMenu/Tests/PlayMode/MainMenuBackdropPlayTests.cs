@@ -16,7 +16,7 @@ namespace FlowState.Menu.Tests
         public IEnumerator HolographicMaskUsesProjectArtWithoutReplacingMenuAuthorities()
         {
             yield return SceneManager.LoadSceneAsync(Scene);
-            yield return new WaitForSecondsRealtime(0.7f);
+            yield return new WaitForSecondsRealtime(3f);
 
             MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
             MenuBackdropMotion backdrop = Object.FindFirstObjectByType<MenuBackdropMotion>();
@@ -79,7 +79,7 @@ namespace FlowState.Menu.Tests
         public IEnumerator CanTakesTheRightSideAndForegroundMovesInDepth()
         {
             yield return SceneManager.LoadSceneAsync(Scene);
-            yield return new WaitForSecondsRealtime(0.7f);
+            yield return new WaitForSecondsRealtime(3f);
 
             MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
             Camera camera = Object.FindFirstObjectByType<FlowStateMenuCameraController>().menuCamera;
@@ -139,6 +139,7 @@ namespace FlowState.Menu.Tests
             Assert.That(logo, Is.Not.Null, "The loading screen must show the living logo.");
             float clock = logo.Clock;
             Assert.That(clock, Is.GreaterThan(0.5f));
+            Assert.That(lens.fieldOfView, Is.EqualTo(38f), "A lens borrowed from the menu makes the logo outgrow its corner.");
             foreach (Renderer layer in logo.layers)
                 Assert.That(lens.WorldToViewportPoint(layer.bounds.center).x, Is.LessThan(0.5f), "The logo belongs on the left.");
             TMPro.TextMeshPro word = menu.transition.GetComponentInChildren<TMPro.TextMeshPro>();
@@ -172,11 +173,11 @@ namespace FlowState.Menu.Tests
         public IEnumerator ExitConfirmationDimsTheBackdropAndKeepsThePromptVisible()
         {
             yield return SceneManager.LoadSceneAsync(Scene);
-            yield return new WaitForSecondsRealtime(0.7f);
+            yield return new WaitForSecondsRealtime(3f);
 
             MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
             menu.Navigate(-1);
-            yield return new WaitForSecondsRealtime(1.3f);
+            yield return new WaitForSecondsRealtime(2f);
             menu.Confirm();
 
             Assert.That(menu.exitBackdrop, Is.Not.Null);

@@ -51,15 +51,17 @@ internal sealed class ObraActor
     readonly Quaternion hipsRest, leftSole, rightSole;
     // Cuánto más ancho de hombros que Maikol: las manos de las poses se abren lo mismo, para no entrar al cuerpo.
     readonly float girth = 1;
-    // Sólo el jugador: cuatro dedos por mano, tres falanges cada uno, y las clavículas.
-    readonly Transform[][] fingers;
-    readonly Transform[] collar;
+    // Cuatro dedos por mano, tres falanges cada uno, y las clavículas.
+    Transform[][] fingers;
+    Transform[] collar, toes;
+    // Los actores de película: cuánto doblan los dedos en reposo, para que la mano no quede tiesa.
+    readonly float ease;
     // El hueso del antebrazo nace a mitad del bíceps, 11 cm antes del codo de la malla, y el brazo se doblaba donde no hay articulación.
     // Aquí el codo es el de la malla: elbow visto desde el brazo, hinge el mismo punto visto desde el antebrazo.
     const float ElbowGap = .25f;
-    readonly Vector3[] elbow, hinge;
+    readonly Vector3[] elbow = new Vector3[2], hinge = new Vector3[2];
     // Giro que lleva "hacia la mano, hacia donde dobla" a los ejes de cada hueso.
-    readonly Quaternion[] upperAxes, lowerAxes;
+    readonly Quaternion[] upperAxes = new Quaternion[2], lowerAxes = new Quaternion[2];
     // Un clon del jugador nace con el antebrazo ya corrido: vuelve al original.
     static (Animator of, Vector3 left, Vector3 right) authored;
 
@@ -98,6 +100,11 @@ internal sealed class ObraActor
                 if (bone.name.EndsWith(":LeftForeArm")) bone.localPosition = authored.left; else if (bone.name.EndsWith(":RightForeArm")) bone.localPosition = authored.right;
         (bones,rest,hips,head,leftArm,rightArm,leftLeg,rightLeg,hipsRest,leftSole,rightSole) = Bind(animator.GetComponentsInChildren<Transform>());
         girth = Mathf.Max(1,Vector3.Distance(leftArm[0].position,rightArm[0].position)/(.568f*size));
+        (shown,before,clip) = (new Quaternion[bones.Length],new Quaternion[bones.Length],new Quaternion[bones.Length]);
+        // Sólo la malla de Maikol trae el codo corrido.
+        Joints(source == authored.of ? ElbowGap : 0);
+        toes = new[] { System.Array.Find(bones,b => b.name.EndsWith(":LeftToeBase")), System.Array.Find(bones,b => b.name.EndsWith(":RightToeBase")) };
+        ease = 17;
     }
 
     // Sobre un Animator que sigue vivo y ya está en su pose de reposo: el jugador. Root lleva la medida real, sin la escala del cuerpo.
@@ -107,9 +114,14 @@ internal sealed class ObraActor
         animator = live;
         (bones,rest,hips,head,leftArm,rightArm,leftLeg,rightLeg,hipsRest,leftSole,rightSole) =
             Bind(System.Array.FindAll(live.GetComponentsInChildren<Transform>(),b => b.name.StartsWith("mixamorig")));
-        shown = new Quaternion[bones.Length];
-        before = new Quaternion[bones.Length];
-        clip = new Quaternion[bones.Length];
+        (shown,before,clip) = (new Quaternion[bones.Length],new Quaternion[bones.Length],new Quaternion[bones.Length]);
+        authored = (live,leftArm[1].localPosition,rightArm[1].localPosition);
+        Joints(ElbowGap);
+    }
+
+    // Clavículas, dedos y codos. gap: a qué parte del antebrazo está el codo de la malla.
+    void Joints(float gap)
+    {
         Transform Bone(string id) => System.Array.Find(bones,b => b.name.EndsWith(":"+id));
         collar = new[] { Bone("LeftShoulder"), Bone("RightShoulder") };
         fingers = new Transform[2][];
@@ -118,20 +130,14 @@ internal sealed class ObraActor
         {
             fingers[side] = new Transform[12];
             for (int i = 0; i < 12; i++) fingers[side][i] = Bone((side == 0 ? "LeftHand" : "RightHand")+names[i/3]+(i%3+1));
-        }
-        authored = (live,leftArm[1].localPosition,rightArm[1].localPosition);
-        elbow = new Vector3[2]; hinge = new Vector3[2];
-        upperAxes = new Quaternion[2]; lowerAxes = new Quaternion[2];
-        for (int side = 0; side < 2; side++)
-        {
             var arm = side == 0 ? leftArm : rightArm;
-            hinge[side] = arm[2].localPosition*ElbowGap;
+            hinge[side] = arm[2].localPosition*gap;
             // En la malla el brazo va recto: el codo queda en la misma línea, más allá del hueso.
             elbow[side] = arm[1].localPosition.normalized*(arm[1].localPosition.magnitude+hinge[side].magnitude);
             Straighten(side);
             Vector3 joint = arm[0].TransformPoint(elbow[side]), upper = (joint-arm[0].position).normalized, lower = (arm[2].position-joint).normalized;
             var fold = Vector3.ProjectOnPlane(lower,upper);
-            if (fold.magnitude < .05f) fold = Vector3.ProjectOnPlane(root.forward,upper);
+            if (fold.magnitude < .05f) fold = Vector3.ProjectOnPlane(Root.forward,upper);
             upperAxes[side] = Quaternion.Inverse(Quaternion.Inverse(arm[0].rotation)*Quaternion.LookRotation(upper,fold));
             lowerAxes[side] = Quaternion.Inverse(Quaternion.Inverse(arm[1].rotation)*Quaternion.LookRotation(lower,Vector3.ProjectOnPlane(fold,lower)));
         }
@@ -372,12 +378,13 @@ internal sealed class ObraActor
         Close(side,curl*weight);
     }
 
-    void Close(int side, float curl)
+    // Con el índice estirado, señala.
+    public void Close(int side, float curl, bool pointing = false)
     {
         if (curl == 0) return;
-        Palm(side,out var pointing,out var facing);
-        var bend = Quaternion.AngleAxis(curl,Vector3.Cross(pointing,-facing));
-        foreach (var joint in fingers[side]) joint.rotation = bend*joint.rotation;
+        Palm(side,out var ahead,out var facing);
+        var bend = Quaternion.AngleAxis(curl,Vector3.Cross(ahead,-facing));
+        for (int i = pointing ? 3 : 0; i < 12; i++) fingers[side][i].rotation = bend*fingers[side][i].rotation;
     }
 
     public Quaternion Sole(int side) => Root.rotation*(side == 0 ? leftSole : rightSole);
@@ -389,6 +396,7 @@ internal sealed class ObraActor
     {
         animator.enabled = true;
         animator.SetFloat(Speed,metresPerSecond);
+        Elbows();
     }
 
     public void Lean(float bend, float nod)
@@ -402,6 +410,25 @@ internal sealed class ObraActor
     {
         animator.enabled = false;
         Draw(pose);
+    }
+
+    // Poses clave en el tiempo: entre una y otra acelera y frena.
+    public static Pose Track(float t, params (float at, Pose pose)[] keys)
+    {
+        int i = 0;
+        while (i < keys.Length-2 && t > keys[i+1].at) i++;
+        return Pose.Lerp(keys[i].pose,keys[i+1].pose,Mathf.InverseLerp(keys[i].at,keys[i+1].at,t));
+    }
+
+    // Al pasar de caminar a actuar, o de una escena a otra, el cuerpo llega desde lo último que se vio.
+    public void Settle(int now) => Settle(now,.18f,Time.deltaTime);
+
+    // Una acción que se mueve por partes: la cadera manda, el torso la sigue, después los brazos y al final la cabeza.
+    public void Act(System.Func<float,Pose> action, float t)
+    {
+        Pose pose = action(t), torso = action(t-.05f), arms = action(t-.08f);
+        (pose.bend,pose.twist,pose.left,pose.right,pose.nod) = (torso.bend,torso.twist,arms.left,arms.right,action(t-.12f).nod);
+        Take(pose);
     }
 
     void Draw(Pose pose)
@@ -418,15 +445,32 @@ internal sealed class ObraActor
             // En el aire la pierna apunta a cualquier parte: la rodilla dobla siempre hacia su frente, sin darse vuelta.
             Reach(leg,foot,pose.air ? Vector3.Cross(foot-leg[0].position,side)+side*(half*.12f) : pelvis*new Vector3(half*.12f,.1f,1));
         }
-        Step(leftLeg,pose.leftFoot,-1);
-        Step(rightLeg,pose.rightFoot,1);
+        bool standing = !pose.air && Mathf.Abs(pose.turn.x) < 40;
+        if (toes != null && standing)
+        {
+            Plant(0,leftLeg,pose.leftFoot);
+            Plant(1,rightLeg,pose.rightFoot);
+        }
+        else
+        {
+            Step(leftLeg,pose.leftFoot,-1);
+            Step(rightLeg,pose.rightFoot,1);
+        }
+        // El pie que quedó atrás despega el talón y se apoya en la punta; las puntas miran un poco hacia afuera.
+        void Plant(int side, Transform[] leg, Vector3 foot)
+        {
+            float half = side == 0 ? -1 : 1, heel = Mathf.Clamp((pose.hips.z-foot.z-.26f)*105,0,44);
+            Step(leg,foot+Vector3.up*(.2f*Mathf.Sin(heel*Mathf.Deg2Rad)),half);
+            leg[2].rotation = Root.rotation*Quaternion.Euler(heel,half*9,0)*(side == 0 ? leftSole : rightSole);
+            toes[side].rotation = Quaternion.AngleAxis(-heel,leg[2].rotation*Quaternion.Inverse(side == 0 ? leftSole : rightSole)*Vector3.right)*toes[side].rotation;
+        }
         // De pie la suela va plana; tendido, el pie sigue a la pierna.
-        if (!pose.air && Mathf.Abs(pose.turn.x) < 40)
+        if (toes == null && standing)
         {
             leftLeg[2].rotation = Root.rotation*leftSole;
             rightLeg[2].rotation = Root.rotation*rightSole;
         }
-        if (collar != null && pose.free)
+        if (pose.free)
         {
             Swing(0,pose.left);
             Swing(1,pose.right);
@@ -436,39 +480,40 @@ internal sealed class ObraActor
             pose.left.x *= girth;
             pose.right.x *= girth;
             Vector3 leftHand = Root.TransformPoint(pose.left), rightHand = Root.TransformPoint(pose.right);
-            if (collar != null)
-            {
-                Shrug(0,leftHand-leftArm[0].position);
-                Shrug(1,rightHand-rightArm[0].position);
-            }
+            Shrug(0,leftHand-leftArm[0].position);
+            Shrug(1,rightHand-rightArm[0].position);
             GrabLeft(leftHand);
             GrabRight(rightHand);
         }
-        if (fingers == null) return;
-        Close(0,pose.grip);
-        Close(1,pose.grip);
+        Close(0,pose.grip+ease);
+        Close(1,pose.grip+ease);
     }
 
-    public void GrabLeft(Vector3 point) => Grab(0,point,Elbow(-1));
-    public void GrabRight(Vector3 point) => Grab(1,point,Elbow(1));
+    public void GrabLeft(Vector3 point) => Grab(0,point,Elbow(0,point));
+    public void GrabRight(Vector3 point) => Grab(1,point,Elbow(1,point));
 
     // La mano en ese punto, con el codo hacia pole.
     public void Grab(int side, Vector3 target, Vector3 pole)
     {
         var arm = side == 0 ? leftArm : rightArm;
-        if (elbow == null) { Reach(arm,target,pole); return; }
         Vector3 from = arm[0].position, joint = arm[0].TransformPoint(elbow[side]), way = target-from;
         float upper = Vector3.Distance(from,joint), lower = arm[1].TransformVector(arm[2].localPosition-hinge[side]).magnitude;
         var middle = Joint(way,upper,lower,pole,out float distance);
-        Extend(side,middle.normalized,(way.normalized*distance-middle).normalized,-pole);
+        // El brazo gira según hacia dónde dobló de verdad; el codo pedido sólo decide cuando está casi estirado.
+        var fore = (way.normalized*distance-middle).normalized;
+        Extend(side,middle.normalized,fore,fore-.05f*pole.normalized);
     }
 
     // Los codos quedan abajo, atrás y hacia afuera del torso.
-    Vector3 Elbow(int side)
+    Vector3 Elbow(int side, Vector3 point)
     {
         var across = (rightArm[0].position-leftArm[0].position).normalized;
         var up = (head.position-spine[0].position).normalized;
-        return across*(side*.8f)-up*.7f-Vector3.Cross(across,up)*.5f;
+        Vector3 aside = across*(side == 0 ? -.8f : .8f)-Vector3.Cross(across,up)*.5f, pole = aside-up*.7f;
+        if (toes == null) return pole;
+        // Con la mano justo hacia donde apunta el codo no se sabe para dónde doblar y el brazo se daba vuelta: ahí el codo sube.
+        float along = Vector3.Dot((point-(side == 0 ? leftArm : rightArm)[0].position).normalized,pole.normalized);
+        return pole+up*(1.5f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.55f,.95f,along)));
     }
 
     // Dónde queda el codo o la rodilla, desde el origen de la extremidad.

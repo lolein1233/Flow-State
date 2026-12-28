@@ -356,8 +356,8 @@ MonoBehaviour:
   inkPlane: {fileID: 2060735653}
   minimumLoadingSeconds: 12
   completedHoldSeconds: 0.5
-  logoOffset: {x: -2.95, y: -4.12, z: 0}
-  logoScale: 0.8
+  logoOffset: {x: -2.98, y: -2.79, z: 0}
+  logoScale: 0.44
   loadingFont: {fileID: 11400000, guid: 2e2a21d24a8116b43be62f49d579b1f8, type: 2}
 --- !u!114 &120336590
 MonoBehaviour:
@@ -10974,11 +10974,11 @@ MonoBehaviour:
   input: {fileID: 1619861821}
   feedback: {fileID: 320452557}
   canMotion: {fileID: 1619861824}
-  maxHorizontal: 0.23
-  maxVertical: 0.13
-  yaw: 2.8
-  pitch: 1.5
-  roll: 0.25
+  maxHorizontal: 0.95
+  maxVertical: 0.42
+  yaw: -4.4
+  pitch: -1.9
+  roll: 0.4
   springStrength: 145
   damping: 18
   returnSpeed: 4.5

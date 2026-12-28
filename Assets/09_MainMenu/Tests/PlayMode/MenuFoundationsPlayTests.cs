@@ -40,6 +40,32 @@ namespace FlowState.Menu.Tests
             try {yield return SceneManager.LoadSceneAsync(Scene);}
             finally {SceneManager.sceneLoaded-=Configure;}
             yield return new WaitForSecondsRealtime(.8f);
+            if(mode==IntroMode.Disabled||debugComplete)yield return Ready();
+        }
+        // The can comes in and writes the first word before the menu is ready.
+        IEnumerator Ready()
+        {
+            float limit=Time.realtimeSinceStartup+6;
+            while(!menu.IsReady&&Time.realtimeSinceStartup<limit)yield return null;
+            Assert.That(menu.IsReady,Is.True);
+        }
+        // The wheel sends a burst of ticks per turn: one turn is one option, and turning on keeps a calm pace.
+        [UnityTest] public IEnumerator OneTurnOfTheWheelChangesOneOption()
+        {
+            mouse=InputSystem.AddDevice<Mouse>();
+                IEnumerator Tick(int frames)
+                {
+                    for(int i=0;i<frames;i++)
+                    {
+                        InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(200,200),scroll=new Vector2(0,120)});yield return null;
+                        InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(200,200)});yield return null;
+                    }
+                }
+                yield return Tick(6);yield return Ready();
+                Assert.That(menu.SelectedIndex,Is.EqualTo(1));
+                yield return new WaitForSecondsRealtime(.3f);
+                yield return Tick(1);yield return Ready();
+                Assert.That(menu.SelectedIndex,Is.EqualTo(2));
         }
         [UnitySetUp] public IEnumerator Setup()
         {
@@ -104,7 +130,7 @@ namespace FlowState.Menu.Tests
             Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.QueuedInputs,Is.Zero);
             gamepad=InputSystem.AddDevice<Gamepad>();
             InputSystem.QueueStateEvent(gamepad,new GamepadState().WithButton(GamepadButton.South));
-            yield return new WaitForSecondsRealtime(.9f);
+            yield return new WaitForSecondsRealtime(.9f);yield return Ready();
             Assert.That(director.WasSkipped,Is.True);Assert.That(menu.IsReady,Is.True);
             Assert.That(menu.transition.IsBusy,Is.False);Assert.That(SceneManager.GetActiveScene().path,Is.EqualTo(Scene));
             InputSystem.QueueStateEvent(gamepad,new GamepadState());yield return null;yield return null;
@@ -117,7 +143,7 @@ namespace FlowState.Menu.Tests
             readyEvents=entryEvents=0;yield return Load(IntroMode.Short);
             Assert.That(director.Phase,Is.EqualTo(IntroPhase.LogoReveal));
             director.CompleteIntroSafely();director.CompleteIntroSafely();
-            yield return new WaitForSecondsRealtime(.7f);
+            yield return new WaitForSecondsRealtime(.7f);yield return Ready();
             Assert.That(menu.IsReady,Is.True);Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
             Assert.That(readyEvents,Is.EqualTo(1));
             readyEvents=entryEvents=0;yield return Load(IntroMode.Full,true);
@@ -130,7 +156,7 @@ namespace FlowState.Menu.Tests
             {
                 yield return Load(IntroMode.Full);
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState(key));
-                yield return new WaitForSecondsRealtime(.7f);
+                yield return new WaitForSecondsRealtime(.7f);yield return Ready();
                 Assert.That(director.WasSkipped,Is.True,key+" phase="+director.Phase+" nav="+menu.input.NavigationEnabled+" key="+keyboard[key].isPressed+" enabled="+keyboard.enabled+" focus="+Application.isFocused+" actions="+InputDiagnostics());
                 Assert.That(menu.transition.IsBusy,Is.False);
                 Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
@@ -172,12 +198,12 @@ namespace FlowState.Menu.Tests
             InputSystem.QueueStateEvent(gamepad,new GamepadState{leftStick=Vector2.right});
             yield return null;yield return null;
             InputSystem.QueueStateEvent(gamepad,new GamepadState());
-            yield return new WaitForSecondsRealtime(1.4f);
+            yield return new WaitForSecondsRealtime(1.4f);yield return Ready();
             Assert.That(menu.SelectedIndex,Is.EqualTo(1));Assert.That(menu.motion.IsTurning,Is.False);
             keyboard=InputSystem.AddDevice<Keyboard>();
             InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.A));yield return null;yield return null;
             InputSystem.QueueStateEvent(keyboard,new KeyboardState());
-            yield return new WaitForSecondsRealtime(1.4f);
+            yield return new WaitForSecondsRealtime(1.4f);yield return Ready();
             Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.IsReady,Is.True);
         }
         [UnityTest] public IEnumerator MousePositionPersistsUntilCentreAndMotionZeroStops()
@@ -211,11 +237,11 @@ namespace FlowState.Menu.Tests
             Assert.That(Mathf.Abs(camera.CanFollowOffset),Is.LessThan(.005f));
             camera.canFollowEnabled=false;menu.Navigate(1);yield return new WaitForSecondsRealtime(.25f);
             Assert.That(camera.CanFollowOffset,Is.Zero);
-            yield return new WaitForSecondsRealtime(1.3f);Assert.That(menu.IsReady,Is.True);
+            yield return new WaitForSecondsRealtime(1.3f);yield return Ready();
         }
         [UnityTest] public IEnumerator SettingsStillOpenAndParallaxUsesRealDistances()
         {
-            menu.Navigate(1);menu.Navigate(1);yield return new WaitForSecondsRealtime(2.7f);
+            menu.Navigate(1);menu.Navigate(1);yield return new WaitForSecondsRealtime(2.7f);yield return Ready();
             menu.Confirm();Assert.That(menu.submenu.IsOpen,Is.True);menu.Back();Assert.That(menu.submenu.IsOpen,Is.False);
             camera.ParallaxIntensity=0;
             gamepad=InputSystem.AddDevice<Gamepad>();

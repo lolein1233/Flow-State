@@ -19,6 +19,8 @@ namespace FlowState.Menu
         float wetness;
         int lastSavedStroke=-1;
         bool painting;
+        // Above 1 it hurries: more options are waiting.
+        public float Pace {get;set;}=1;
         static byte[] sessionImage;
         public int StrokeCount {get;private set;}
         public bool IsPainting=>painting;
@@ -34,6 +36,8 @@ namespace FlowState.Menu
             history=CreateRT("Menu wall history"); working=CreateRT("Menu wall live paint");
             composite=new Material(compositeTemplate);
             display=new Material(wall.sharedMaterial); wall.sharedMaterial=display;
+            // Where the first word will start, for the can that is on its way.
+            stroke.rect=new Vector4(.2725f,.22f,.375f,.2f);
             placement=new GraffitiPlacement(seed==0?System.Environment.TickCount:seed);
             Clear(history); Clear(working);
             Restore(); display.SetTexture("_PaintTex",history);
@@ -71,15 +75,18 @@ namespace FlowState.Menu
             get
             {
                 var r=stroke.rect;
-                float u=r.x-r.z*.5f+r.z*Mathf.Clamp01(progress);
-                return wall.transform.TransformPoint(new Vector3(u-.5f+SurfaceOffset.x,r.y-.5f+SurfaceOffset.y,-.008f));
+                // Between words it waits at the start of the next one.
+                float done=painting?progress:0;
+                // The mask has empty margins: the hand only covers the letters.
+                float u=r.x+r.z*Mathf.Clamp(done-.5f,-.4f,.36f), v=r.y+(painting?r.w*.3f*Mathf.Sin(done*42):0);
+                return wall.transform.TransformPoint(new Vector3(u-.5f+SurfaceOffset.x,v-.5f+SurfaceOffset.y,-.008f));
             }
         }
         void Update()
         {
             if(wetness>0){wetness=Mathf.MoveTowards(wetness,0,Time.unscaledDeltaTime*.35f);display.SetFloat("_Wetness",wetness);}
             if(!painting)return;
-            progress=Mathf.Min(1,progress+Time.unscaledDeltaTime/Mathf.Max(.1f,active.sprayDuration));
+            progress=Mathf.Min(1,progress+Pace*Time.unscaledDeltaTime/Mathf.Max(.1f,active.sprayDuration));
             Draw(progress);
             if(progress>=1)Commit();
         }

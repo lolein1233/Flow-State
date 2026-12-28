@@ -15,7 +15,6 @@ internal sealed partial class ObraSequence
     TMP_Text dialogue;
     AudioSource bgm;
     float oldVolume;
-    bool rolling;
     Vector3 right, skateOrigin;
     Quaternion skateHeading;
     Transform court, towerView;
@@ -117,7 +116,6 @@ internal sealed partial class ObraSequence
     {
         ending=1;
         sign=target;
-        paused=rolling=false;
         secondShot=false;
         shutter.color=Color.black;
         LockShot();
@@ -128,9 +126,6 @@ internal sealed partial class ObraSequence
         roller.gameObject.SetActive(true);
         handle.gameObject.SetActive(true);
         Wash(0);
-        if(address) sound.PlayOneShot(address,.115f);
-        bgm=GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
-        if (bgm) oldVolume=bgm.volume;
 
         readerRest=reader.rotation;
         reader.rotation=court.rotation*Quaternion.Euler(0,-35,0);
@@ -142,11 +137,7 @@ internal sealed partial class ObraSequence
         note.gameObject.SetActive(false);
         BuildNote();
 
-        dialogue=Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle=FontStyles.Bold;
-        dialogue.outlineWidth=.25f;
-        dialogue.outlineColor=Color.black;
-        dialogue.text="";
+        Subtitle();
         shutter.transform.SetAsLastSibling();
     }
 
@@ -206,8 +197,12 @@ internal sealed partial class ObraSequence
         handle.localScale=new Vector3(.09f,.09f,(end-hand).magnitude);
         // Las dos manos en la pértiga, con el cuerpo cargado hacia el muro.
         var push=ObraActor.Pose.Stand;
-        push.bend=8;
-        push.nod=-16;
+        float high=Mathf.InverseLerp(wall.y-3.8f,wall.y+3.8f,pt.y);
+        push.hips=new Vector3(.05f*Mathf.Sin(u*40),1.17f+.14f*high,.1f-.12f*high);
+        push.bend=17-15*high;
+        push.nod=-10-18*high;
+        push.twist=6*Mathf.Sin(u*40);
+        push.grip=45;
         push.leftFoot=new Vector3(-.22f,.24f,.26f);
         push.rightFoot=new Vector3(.22f,.24f,-.22f);
         municipal.Take(push);
@@ -224,7 +219,6 @@ internal sealed partial class ObraSequence
         if (ending==5) { ArrestShot(); return; }
         if (ending==6) { InviteShot(); return; }
         if (ending==7) { MeetShot(); return; }
-        if(bgm) bgm.volume=oldVolume*(1-.85f*Ease(time/1.2f)+.85f*Ease((time-CrewCut)/1.6f));
         Talk();
         CrewFaces(fenaFace,readerFace);
         if(time<CrewCut) { CoverMural(); return; }
@@ -252,7 +246,6 @@ internal sealed partial class ObraSequence
         {
             MoonLight(block,214);
             moon.intensity=0;
-            if(rustle) sound.PlayOneShot(rustle,.55f);
             lamps=Object.FindFirstObjectByType<FarolesNocturnos>();
             if(lamps) { lampReach=lamps.Alcance; lamps.Alcance=330; }
         }
@@ -273,17 +266,8 @@ internal sealed partial class ObraSequence
 
     void CoverMural()
     {
-        if(!rolling)
-        {
-            sound.clip=Resources.Load<AudioClip>("Graffiti/FriccionRodillo");
-            sound.loop=true;
-            sound.volume=.46f;
-            if(sound.clip) sound.Play();
-            rolling=true;
-        }
         float u=Mathf.Clamp01((time-WashStart)/(WashEnd-WashStart));
         Wash(u);
-        if (u>=1 && sound.loop) { sound.Stop(); sound.loop=false; sound.volume=1; }
         if(time<5)
         {
             // De cerca: a un lado ya está blanco, al otro sigue la firma.
@@ -320,10 +304,7 @@ internal sealed partial class ObraSequence
             Quaternion.LookRotation(camera.transform.forward+Vector3.down*.35f)*Quaternion.Euler(0,0,-8));
         if(held) return;
         if(!ticket.gameObject.activeSelf)
-        {
             ticket.gameObject.SetActive(true);
-            if(rustle) sound.PlayOneShot(rustle,.4f);
-        }
         float open=Ease((time-NoteAt)/.5f);
         ticket.localScale=Vector3.one*Mathf.Lerp(.15f,1,open);
         ticket.anchoredPosition=new Vector2(0,Mathf.Lerp(-20,20,open));
@@ -332,10 +313,10 @@ internal sealed partial class ObraSequence
 
     void FinishEnding()
     {
-        if(ending==1)
+        // Al salir de la escena a mitad de película ya no queda nada que ordenar.
+        if(ending==1 && block)
         {
             Wash(1);
-            if(bgm) bgm.volume=oldVolume;
             municipal.Show(false);
             roller.gameObject.SetActive(false);
             handle.gameObject.SetActive(false);
@@ -345,9 +326,6 @@ internal sealed partial class ObraSequence
             lamps=null;
             if(moon) Object.Destroy(moon.gameObject);
         }
-        sound.loop=false;
-        sound.volume=1;
-        sound.clip=null;
         if(dialogue) Object.Destroy(dialogue.gameObject);
         if(ticket) Object.Destroy(ticket.gameObject);
         FinishSite();

@@ -13,7 +13,7 @@ public sealed class StealthListenFocus : MonoBehaviour
     const float FadeInSeconds = 0.32f;
     const float FadeOutSeconds = 0.24f;
     // Cuánto queda del efecto de cómic mientras se está agachado.
-    const float PrintOpacity = 0.65f, CrouchSeconds = 0.25f;
+    const float PrintOpacity = 0.4f, CrouchSeconds = 0.25f;
     static readonly int Intensity = Shader.PropertyToID("_Intensity"), Fall = Shader.PropertyToID("_Fall");
 
     static StealthListenFocus audioOwner;

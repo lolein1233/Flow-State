@@ -13,7 +13,9 @@ public sealed partial class ObraMission
     [SerializeField] Transform encuentro;
     [Tooltip("Donde el jugador retoma el control después del encuentro, mirando hacia el andamio.")]
     [SerializeField] Transform arranque;
-    [Tooltip("Por dónde entran los guardias hasta el hito vigilado.")]
+    [Tooltip("Donde reaparece si lo pillan antes de saltar: frente a la salida al andamio y mirando hacia él.")]
+    [SerializeField] Transform reaparece;
+    [Tooltip("Por dónde entran los guardias hasta donde reaparece el jugador.")]
     [SerializeField] Transform[] entradaGuardias;
     [Tooltip("Tramo bajo de la baranda del cartel: la única bajada a pie desde la pasarela.")]
     [SerializeField] Transform bajadaCartel;
@@ -32,7 +34,7 @@ public sealed partial class ObraMission
     const float Grace = 2.5f;
 
     bool CanEscape => fugaAndamio != null && fugaAndamio.Length > 1 && puestosGuardias != null && puestosGuardias.Length > 2 &&
-        interior != null && pisoVigilado+1 < interior.Length;
+        interior != null && pisoVigilado+1 < interior.Length && reaparece;
     float WatchedFloor => interior[pisoVigilado].target.position.y;
     float Feet => body.bounds.min.y;
     bool OnWalkway => bajadaCartel && Feet > bajadaCartel.position.y-1.2f;
@@ -95,7 +97,7 @@ public sealed partial class ObraMission
     {
         if (player.IsGraffitiMode()) player.ExitGraffitiMode();
         foreach (var guard in guards) guard.Show(false);
-        sequence.ShowEncounter(encuentro,arranque,whistle);
+        sequence.ShowEncounter(encuentro,arranque);
     }
 
     // Lo que sigue a la película: él ya corre y ellos doblan la esquina.
@@ -117,10 +119,10 @@ public sealed partial class ObraMission
         if (player.IsGraffitiMode()) player.ExitGraffitiMode();
         ChangeStep(Step.Evade);
         alarmAt = Time.time;
-        recovery = interior[pisoVigilado].target;
+        recovery = reaparece;
         lane.Clear();
         foreach (var stop in entradaGuardias) lane.Add(stop.position);
-        lane.Add(interior[pisoVigilado].target.position);
+        lane.Add(reaparece.position);
         // El guardia llega hasta la última esquina conocida y desde ahí sigue las huellas.
         int nearest = 0;
         for (int i=1; i<prints.Count; i++)
@@ -283,9 +285,9 @@ public sealed partial class ObraMission
             sticker.Show("A LA SALIDA","Ve al portón derecho",TrailHint);
         else if (CurrentStep == Step.Leave)
         {
-            bool near = Feet < WatchedFloor+6;
-            sticker.Show("A LA SALIDA",near ? "Baja al piso 3" : "Baja del edificio",
-                painting ? SaveHint : OnWalkway ? "[ESPACIO]   Salta" : TrailHint);
+            bool near = Feet < WatchedFloor+6, duck = OnWalkway && !player.IsCrouched && PlanarDistance(bajadaCartel) < 6;
+            sticker.Show("A LA SALIDA",near ? "Baja al piso 3" : duck ? "Pasa bajo la baranda" : "Sigue el rastro",
+                painting ? SaveHint : duck ? "[CTRL]   Agáchate" : TrailHint);
         }
         else if (Time.time-caughtAt < Grace)
             sticker.Show("TE PILLARON",caughtInside ? "Baja por fuera" : "Prueba de nuevo","");

@@ -26,13 +26,13 @@ internal sealed class RastroCiudad
     readonly Material ink, light;
     readonly Mesh glow;
 
-    // Cada punto dice hacia dónde mira su muro. Varios parten de una vez; después cada marca se alcanza desde una vecina ya pintada.
-    // La última llega a los 'seconds' segundos. 'direct' es lo que cuesta salir del origen: a la mitad cruzan varios a la vez y no uno solo.
-    public RastroCiudad(IReadOnlyList<(Vector3 at, Vector3 way)> from, IEnumerable<(Vector3 at, Vector3 way)> marks, float seconds, float direct)
+    // Varios parten de una vez; después cada marca se alcanza desde una vecina ya pintada. La última llega a los 'seconds' segundos.
+    public RastroCiudad(Vector3 from, Transform[] marks, float seconds)
     {
         root = new GameObject("Rastro de la ciudad");
         ink = new Material(Resources.Load<Shader>("UI/RastroPintura"));
         ink.SetFloat(Plain,1);
+        ink.SetFloat(Residue,.9f);
         ink.SetFloat(StampOpacity,.95f);
         light = new Material(Resources.Load<Shader>("UI/ObraGlow"));
         glow = ObraMission.GlowMesh(root.transform,new List<(Vector3, Color, float)> { (Vector3.zero,new Color(.25f,1,.8f),6.5f) },2.2f);
@@ -47,26 +47,26 @@ internal sealed class RastroCiudad
         }
         for (int i = 0; i < 4; i++) coords[Stamp+i] = new Vector3(i%2 == 0 ? -2 : 2,i < 2 ? -2 : 2,1);
 
-        var left = new List<(Vector3 at, Vector3 way)>(marks);
+        var left = new List<Transform>(marks);
         while (left.Count > 0)
         {
-            // Los negativos son los orígenes.
             int next = 0, parent = -1;
             float best = float.MaxValue;
             for (int i = 0; i < left.Count; i++)
-                for (int k = -from.Count; k < hops.Count; k++)
+                for (int k = -1; k < hops.Count; k++)
                 {
-                    float far = Vector3.Distance(left[i].at,k < 0 ? from[~k].at : hops[k].d);
-                    far = k < 0 ? far*direct : far+.8f*(hops[k].leaves+hops[k].lasts);
+                    float far = Vector3.Distance(left[i].position,k < 0 ? from : hops[k].d);
+                    // Salir directo cuesta la mitad: así cruzan varios a la vez y no uno solo.
+                    far = k < 0 ? far*.5f : far+.8f*(hops[k].leaves+hops[k].lasts);
                     if (far < best) { best = far; next = i; parent = k; }
                 }
             var mark = left[next];
-            var (start, way) = parent < 0 ? from[~parent] : (hops[parent].d,hops[parent].normal);
-            best = Vector3.Distance(mark.at,start);
+            best = Vector3.Distance(mark.position,parent < 0 ? from : hops[parent].d);
             left.RemoveAt(next);
-            var hop = new Hop { a = start, d = mark.at, normal = mark.way, length = best, turn = Random.Range(6f,22f)*(Random.value < .5f ? -1 : 1) };
-            hop.b = hop.a+way*(best*.35f)+Vector3.up*Mathf.Min(best*.3f,34);
-            hop.c = hop.d+mark.way*(best*.45f)+Vector3.up*(best*.12f);
+            var hop = new Hop { a = parent < 0 ? from : hops[parent].d, d = mark.position+mark.forward*.5f, normal = mark.forward, length = best, turn = Random.Range(6f,22f)*(Random.value < .5f ? -1 : 1) };
+            var start = parent < 0 ? Vector3.zero : hops[parent].normal;
+            hop.b = hop.a+start*(best*.35f)+Vector3.up*Mathf.Min(best*.3f,34);
+            hop.c = hop.d+mark.forward*(best*.45f)+Vector3.up*(best*.12f);
             hop.leaves = parent < 0 ? 0 : hops[parent].leaves+hops[parent].lasts;
             // Los tramos largos van más rápido: cruzar el río no puede tomar media película.
             hop.lasts = 6+Mathf.Pow(best,.8f);
@@ -106,10 +106,8 @@ internal sealed class RastroCiudad
         return s*s*s*hop.a+3*s*s*t*hop.b+3*s*t*t*hop.c+t*t*t*hop.d;
     }
 
-    // dry: cuánto se ha secado el trazo, de 0 a 1. Las máscaras quedan.
-    public void Draw(Camera view, float time, float dry)
+    public void Draw(Camera view, float time)
     {
-        ink.SetFloat(Residue,.9f*(1-dry));
         var eye = view.transform.position;
         foreach (var hop in hops)
         {
@@ -119,8 +117,7 @@ internal sealed class RastroCiudad
             if (age <= 0) continue;
             hop.orb.transform.position = At(hop,Mathf.Min(head,1));
             var across = Vector3.right;
-            // Seco ya no se ve: sobra recalcularlo.
-            for (int j = 0; dry < 1 && j <= Steps; j++)
+            for (int j = 0; j <= Steps; j++)
             {
                 float u = j/(float)Steps;
                 var pos = At(hop,u);

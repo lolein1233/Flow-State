@@ -17,23 +17,8 @@ internal sealed partial class ObraSequence
         public Transform[] orbes = new Transform[0];
         [Tooltip("Por dónde pasa la cámara en el paneo, en orden. También manda hacia dónde mira.")]
         public Parada[] paneo = new Parada[0];
-        [Tooltip("Los barrios que se marcan después de los orbes, a medida que la cámara llega.")]
-        public Oleada[] oleadas = new Oleada[0];
-        [Tooltip("Dónde empieza DEJA TU, dónde HUELLA y la salida, con el eje rojo hacia donde se lee y el azul hacia arriba de la letra. Los hijos son los puntos por donde pasa la línea antes de llegar.")]
-        public Transform[] renglones = new Transform[0];
-        [Tooltip("Segundos desde que empieza el paneo en que el aura baja del muro a escribir.")]
-        public float escribe;
-    }
-
-    [System.Serializable]
-    public struct Oleada
-    {
-        [Tooltip("Cada hijo es una marca: va pegada a un muro, con el eje azul hacia afuera.")]
-        public Transform marcas;
-        [Tooltip("Segundos desde que empieza el paneo en que salen los orbes.")]
-        public float segundo;
-        [Tooltip("Lo que tarda en llegar el último.")]
-        public float dura;
+        [Tooltip("El logo vivo del menú, que cierra bajo la frase.")]
+        public GameObject logo;
     }
 
     [System.Serializable]
@@ -44,11 +29,7 @@ internal sealed partial class ObraSequence
         public float segundo;
     }
 
-    const float SitCut = 24.4f, PanCut = 28.6f, InviteFade = 125.7f, InviteSeconds = 128.1f;
-    // El último tramo del paneo sube hasta mirar la ciudad desde arriba, con un lente largo para que los edificios no tapen las calles.
-    const float CityLens = 58, SkyLens = 30;
-    // A cuántos metros por detrás y por arriba persigue la cámara a la punta de la línea.
-    const float ChaseBack = 62, ChaseHigh = 32;
+    const float SitCut = 24.4f, PanCut = 28.6f, InviteFade = 43.6f, InviteSeconds = 45.8f;
     // De la cadera al borde donde se sienta.
     const float Seat = .17f;
     static readonly (float at, string who, string says)[] Talking =
@@ -65,14 +46,11 @@ internal sealed partial class ObraSequence
     };
     Invitacion invite;
     ObraActor maikol, fena, tono;
-    // Cada salida del aura, con los segundos del paneo en que parte.
-    readonly List<(RastroCiudad aura, float leaves)> orbs = new();
-    RastroLetras letters;
+    RastroCiudad orbs;
     RenderPoseController pose;
     float sink;
     FarolesNocturnos lamps;
     float lampReach;
-    float haze;
     Light moon;
     public bool ShowsCity => ending == 6 && time > PanCut;
 
@@ -82,13 +60,9 @@ internal sealed partial class ObraSequence
         if (!screen) BuildOverlay();
         invite = where;
         ending = 6;
-        official = paused = secondShot = false;
+        official = secondShot = false;
         LockShot();
-        dialogue = Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle = FontStyles.Bold;
-        dialogue.outlineWidth = .25f;
-        dialogue.outlineColor = Color.black;
-        dialogue.text = "";
+        Subtitle();
         shutter.transform.SetAsLastSibling();
         bgm = GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
         if (bgm) oldVolume = bgm.volume;
@@ -133,7 +107,9 @@ internal sealed partial class ObraSequence
 
     void InviteShot()
     {
-        if (bgm) bgm.volume = oldVolume*(1-.6f*Ease(time/1.5f)+.6f*Ease((time-SitCut)/2))*(1-Ease((time-InviteFade)/2));
+        // La música acompaña hasta que se va el logo.
+        if (bgm) bgm.volume = oldVolume*(1-Ease((time-InviteSeconds-CardSeconds+1.5f)/1.5f));
+        if (time >= InviteSeconds) { CardShot(time-InviteSeconds); return; }
         string line = "";
         foreach (var (at, who, says) in Talking) if (time >= at) line = who+says;
         dialogue.text = line;
@@ -166,29 +142,12 @@ internal sealed partial class ObraSequence
         moon.shadows = LightShadows.None;
     }
 
-    // De la espalda de Maikol cruza rápido el Mapocho, y mientras los orbes lo van marcando da la vuelta a toda la ciudad.
-    // Al final persigue la línea que escribe por las calles, como a un auto, y sube hasta leer la frase completa.
+    // De la espalda de Maikol cruza rápido el Mapocho y se queda al otro lado, mientras los orbes lo van marcando.
     void CityShot()
     {
-        if (orbs.Count == 0)
+        if (orbs == null)
         {
-            var painted = new List<(Vector3, Vector3)>();
-            (Vector3, Vector3) Mark(Transform mark) => (mark.position+mark.forward*.5f,mark.forward);
-            void Send(List<(Vector3, Vector3)> from, List<(Vector3, Vector3)> marks, float leaves, float lasts, float direct = 1)
-            {
-                orbs.Add((new RastroCiudad(from,marks,lasts,direct),leaves));
-                painted.AddRange(marks);
-            }
-            Send(new() { (invite.asiento.TransformPoint(3.5f,-.5f,6),Vector3.zero) },new(System.Array.ConvertAll(invite.orbes,Mark)),.5f,12,.5f);
-            // A cada barrio la aura llega desde las marcas ya pintadas que le quedan más cerca.
-            foreach (var wave in invite.oleadas)
-            {
-                var marks = new List<(Vector3, Vector3)>();
-                foreach (Transform mark in wave.marcas) marks.Add(Mark(mark));
-                Send(painted,marks,wave.segundo,wave.dura);
-            }
-            letters = new RastroLetras(invite.renglones);
-            haze = RenderSettings.fogDensity;
+            orbs = new RastroCiudad(invite.asiento.TransformPoint(3.5f,-.5f,6),invite.orbes,InviteFade-PanCut-3);
             lamps = Object.FindFirstObjectByType<FarolesNocturnos>();
             if (lamps) { lampReach = lamps.Alcance; lamps.Alcance = 330; }
             MoonLight(stage,250);
@@ -213,23 +172,9 @@ internal sealed partial class ObraSequence
             }
             return (2*k3-3*k2+1)*of(stops[i].punto)+(k3-2*k2+k)*span*Slope(i)+(3*k2-2*k3)*of(stops[i+1].punto)+(k3-k2)*span*Slope(i+1);
         }
-        var eye = Curve(p => p.position);
-        // Mientras el aura escribe va detrás de la punta: gira con el rumbo de la frase, no con cada trazo.
-        float s = t-invite.escribe, away = Ease(Part(s,RastroLetras.SecondEnds-1,RastroLetras.Ends+2)), chase = Ease(Part(s,.4f,3))*(1-away);
-        var way = letters.Mean(s+1.6f,2.6f)-letters.Mean(s-1.6f,2.6f);
-        way.y = 0;
-        eye = Vector3.Lerp(eye,letters.Mean(s,1.2f)-way.normalized*ChaseBack+Vector3.up*ChaseHigh,chase);
-        var look = Vector3.Slerp(Curve(p => p.forward).normalized,(letters.Mean(s,.85f)+Vector3.down*8-eye).normalized,chase);
-        // Mirando derecho hacia abajo, el norte queda arriba.
-        camera.transform.SetPositionAndRotation(eye,Quaternion.LookRotation(look,Vector3.Lerp(Vector3.up,Vector3.forward,away)));
-        // Desde arriba hacen falta todos los faroles y casi nada de niebla.
-        float sky = Ease(Part(t,stops[^3].segundo,stops[^2].segundo));
-        camera.fieldOfView = Mathf.Lerp(CityLens,SkyLens,sky);
-        RenderSettings.fogDensity = Mathf.Lerp(haze,.0004f,sky);
-        if (lamps) lamps.Alcance = Mathf.Lerp(330,1100,sky);
-        // Al escribir se secan los trazos del aire: quedan las máscaras en los muros y la frase en las calles.
-        foreach (var (aura, leaves) in orbs) aura.Draw(camera,t-leaves,Part(s,0,3));
-        letters.Draw(camera,s);
+        camera.transform.SetPositionAndRotation(Curve(p => p.position),Quaternion.LookRotation(Curve(p => p.forward)));
+        camera.fieldOfView = 58;
+        orbs.Draw(camera,time-PanCut-.5f);
     }
 
     // Todo depende sólo del reloj de la película: se puede pausar o saltar.
@@ -247,6 +192,10 @@ internal sealed partial class ObraSequence
         maikol.Walk(0);
         // Asiente cuando le hablan de su mano y cuando acepta.
         maikol.Lean(2,9*Mathf.Sin(Mathf.PI*2*Part(t,12.6f,13.8f))+9*Mathf.Sin(Mathf.PI*2*Part(t,22.5f,23.3f)));
+        // Se da vuelta por partes: primero la cabeza. Después cambia el peso de una pierna a la otra.
+        maikol.Twist(-14*Ease(Part(t,2.5f,2.8f))*(1-Ease(Part(t,3,3.6f)))+1.5f*Mathf.Sin(t*.9f),-34*Ease(Part(t,2.4f,2.7f))*(1-Ease(Part(t,2.9f,3.5f)))+7*Mathf.Sin(t*.53f),.8f*Mathf.Sin(t*.7f));
+        Talk(fena,"FEÑA",t,0);
+        Talk(tono,"TOÑO",t,1.7f);
 
         Gesture(fena,t,2.6f,5,new(.45f,1.75f,.75f));
         Gesture(fena,t,8.5f,11.2f,new(.95f,2.5f,.35f));
@@ -265,7 +214,18 @@ internal sealed partial class ObraSequence
             var middle = On(-.25f,1.72f,1.36f);
             fena.GrabRight(Vector3.Lerp(fena.RightHand.position,middle-stage.right*.07f,bump));
             maikol.GrabRight(Vector3.Lerp(maikol.RightHand.position,middle+stage.right*.07f,bump));
+            fena.Close(1,60*bump);
+            maikol.Close(1,60*bump);
         }
+    }
+
+    // El que habla marca las palabras con la cabeza y el torso; el que escucha se balancea y asiente cada tanto.
+    void Talk(ObraActor actor, string name, float t, float phase)
+    {
+        float says = name == speaker ? Ease(Part(time-spokenAt,0,.3f))*(1-Ease(Part((time-spokenAt)*15,words.Length,words.Length+6))) : 0;
+        float beat = Mathf.Sin(t*7.1f+phase)*Mathf.Sin(t*2.3f+phase), nod = Mathf.Max(0,Mathf.Sin(t*1.3f+phase*2)-.8f)*5;
+        actor.Lean(says*(3+3*beat),says*5*beat+(1-says)*7*nod*Mathf.Sin(t*9));
+        actor.Twist(says*7*Mathf.Sin(t*3.1f+phase)+2.5f*Mathf.Sin(t*.8f+phase),says*4*Mathf.Sin(t*4.3f+phase),2.2f*Mathf.Sin(t*.62f+phase));
     }
 
     void Arrive(ObraActor actor, float t, float wait, Vector2 from, Vector2 to, float yaw)
@@ -287,8 +247,11 @@ internal sealed partial class ObraSequence
         if (weight <= 0) return;
         hand += new Vector3(.07f*Mathf.Sin(t*3.1f),.09f*Mathf.Sin(t*4.7f),.05f*Mathf.Sin(t*3.9f));
         var point = actor.Root.TransformPoint(hand);
-        if (hand.x < 0) actor.GrabLeft(Vector3.Lerp(actor.LeftHand.position,point,weight));
+        int side = hand.x < 0 ? 0 : 1;
+        if (side == 0) actor.GrabLeft(Vector3.Lerp(actor.LeftHand.position,point,weight));
         else actor.GrabRight(Vector3.Lerp(actor.RightHand.position,point,weight));
+        // La palma abierta, hacia arriba y hacia el otro.
+        actor.Hand(side,(actor.Root.forward+Vector3.up*.35f).normalized,(Vector3.down+actor.Root.right*(side == 0 ? -.5f : .5f)).normalized,14,.7f*weight);
     }
 
     void Sit(float t)
@@ -300,14 +263,6 @@ internal sealed partial class ObraSequence
         maikol.Lean(0,-9*Ease(Part(t,PanCut-1.6f,PanCut-.5f)));
     }
 
-    void DisposeAura()
-    {
-        foreach (var (aura, _) in orbs) aura.Dispose();
-        orbs.Clear();
-        letters?.Dispose();
-        letters = null;
-    }
-
     // Queda en negro hasta que se cambie de escena.
     void FinishInvitation()
     {
@@ -316,10 +271,11 @@ internal sealed partial class ObraSequence
         if (dialogue) dialogue.text = "";
         if (bgm) bgm.volume = 0;
         if (lamps) lamps.Alcance = lampReach;
-        if (letters != null) RenderSettings.fogDensity = haze;
         maikol?.Release();
         lamps = null;
         if (stage) stage.gameObject.SetActive(false);
-        DisposeAura();
+        orbs?.Dispose();
+        orbs = null;
+        DisposeCard();
     }
 }

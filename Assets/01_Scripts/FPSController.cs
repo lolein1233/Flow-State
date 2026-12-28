@@ -97,6 +97,13 @@ public partial class FPSController : MonoBehaviour
     [Tooltip("Metros que la cámara se aleja mientras se trepa o se cuelga.")]
     [SerializeField, Min(0f)] float climbCameraBack = 1.1f;
     float climbView;
+    // Pegado a un muro se mira hasta un poco más atrás del hombro: más allá la cámara queda metida en la pared.
+    const float ClimbLook = 105f, ClimbClear = 3.2f;
+    Vector2 climbSwing, climbSwingVelocity;
+    float climbLookVelocity;
+    // Donde quedó parado al subirse, si sigue teniendo el muro encima.
+    Vector3? perch;
+    Vector3 climbOut, climbOutVelocity;
     public float cameraCollisionPadding = 0.15f;
     public LayerMask cameraCollisionMask = ~0;
 
@@ -1409,7 +1416,7 @@ public partial class FPSController : MonoBehaviour
 
     Vector3 GetPlanarCameraForward()
     {
-        Quaternion yawRotation = Quaternion.Euler(0f, cameraStateInitialized && !graffitiMode ? cameraYaw : orbitYaw, 0f);
+        Quaternion yawRotation = Quaternion.Euler(0f, cameraStateInitialized && !graffitiMode ? cameraYaw + climbSwing.y : orbitYaw, 0f);
         Vector3 forward = yawRotation * Vector3.forward;
         forward.y = 0f;
         return forward.sqrMagnitude > 0.001f ? forward.normalized : transform.forward;
@@ -2329,6 +2336,7 @@ public partial class FPSController : MonoBehaviour
     IEnumerator TopOutMove(Vector3 endPosition, Vector3 facingDirection, Collider surface, Vector3 normal)
     {
         isParkouring = true;
+        climbNormal = normal;
         bodyFlowTraversal = new BodyFlowTraversal(BodyFlowAction.TopOut, surface, normal, endPosition);
         SetAnimatorBool(ParkourHash, true);
         TriggerAnimator(TopOutHash);
@@ -2384,6 +2392,7 @@ public partial class FPSController : MonoBehaviour
 
         if (controllerWasEnabled)
             SettleControllerAfterTopOut();
+        perch = Physics.Raycast(transform.position, -normal, 1.6f, movementCollisionMask, QueryTriggerInteraction.Ignore) ? transform.position : null;
 
         verticalVelocity = -2f;
         // Con la tecla apretada se sale caminando, sin partir de cero.
@@ -2597,8 +2606,18 @@ public partial class FPSController : MonoBehaviour
         transform.rotation = Quaternion.Euler(0f, orbitYaw, 0f);
     }
 
+    bool Scaling => isClimbing || isParkouring && bodyFlowTraversal.Action == BodyFlowAction.TopOut;
+    bool AgainstWall => Scaling || perch.HasValue && (transform.position - perch.Value).sqrMagnitude < 1f;
+    float WallYaw => Quaternion.LookRotation(-climbNormal).eulerAngles.y;
+
     void UpdateCameraOrbit(float deltaTime)
     {
+        if (Scaling)
+        {
+            float aside = Mathf.DeltaAngle(WallYaw, orbitYaw);
+            if (Mathf.Abs(aside) > ClimbLook)
+                orbitYaw = Mathf.SmoothDampAngle(orbitYaw, WallYaw + Mathf.Sign(aside) * ClimbLook, ref climbLookVelocity, 0.1f, Mathf.Infinity, deltaTime);
+        }
         cameraYaw = Mathf.SmoothDampAngle(cameraYaw, orbitYaw, ref cameraYawVelocity, thirdPersonYawSmoothTime, Mathf.Infinity, deltaTime);
         cameraPitch = Mathf.SmoothDamp(cameraPitch, pitch, ref cameraPitchVelocity, thirdPersonPitchSmoothTime, Mathf.Infinity, deltaTime);
     }
@@ -2610,8 +2629,12 @@ public partial class FPSController : MonoBehaviour
 
         Quaternion orbit = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
         // Trepando se abre un poco, para ver los agarres de alrededor.
-        climbView = Mathf.MoveTowards(climbView, isClimbing ? 1f : 0f, deltaTime / 0.45f);
+        climbView = Mathf.MoveTowards(climbView, AgainstWall ? 1f : 0f, deltaTime / 0.45f);
+        // Al subirse, el cuerpo entra casi al muro: lo que sigue la cámara se queda afuera, con aire alrededor.
+        climbOut = Vector3.SmoothDamp(climbOut, AgainstWall ? climbNormal * 0.7f : Vector3.zero, ref climbOutVelocity, 0.12f, Mathf.Infinity, deltaTime);
+        target += climbOut;
         Vector3 offset = thirdPersonOffset + thirdPersonShoulderOffset + Vector3.back * (climbCameraBack * Mathf.SmoothStep(0f, 1f, climbView));
+        orbit = SwingClear(target, orbit, offset, deltaTime);
         Vector3 desiredPosition = target + orbit * offset;
         Vector3 resolvedPosition = ResolveCameraCollision(target, desiredPosition, deltaTime);
         // Mira paralela al hombro, no al cuerpo: el jugador queda a un lado y el camino, despejado, al centro.
@@ -2637,6 +2660,27 @@ public partial class FPSController : MonoBehaviour
             cameraTransform.SetPositionAndRotation(resolvedPosition, desiredRotation);
         }
         UpdateCameraFov(GetTargetThirdPersonFov(), deltaTime);
+    }
+
+    // En el muro, si algo tapa la cámara no se le acerca al cuerpo: gira hacia la vista de frente a la pared, lo justo para tener aire detrás.
+    Quaternion SwingClear(Vector3 target, Quaternion orbit, Vector3 offset, float deltaTime)
+    {
+        if (!AgainstWall && climbSwing.sqrMagnitude < 0.01f) return orbit;
+        Vector2 needed = Vector2.zero;
+        if (AgainstWall)
+        {
+            float widest = 0f, length = offset.magnitude, aside = Mathf.DeltaAngle(cameraYaw, WallYaw);
+            // Primero a la altura en que se mira; con una cornisa encima, desde más abajo.
+            for (int low = 0; low < 2; low++)
+            for (float swing = 0f; swing <= 1f && widest < ClimbClear; swing += 0.125f)
+            {
+                var turn = swing * new Vector2((low == 1 ? -28f : Mathf.Clamp(cameraPitch, -5f, 20f)) - cameraPitch, aside);
+                float room = ClearDistance(target, Quaternion.Euler(cameraPitch + turn.x, cameraYaw + turn.y, 0f) * offset / length, length);
+                if (room > widest + 0.1f) (widest, needed) = (room, turn);
+            }
+        }
+        climbSwing = Vector2.SmoothDamp(climbSwing, needed, ref climbSwingVelocity, needed.sqrMagnitude > climbSwing.sqrMagnitude ? 0.07f : 0.3f, Mathf.Infinity, deltaTime);
+        return Quaternion.Euler(cameraPitch + climbSwing.x, cameraYaw + climbSwing.y, 0f);
     }
 
     Vector3 GetDesiredThirdPersonTarget(float deltaTime)
@@ -2721,22 +2765,7 @@ public partial class FPSController : MonoBehaviour
             return desiredPosition;
 
         direction /= distance;
-        int hitCount = Physics.SphereCastNonAlloc(target, cameraCollisionRadius, direction, physicsHitBuffer,
-            distance, cameraCollisionMask, QueryTriggerInteraction.Ignore);
-        float bestDistance = distance;
-
-        for (int index = 0; index < hitCount; index++)
-        {
-            RaycastHit hit = physicsHitBuffer[index];
-            if (IsSelf(hit.collider))
-                continue;
-            // La esfera parte tocando lo que el jugador tiene encima o al lado: sólo cuenta si de verdad queda en medio.
-            if (hit.distance <= 0f && !hit.collider.Raycast(new Ray(target, direction), out hit, distance))
-                continue;
-
-            bestDistance = Mathf.Min(bestDistance, Mathf.Max(0.1f, hit.distance - cameraCollisionPadding));
-        }
-
+        float bestDistance = ClearDistance(target, direction, distance);
         float minimumDistance = Mathf.Min(thirdPersonMinCameraDistance, bestDistance);
 
         if (cameraDistance < 0f)
@@ -2753,6 +2782,26 @@ public partial class FPSController : MonoBehaviour
         cameraDistance = Mathf.Clamp(cameraDistance, minimumDistance, bestDistance);
 
         return target + direction * cameraDistance;
+    }
+
+    float ClearDistance(Vector3 target, Vector3 direction, float distance)
+    {
+        int hitCount = Physics.SphereCastNonAlloc(target, cameraCollisionRadius, direction, physicsHitBuffer,
+            distance, cameraCollisionMask, QueryTriggerInteraction.Ignore);
+        float bestDistance = distance;
+
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = physicsHitBuffer[index];
+            if (IsSelf(hit.collider))
+                continue;
+            // La esfera parte tocando lo que el jugador tiene encima o al lado: sólo cuenta si de verdad queda en medio.
+            if (hit.distance <= 0f && !hit.collider.Raycast(new Ray(target, direction), out hit, distance))
+                continue;
+
+            bestDistance = Mathf.Min(bestDistance, Mathf.Max(0.1f, hit.distance - cameraCollisionPadding));
+        }
+        return bestDistance;
     }
 
     void ApplyModeInstant()
@@ -3104,8 +3153,10 @@ public partial class FPSController : MonoBehaviour
     // Retoma el control ya corriendo, como venía en la película.
     public void ResumeRunning(Transform destination)
     {
-        if (TryTeleportToGround(destination))
-            currentPlanarVelocity = transform.forward * sprintSpeed;
+        if (!TryTeleportToGround(destination)) return;
+        // Pudo llegar agachado: la película ya lo muestra corriendo.
+        TrySetCrouched(false);
+        currentPlanarVelocity = transform.forward * sprintSpeed;
     }
 
     public void TeleportTo(Vector3 position, Quaternion rotation)
@@ -3157,6 +3208,9 @@ public partial class FPSController : MonoBehaviour
         Physics.SyncTransforms();
         airbornePeakBottomY = GetControllerBottomY();
         orbitYaw = rotation.eulerAngles.y;
+        perch = null;
+        climbSwing = climbSwingVelocity = Vector2.zero;
+        climbOut = climbOutVelocity = Vector3.zero;
         ResetMovementAnimator();
         ApplyModeInstant();
     }

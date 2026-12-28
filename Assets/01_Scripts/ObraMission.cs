@@ -34,7 +34,6 @@ public sealed partial class ObraMission : MonoBehaviour
     [SerializeField] ObraBarrio barrio;
     [SerializeField] Transform[] district;
     [SerializeField] Transform notice;
-    [SerializeField] AudioClip sprayCut;
     [SerializeField] Transform ladder;
     [SerializeField] Collider billboard;
     [SerializeField] Transform billboardMarker;
@@ -90,7 +89,7 @@ public sealed partial class ObraMission : MonoBehaviour
         quick.cardText = CardFont;
         if (quick.book) (quick.book.titles, quick.book.letters) = (letraTitulos, letraContenido);
         sticker = new MissionSticker(heading, objective, maikolCan, notebookAtlas, view, letraTitulos, letraContenido);
-        sequence = new ObraSequence(player, view, TextFont, notice, sprayCut, transform.position) { Cast = reparto };
+        sequence = new ObraSequence(player, view, letraTitulos ? letraTitulos : TextFont, notice, transform.position) { Cast = reparto };
         primerCoverage = new HashSet<Vector3Int>[primerWalls.Length];
         primerLabels = new string[primerWalls.Length][];
         for (int i = 0; i < primerCoverage.Length; i++)
@@ -220,14 +219,14 @@ public sealed partial class ObraMission : MonoBehaviour
                     // The press camera shoots now, before the normal LateUpdate HUD cleanup.
                     wayfinder.Hide(true);
                     FinishSign();
-                    sequence.Begin(false, paintBounds, billboard, district[district.Length - 1].position);
+                    sequence.Begin(false, paintBounds, billboard);
                 }
                 break;
             case Step.Explore:
                 if (!player.IsGraffitiMode() && body.isGrounded && Follow(district, 8f))
                 {
                     recovery = district[district.Length - 1];
-                    sequence.Begin(true, paintBounds, billboard, recovery.position);
+                    sequence.Begin(true, paintBounds, billboard);
                 }
                 break;
             case Step.Leave:
@@ -269,6 +268,8 @@ public sealed partial class ObraMission : MonoBehaviour
         sequence.Skate();
         if (sequence.Playing)
         {
+            // El amanecer era de la película: tras el diario vuelve la noche.
+            if (sequence.PaperLeaves) { morning?.Dispose(); morning = null; }
             if (morning!=null && !PauseMenuController.GameplayInputBlocked) PaintMorning();
             hud.alpha = 0f;
             wayfinder.Hide(true);

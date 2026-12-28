@@ -17,8 +17,30 @@ namespace FlowState.Menu.Tests
         [UnitySetUp] public IEnumerator Setup()
         {
             yield return SceneManager.LoadSceneAsync(Scene);
-            yield return new WaitForSecondsRealtime(.65f);
             menu=Object.FindFirstObjectByType<MainMenuController>();Assert.That(menu,Is.Not.Null);
+            yield return Ready();
+        }
+        IEnumerator Ready()
+        {
+            float limit=Time.realtimeSinceStartup+6;
+            while(!menu.IsReady&&Time.realtimeSinceStartup<limit)yield return null;
+            Assert.That(menu.IsReady,Is.True);
+        }
+        // The can itself travels to the word, writes it and goes back to its place.
+        [UnityTest] public IEnumerator TheCanWritesTheOptionOnTheWall()
+        {
+            yield return new WaitForSecondsRealtime(1f);
+            var nozzle=menu.motion.nozzle;float rest=nozzle.position.x,farthest=0;int seen=0;
+            menu.Navigate(1);
+            float limit=Time.realtimeSinceStartup+6;
+            while(!menu.IsReady&&Time.realtimeSinceStartup<limit)
+            {
+                if(menu.painter.IsPainting){farthest=Mathf.Max(farthest,Vector3.Distance(nozzle.position,menu.painter.SprayTarget));seen++;}
+                yield return null;
+            }
+            Assert.That(seen,Is.GreaterThan(5));Assert.That(farthest,Is.LessThan(2.2f),"The nozzle follows the letters");
+            yield return new WaitForSecondsRealtime(1.2f);
+            Assert.That(nozzle.position.x,Is.EqualTo(rest).Within(.4f));
         }
         [UnityTearDown] public IEnumerator Teardown()
         {
@@ -34,13 +56,13 @@ namespace FlowState.Menu.Tests
             InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.RightArrow));
             yield return null;yield return null;
             InputSystem.QueueStateEvent(keyboard,new KeyboardState());
-            yield return new WaitForSecondsRealtime(1.3f);
+            yield return new WaitForSecondsRealtime(1.8f);
             Assert.That(menu.SelectedIndex,Is.EqualTo(1));Assert.That(menu.IsReady,Is.True);
             gamepad=InputSystem.AddDevice<Gamepad>();
             InputSystem.QueueStateEvent(gamepad,new GamepadState().WithButton(GamepadButton.DpadLeft));
             yield return null;yield return null;
             InputSystem.QueueStateEvent(gamepad,new GamepadState());
-            yield return new WaitForSecondsRealtime(1.3f);
+            yield return new WaitForSecondsRealtime(1.8f);
             Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.painter.StrokeCount,Is.EqualTo(3));
         }
         [UnityTest] public IEnumerator SpamStaysBoundedAndFinishesCoherently()
@@ -56,7 +78,7 @@ namespace FlowState.Menu.Tests
         {
             int objects=Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Length;
             for(int i=0;i<300;i++)menu.painter.Begin(menu.options[i%4],i%4);
-            yield return new WaitForSecondsRealtime(.6f);
+            yield return new WaitForSecondsRealtime(1.1f);
             Assert.That(menu.painter.StrokeCount,Is.EqualTo(301));
             Assert.That(menu.painter.TextureCount,Is.EqualTo(2));
             Assert.That(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Length,Is.EqualTo(objects));
@@ -66,10 +88,10 @@ namespace FlowState.Menu.Tests
         }
         [UnityTest] public IEnumerator CancelClosesSubmenuAndReloadResetsWall()
         {
-            menu.Navigate(1);yield return new WaitForSecondsRealtime(1.3f);menu.Confirm();
+            menu.Navigate(1);yield return Ready();menu.Confirm();
             Assert.That(menu.submenu.IsOpen,Is.True);menu.Back();Assert.That(menu.submenu.IsOpen,Is.False);
-            yield return SceneManager.LoadSceneAsync(Scene);yield return new WaitForSecondsRealtime(.7f);
-            menu=Object.FindFirstObjectByType<MainMenuController>();Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
+            yield return SceneManager.LoadSceneAsync(Scene);menu=Object.FindFirstObjectByType<MainMenuController>();yield return Ready();
+            Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
         }
         [UnityTest] public IEnumerator PlayUsesPaintTransitionAndLoadsGameplay()
         {

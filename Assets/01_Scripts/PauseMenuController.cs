@@ -42,6 +42,7 @@ public sealed class PauseMenuController : MonoBehaviour
     private bool previousCursorVisible;
     private bool previousAudioPause;
     private bool closing;
+    private bool held;
     private readonly List<Canvas> hiddenHud = new List<Canvas>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -138,8 +139,23 @@ public sealed class PauseMenuController : MonoBehaviour
         controlsButton.onClick.AddListener(ShowControlsMenu);
     }
 
+    // Congela el juego detrás de un aviso a pantalla completa, sin abrir el menú.
+    public void Hold(Canvas notice)
+    {
+        held = true;
+        if (!IsPaused) BeginPause();
+        if (hiddenHud.Remove(notice)) notice.enabled = true;
+    }
+
+    public void Release()
+    {
+        held = false;
+        if (IsPaused) RestoreGameplayState();
+    }
+
     private void Update()
     {
+        if (held) return;
         if (QuickGraffitiBook.ExplorationInputBlocked || GraffitiBackpack.InputBlocked) return;
         if (IsPaused)
         {

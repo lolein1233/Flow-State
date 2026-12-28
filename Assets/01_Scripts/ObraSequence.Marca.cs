@@ -12,14 +12,9 @@ internal sealed partial class ObraSequence
         if (!screen) BuildOverlay();
         Mark = mark;
         ending = 3;
-        official = paused = secondShot = false;
+        official = secondShot = false;
         LockShot();
-        dialogue = Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle = TMPro.FontStyles.Bold;
-        dialogue.outlineWidth = .25f;
-        dialogue.outlineColor = Color.black;
-        dialogue.text = "";
-        if (hiss) sound.PlayOneShot(hiss,.3f);
+        Subtitle();
     }
 
     void MarkShot()

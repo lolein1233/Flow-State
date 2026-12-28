@@ -19,7 +19,7 @@ internal sealed partial class ObraSequence
     readonly List<RectTransform> arrows = new();
     StealthPatrol[] guards;
     float siteSeconds, signEnd, wallsEnd, guardsEnd;
-    int sprayed, followed;
+    int followed;
     Vector3 guardEye;
     public bool ShowsSite => ending == 4;
 
@@ -29,17 +29,11 @@ internal sealed partial class ObraSequence
         if (Playing) return;
         if (!screen) BuildOverlay();
         ending = 4;
-        official = paused = secondShot = false;
-        sprayed = 0;
+        official = secondShot = false;
         followed = -1;
         LockShot();
-        dialogue = Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle = FontStyles.Bold;
-        dialogue.outlineWidth = .25f;
-        dialogue.outlineColor = Color.black;
-        dialogue.text = "";
+        Subtitle();
         PlanSite(sign,marks,sentries);
-        if (hiss) sound.PlayOneShot(hiss,.3f);
     }
 
     void PlanSite(Collider sign, Renderer[] marks, StealthPatrol[] sentries)
@@ -196,7 +190,6 @@ internal sealed partial class ObraSequence
             bool shown = on && age > 0 && InView(guards[i],camera.transform.position);
             if (arrows[i].gameObject.activeSelf != shown) arrows[i].gameObject.SetActive(shown);
             if (!shown) continue;
-            if (sprayed <= i) { sprayed = i+1; if (hiss) sound.PlayOneShot(hiss,.22f); }
             Vector2 view = camera.WorldToViewportPoint(head);
             arrows[i].anchoredPosition = Vector2.Scale(view-Vector2.one*.5f,screen.rect.size)+Vector2.up*(7*motion*Mathf.Sin(time*7));
             arrows[i].localScale = Vector3.one*(1+.6f*(1-Ease(age/.22f)));

@@ -50,6 +50,7 @@ namespace FlowState.Menu
             previousBackground=Application.runInBackground;Application.runInBackground=true;
             // Absolute-position ambient look requires a free, visible pointer. Gameplay may leave it locked.
             Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
+            motion.painter=painter;
             if(previewWord)previewWord.SetActive(false);
             SetExitPromptVisible(false);
             prepared=true;
@@ -65,7 +66,7 @@ namespace FlowState.Menu
             if(entered || !Prepare())return;
             entered=true;IsLocked=false;
             input.SetNavigationEnabled(true);
-            visual.Apply(options[0],.01f);Paint();
+            visual.Apply(options[0],.01f);phase=Phase.Turning;motion.Enter();
             MenuEntered?.Invoke();
         }
         public void Navigate(int direction)
@@ -82,7 +83,7 @@ namespace FlowState.Menu
             if(queue.Count==0)return;
             int direction=queue.Dequeue();SelectedIndex=GraffitiPlacement.Wrap(SelectedIndex+direction,options.Length);
             var option=options[SelectedIndex];phase=Phase.Turning;
-            motion.Turn(direction,option.turnDuration);
+            motion.Turn(direction,option.turnDuration);motion.FlyToWall();
             visual.Apply(option,option.turnDuration*.85f);
             audioFeedback.Turn(option);cameraFeedback.Impulse(direction*option.cameraImpulse);
         }
@@ -97,11 +98,14 @@ namespace FlowState.Menu
         {
             if(IsLocked)return;
             if(exitArmed&&Time.unscaledTime>exitDeadline)DisarmExit();
-            if(phase==Phase.Turning&&!motion.IsTurning)Paint();
+            painter.Pace=queue.Count>0?2.5f:1;
+            if(phase==Phase.Turning&&!motion.IsTurning&&motion.AtWall)Paint();
             else if(phase==Phase.Painting&&!painter.IsPainting)
             {
                 audioFeedback.StopSpray();phase=Phase.Ready;
-                if(queue.Count>0)Next();else if(pendingConfirm){pendingConfirm=false;Confirm();}
+                if(queue.Count>0){Next();return;}
+                motion.Return();
+                if(pendingConfirm){pendingConfirm=false;Confirm();}
             }
         }
         public void Confirm()

@@ -11,8 +11,6 @@ internal sealed class ObraMorning
     readonly Color sky=RenderSettings.ambientSkyColor, horizon=RenderSettings.ambientEquatorColor, floor=RenderSettings.ambientGroundColor, mist=RenderSettings.fogColor;
     readonly float haze=RenderSettings.fogDensity;
     readonly AudioSource music;
-    readonly AudioClip diesel;
-    readonly AudioSource motor;
     readonly List<Material> paints=new();
     readonly List<GameObject> windows=new();
     readonly List<Transform> wheels=new();
@@ -47,26 +45,6 @@ internal sealed class ObraMorning
         var light=Paint(new(255,213,127,255),true);
         bus=new GameObject("Micro amarilla").transform;
         bus.SetParent(root,false);
-        // One seamless low idle, heard from above when the bus passes the site.
-        var samples=new float[22050];
-        for(int i=0;i<samples.Length;i++)
-        {
-            float a=2*Mathf.PI*i/samples.Length;
-            float phase=56*a+.29f*Mathf.Sin(a*3);
-            samples[i]=(.46f*Mathf.Sin(phase)+.22f*Mathf.Sin(phase*2)+.09f*Mathf.Sin(phase*5))
-                *(.7f+.26f*Mathf.Sin(a*14));
-        }
-        diesel=AudioClip.Create("Micro · diésel",samples.Length,1,samples.Length,false);
-        diesel.SetData(samples,0);
-        motor=bus.gameObject.AddComponent<AudioSource>();
-        motor.clip=diesel;
-        motor.loop=true;
-        motor.spatialBlend=1;
-        motor.rolloffMode=AudioRolloffMode.Linear;
-        motor.minDistance=45;
-        motor.maxDistance=129;
-        motor.volume=0;
-        motor.Play();
         Part(bus,new(0,2.8f,0),new(4.65f,3.77f,18),yellow);
         Part(bus,new(0,4.04f,0),new(4.7f,2.28f,17.94f),glass);
         Part(bus,new(0,5.38f,0),new(4.78f,.53f,18),yellow);
@@ -116,7 +94,6 @@ internal sealed class ObraMorning
         if(music)music.volume=volume*(1+.33f*t);
         for(int i=0;i<windows.Count;i++)windows[i].SetActive(t*windows.Count>i);
         bus.localPosition=new Vector3(172,35,-1150+277*t);
-        motor.volume=.24f*Mathf.Sin(Mathf.PI*t);
         foreach(var wheel in wheels)wheel.localRotation=Quaternion.Euler(t*15000,0,90);
         truck.localPosition=new Vector3(162,35,Mathf.Lerp(-1165,-991,Mathf.SmoothStep(0,1,(t-.34f)*1.55f)));
     }
@@ -134,7 +111,6 @@ internal sealed class ObraMorning
         Air(sky,horizon,floor,mist,haze);
         if(music)music.volume=volume;
         if(root)Object.Destroy(root.gameObject);
-        if(diesel) Object.Destroy(diesel);
         foreach(var m in paints)Object.Destroy(m);
     }
 }

@@ -16,7 +16,6 @@ internal sealed partial class ObraSequence
         public Transform maletero;
         [Tooltip("Se copian para el otro grafitero.")]
         public Transform lata, mochila;
-        public AudioClip golpeLata;
         [Tooltip("Qué graffiti del blackbook está pintando.")]
         [Min(0)] public int graffiti = 3;
     }
@@ -30,28 +29,18 @@ internal sealed partial class ObraSequence
     readonly List<Transform> cans = new();
     readonly ObraReflector[] torches = new ObraReflector[2];
     QuickGraffitiPiece piece;
-    AudioClip thud, whistle;
     Vector3 canAxis;
-    int beats;
     bool arrested;
 
-    public void ShowArrest(Arresto where, AudioClip alarm, Material spray, QuickGraffitiEntry[] book)
+    public void ShowArrest(Arresto where, Material spray, QuickGraffitiEntry[] book)
     {
         if (Playing) return;
         if (!screen) BuildOverlay();
         scene = where;
-        whistle = alarm;
         ending = 5;
-        official = paused = secondShot = false;
-        beats = 0;
+        official = secondShot = false;
         LockShot();
-        dialogue = Label(screen,0,-486,1550,76,print,39,Color.white);
-        dialogue.fontStyle = FontStyles.Bold;
-        dialogue.outlineWidth = .25f;
-        dialogue.outlineColor = Color.black;
-        dialogue.text = "";
-        bgm = GameObject.Find("Audio Source")?.GetComponent<AudioSource>();
-        if (bgm) oldVolume = bgm.volume;
+        Subtitle();
 
         // El suelo bajo la pieza es el origen: x hacia el este, z hacia afuera del muro.
         stage = new GameObject("Detención en el callejón").transform;
@@ -96,7 +85,6 @@ internal sealed partial class ObraSequence
             piece.Initialize(entry,spray,wallHit,false,Mathf.Min(5.2f/entry.Size.x,3.1f/entry.Size.y));
             piece.Advance(entry.paintSeconds*.52f);
         }
-        thud = MakeThud();
         Perform();
     }
 
@@ -112,9 +100,7 @@ internal sealed partial class ObraSequence
 
     void ArrestShot()
     {
-        if (bgm) bgm.volume = oldVolume*(1-.7f*Ease(time/1.5f)+.7f*Ease((time-Witness)/1.6f));
         Perform();
-        Sounds();
         dialogue.text = time > Wide+.3f && time < Alert-.2f ? "Un grafitero de otra crew." :
             time > Alert && time < Impact ? "<color=#6FB7FF>CIUDAD CLARA</color>   ¡Quieto! ¡Suelta la lata!" :
             time > Pin && time < 11.3f ? "<color=#FFB43A>GRAFITERO</color>   ¡Suéltenme! ¡No hice nada!" :
@@ -168,8 +154,22 @@ internal sealed partial class ObraSequence
         Grabber(t);
         Looter(t);
         // El primero lo agarra: sus manos van donde están los hombros o las muñecas del otro.
-        if (t > Impact+.25f && t < 8.95f) { grabber.GrabLeft(writer.LeftShoulder.position); grabber.GrabRight(writer.RightShoulder.position); }
-        else if (t > 9.75f && t < March) { grabber.GrabLeft(writer.LeftHand.position); grabber.GrabRight(writer.RightHand.position); }
+        void Hold(Transform left, Transform right, float firm)
+        {
+            if (firm <= 0) return;
+            grabber.GrabLeft(Vector3.Lerp(grabber.LeftHand.position,left.position,firm));
+            grabber.GrabRight(Vector3.Lerp(grabber.RightHand.position,right.position,firm));
+            grabber.Close(0,30*firm);
+            grabber.Close(1,30*firm);
+        }
+        Hold(writer.LeftShoulder,writer.RightShoulder,Ease(Part(t,Impact+.12f,Impact+.42f))*(1-Ease(Part(t,8.75f,9.05f))));
+        if (t < March) Hold(writer.LeftHand,writer.RightHand,Ease(Part(t,9.65f,10)));
+        // Cada mirada sigue lo que pasa, por encima del cuerpo.
+        if (grabber.Look && t > Alert) grabber.Look.Mirar(Vector3.Lerp(writer.Neck.position,looter.Neck.position,t < March ? Ease(Part(t,11.4f,11.75f)) : 0),.8f);
+        if (looter.Look && t > Alert) looter.Look.Mirar(Vector3.Lerp(writer.Neck.position,pack.position,Ease(Part(t,10.35f,10.6f))*(1-Ease(Part(t,12.3f,12.7f)))),.75f);
+        int beat = t < March ? 0 : t < Trunk ? 3 : 4;
+        grabber.Settle(beat > 0 ? beat : t < Impact+.1f ? 0 : t < 9.4f ? 1 : 2);
+        looter.Settle(beat > 0 ? beat : t < Impact+.35f ? 0 : t < 9.6f ? 1 : 2);
         Props(t);
         for (int i = 0; i < torches.Length; i++)
         {
@@ -184,56 +184,90 @@ internal sealed partial class ObraSequence
     void Writer(float t)
     {
         var stand = Pose.Stand;
-        var up = stand; up.left = new(-.42f,2.05f,.4f); up.right = new(.42f,2.05f,.4f); up.bend = -6;
-        if (t < Alert+.55f)
+        var up = stand; up.left = new(-.44f,2.06f,.38f); up.right = new(.44f,2.02f,.38f); up.bend = -7; up.hips = new(0,1.24f,-.06f); up.leftFoot.z = .16f; up.rightFoot.z = -.2f;
+        const float Startle = Alert+.2f, Turn = Alert+.55f;
+        if (t < Turn)
         {
-            // De cara al muro: la mano sigue la pasada de la lata.
+            // De cara al muro: la mano sigue la pasada de la lata y el cuerpo entero la acompaña.
             writer.Place(On(.35f,0,1.05f),Yaw(180));
-            var paint = stand;
-            float sway = Mathf.Sin(t*2.1f);
-            paint.hips += new Vector3(.06f*sway,-.05f+.02f*Mathf.Sin(t*3.3f),0);
-            paint.bend = 7; paint.twist = 9*sway; paint.nod = -8;
-            paint.leftFoot.z = -.14f; paint.rightFoot.z = .16f;
-            paint.right = new(.34f,1.36f,.12f);
-            writer.Take(paint);
             var nozzle = piece ? piece.SweepWorldPoint() : On(0,2.2f,0);
             var reach = stage.InverseTransformPoint(nozzle);
-            writer.GrabLeft(On(Mathf.Clamp(reach.x,.1f,1.25f),Mathf.Clamp(reach.y,1.75f,2.75f),.52f));
+            var can = new Vector3(Mathf.Clamp(reach.x,.1f,1.25f),Mathf.Clamp(reach.y,1.75f,2.75f),.52f);
+            Pose Paint(float at)
+            {
+                float sway = Mathf.Sin(at*2.1f), low = 1-Mathf.InverseLerp(1.75f,2.75f,can.y), across = can.x-.68f;
+                var paint = stand;
+                paint.hips += new Vector3(-.16f*across+.05f*sway,-.03f-.13f*low+.012f*Mathf.Sin(at*4.2f),.03f);
+                paint.bend = 4+9*low; paint.twist = -11*across+6*sway; paint.nod = -12+10*low;
+                paint.leftFoot = new(-.22f,.24f,-.12f); paint.rightFoot = new(.22f,.24f,.2f);
+                paint.right = new(.4f,1.42f+.04f*sway,.2f);
+                // Se echa atrás a mirar cómo va quedando.
+                var admire = paint; admire.hips.z -= .16f; admire.bend = -7; admire.nod = -4; admire.right = new(.36f,1.36f,.06f);
+                // La luz lo pilla: se encoge con la lata en la mano.
+                var hunch = stand; hunch.hips = new(0,1.13f,.02f); hunch.bend = 24; hunch.nod = 12; hunch.leftFoot = paint.leftFoot; hunch.rightFoot = paint.rightFoot; hunch.right = new(.3f,1.66f,.36f); hunch.left = new(-.3f,1.78f,.4f); hunch.grip = 40;
+                return ObraActor.Track(at,(0,paint),(4.3f,paint),(4.62f,admire),(5.05f,admire),(5.35f,paint),(Startle-.04f,paint),(Startle+.16f,hunch));
+            }
+            writer.Act(Paint,t);
+            float busy = 1-Ease(Part(t,Startle,Startle+.16f));
+            writer.GrabLeft(Vector3.Lerp(writer.LeftHand.position,On(can.x,can.y,can.z),busy));
+            writer.Close(0,48);
+            if (writer.Look) writer.Look.Mirar(nozzle,.8f*busy);
         }
         else if (t < Impact+.2f)
         {
-            // Lo encandilan: se da vuelta con las manos en alto.
-            float u = Part(t,Alert+.55f,Alert+1);
-            writer.Place(On(.35f,0,1.05f),Yaw(Mathf.Lerp(180,292,Ease(u))));
-            writer.Take(Pose.Lerp(stand,up,u));
+            // Lo encandilan: se da vuelta con las manos en alto, tapándose la luz, y retrocede.
+            Pose Blinded(float at)
+            {
+                var shield = up; shield.left = new(-.1f,2.12f,.46f); shield.right = new(.5f,1.9f,.36f); shield.bend = 8; shield.hips.y = 1.17f; shield.twist = -16;
+                var shaken = up; float fear = Mathf.Sin(at*24); shaken.left.y += .016f*fear; shaken.right.y -= .016f*fear; shaken.hips.y += .01f*fear;
+                var brace = shaken; brace.hips = new(0,1.1f,-.24f); brace.bend = -16; brace.left = new(-.3f,1.95f,.55f); brace.right = new(.3f,1.95f,.55f);
+                return ObraActor.Track(at,(Turn-.05f,shield),(Turn+.32f,shield),(Turn+.62f,shaken),(Impact-.1f,shaken),(Impact+.14f,brace));
+            }
+            writer.Place(On(.35f,0,1.05f),Yaw(Mathf.Lerp(180,292,Ease(Part(t,Turn-.02f,Alert+1)))));
+            writer.Act(Blinded,t);
         }
         else if (t < Throw)
         {
-            // Contra el muro.
-            float u = Part(t,Impact+.2f,Impact+.5f);
-            var pressed = up; pressed.left = new(-.5f,2.2f,.42f); pressed.right = new(.5f,2,.42f); pressed.bend = 10; pressed.nod = -24; pressed.hips.z = .12f;
-            pressed.hips.y -= .05f+.03f*Mathf.Sin(t*19); pressed.twist = 7*Mathf.Sin(t*13)*u;
+            // El golpe contra el muro: rebota, y después forcejea aplastado.
+            float u = Part(t,Impact+.2f,Impact+.42f);
+            Pose Pressed(float at)
+            {
+                var hit = up; hit.left = new(-.56f,2.26f,.4f); hit.right = new(.54f,2.06f,.4f); hit.bend = 17; hit.nod = -34; hit.hips = new(0,1.14f,.2f); hit.leftFoot.z = -.1f; hit.rightFoot.z = -.34f;
+                var held = hit; held.bend = 9; held.nod = -22; held.hips = new(0,1.21f,.1f);
+                float squirm = Mathf.Sin(at*11);
+                held.hips += new Vector3(.045f*squirm,.02f*Mathf.Sin(at*17),0); held.twist = 11*squirm; held.left.y += .05f*squirm; held.right.y -= .05f*squirm; held.grip = 25;
+                return ObraActor.Track(at,(Impact+.16f,up),(Impact+.42f,hit),(Impact+.66f,held),(Throw+.01f,held));
+            }
             writer.Place(On(Mathf.Lerp(.35f,.8f,Ease(u)),0,Mathf.Lerp(1.05f,.72f,Ease(u))),Yaw(Mathf.Lerp(292,180,Ease(u))));
-            writer.Take(Pose.Lerp(up,pressed,u));
+            writer.Act(Pressed,t);
         }
         else if (t < March)
         {
             // Giro, vuelo corto y caída de boca hacia el callejón.
-            float spin = Ease(Part(t,Throw,8.85f)), fall = Part(t,8.6f,9.15f);
+            float spin = Ease(Part(t,Throw,8.85f));
             writer.Place(On(Mathf.Lerp(.8f,.6f,spin),0,Mathf.Lerp(.72f,2,spin)),Yaw(Mathf.Lerp(180,14,spin)));
-            var thrown = stand; thrown.bend = 34; thrown.hips = new(0,1.18f,.15f); thrown.left = new(-.6f,1.75f,.7f); thrown.right = new(.55f,1.95f,.75f); thrown.rightFoot = new(.2f,.42f,-.5f);
-            var down = new Pose { hips = new(0,.3f,.5f), turn = new(86,0,0), bend = -8, nod = -28, left = new(-.62f,.12f,1.45f), right = new(.66f,.12f,1.5f), leftFoot = new(-.2f,.13f,-.52f), rightFoot = new(.26f,.13f,-.48f) };
-            var pinned = down; pinned.left = new(-.1f,.62f,.78f); pinned.right = new(.1f,.62f,.78f); pinned.bend = -3; pinned.nod = -18;
-            float fight = Mathf.Sin(t*11)*(1-.6f*Part(t,11,12.4f));
-            down.hips.y += .14f*Mathf.Sin(Mathf.PI*Part(t,9.15f,9.42f));
-            pinned.turn.z = 6*fight; pinned.leftFoot.y += .22f*Mathf.Max(0,fight); pinned.rightFoot.y += .22f*Mathf.Max(0,-fight);
-            var pose = fall < 1 ? Pose.Lerp(Pose.Lerp(stand,thrown,Part(t,Throw,8.75f)),down,fall*fall) : Pose.Lerp(down,pinned,Part(t,9.6f,9.95f));
-            writer.Take(pose);
+            Pose Fall(float at)
+            {
+                var thrown = stand; thrown.bend = 38; thrown.twist = -18; thrown.nod = -20; thrown.hips = new(0,1.2f,.18f); thrown.left = new(-.72f,1.8f,.6f); thrown.right = new(.62f,2.04f,.7f); thrown.leftFoot = new(-.16f,.24f,.4f); thrown.rightFoot = new(.24f,.5f,-.55f); thrown.grip = -8;
+                var down = new Pose { hips = new(0,.3f,.5f), turn = new(86,0,0), bend = -8, nod = -30, left = new(-.62f,.12f,1.45f), right = new(.66f,.12f,1.5f), leftFoot = new(-.2f,.13f,-.52f), rightFoot = new(.26f,.13f,-.48f) };
+                // Los pies siguen de largo y vuelven a caer.
+                var bounce = down; bounce.hips.y = .43f; bounce.bend = -16; bounce.leftFoot.y = .62f; bounce.rightFoot.y = .5f; bounce.left.z = 1.3f; bounce.right.z = 1.36f;
+                var pinned = down; pinned.left = new(-.1f,.62f,.78f); pinned.right = new(.1f,.62f,.78f); pinned.bend = -3; pinned.nod = -18; pinned.grip = 45;
+                // Le llevan los brazos a la espalda por los costados.
+                var sweep = down; sweep.left = new(-.98f,.3f,.86f); sweep.right = new(.98f,.3f,.9f); sweep.grip = 30;
+                // Patalea a tirones, cada vez con menos fuerza, y al final se rinde.
+                float will = 1-.75f*Part(at,10.8f,12.3f), kick = Mathf.Sin(at*9.5f)*will, heave = Mathf.Max(0,Mathf.Sin(at*4.1f))*will;
+                pinned.turn.z = 8*kick; pinned.bend -= 9*heave; pinned.hips.y += .05f*heave;
+                pinned.leftFoot.y += .5f*Mathf.Max(0,kick); pinned.rightFoot.y += .5f*Mathf.Max(0,-kick); pinned.leftFoot.z += .12f*Mathf.Max(0,kick); pinned.rightFoot.z += .12f*Mathf.Max(0,-kick);
+                return ObraActor.Track(at,(Throw,stand),(8.72f,thrown),(9.12f,down),(9.27f,bounce),(9.48f,down),(9.55f,down),(9.86f,sweep),(10.34f,pinned),(March+.1f,pinned));
+            }
+            if (t < 9.6f) writer.Take(Fall(t)); else writer.Act(Fall,t);
             // En el suelo da vuelta la cara hacia la cámara: ahí se le ve la expresión.
             if (writer.Look) writer.Look.Mirar(On(5.4f,1.9f,3.9f),.9f*Ease(Part(t,9.3f,9.8f)));
         }
         else if (t < Trunk) WalkAway(writer,t,0,-.15f);
         else ToTrunk(writer,t,0,0,true);
+        writer.Settle(t < Turn ? 0 : t < Impact+.2f ? 1 : t < Throw ? 2 : t < March ? 3 : t < Trunk ? 4 : 5);
     }
 
     void Grabber(float t)
@@ -248,24 +282,44 @@ internal sealed partial class ObraSequence
             grabber.Place(On(Mathf.Lerp(-10.6f,-.05f,u),0,Mathf.Lerp(5,1.75f,u)),Yaw(253));
             grabber.Root.rotation = Quaternion.LookRotation(stage.TransformDirection(10.5f,0,-3.2f));
             grabber.Walk(7.5f);
-            grabber.Lean(12,0);
+            // Los últimos pasos los da agachado y con los brazos por delante.
+            float dive = Ease(Part(t,Impact-.4f,Impact+.05f));
+            grabber.Lean(12+15*dive,-10*dive);
+            var body = grabber.Root;
+            grabber.GrabLeft(Vector3.Lerp(grabber.LeftHand.position,body.TransformPoint(-.3f,1.7f,.8f),dive));
+            grabber.GrabRight(Vector3.Lerp(grabber.RightHand.position,body.TransformPoint(.3f,1.8f,.8f),dive));
         }
         else if (t < 9.4f)
         {
-            float u = Ease(Part(t,Impact+.1f,Impact+.45f)), pull = Ease(Part(t,Throw,8.9f));
+            float u = Ease(Part(t,Impact+.1f,Impact+.42f)), pull = Ease(Part(t,Throw+.06f,8.9f));
             grabber.Place(On(Mathf.Lerp(Mathf.Lerp(-.05f,.95f,u),-.35f,pull),0,Mathf.Lerp(1.75f,1.55f,u)+.55f*pull),Yaw(Mathf.Lerp(Mathf.Lerp(107,180,u),62,pull)));
-            var push = stand; push.bend = 16; push.hips = new(0,1.2f,.1f); push.leftFoot = new(-.2f,.24f,.35f); push.rightFoot = new(.2f,.24f,-.42f); push.left = new(-.25f,1.8f,.65f); push.right = new(.25f,1.8f,.65f);
-            var heave = push; heave.twist = 38; heave.bend = 30; heave.hips.y = 1.08f; heave.left = new(-.1f,1.2f,.85f); heave.right = new(.5f,1.25f,.75f);
-            grabber.Take(Pose.Lerp(push,heave,pull));
+            Pose Shove(float at)
+            {
+                var slam = stand; slam.bend = 27; slam.hips = new(0,1.08f,.26f); slam.leftFoot = new(-.22f,.24f,.42f); slam.rightFoot = new(.22f,.24f,-.55f); slam.left = new(-.25f,1.75f,.7f); slam.right = new(.25f,1.75f,.7f); slam.grip = 40;
+                var push = slam; push.bend = 15; push.hips = new(.03f*Mathf.Sin(at*10),1.17f+.02f*Mathf.Sin(at*13),.12f); push.twist = 5*Mathf.Sin(at*10);
+                // Junta fuerza hacia el muro antes de voltearlo.
+                var wind = push; wind.twist = -20; wind.bend = 20; wind.hips = new(-.05f,1.1f,.2f);
+                var heave = push; heave.twist = 44; heave.bend = 34; heave.hips = new(.06f,1.02f,.02f); heave.left = new(-.1f,1.2f,.85f); heave.right = new(.5f,1.25f,.75f); heave.leftFoot = new(-.34f,.24f,.3f); heave.rightFoot = new(.34f,.24f,-.42f);
+                var after = heave; after.twist = 16; after.bend = 26; after.hips.y = 1.1f; after.left = new(-.4f,1.1f,.55f); after.right = new(.42f,1.1f,.5f);
+                return ObraActor.Track(at,(Impact+.1f,push),(Impact+.36f,slam),(Impact+.62f,push),(Throw-.2f,push),(Throw+.02f,wind),(8.82f,heave),(9.2f,after),(9.45f,after));
+            }
+            grabber.Act(Shove,t);
         }
         else if (t < March)
         {
-            // La rodilla en la espalda.
-            float u = Part(t,9.4f,9.8f);
+            // Se deja caer con la rodilla en la espalda y lo aguanta con el peso.
+            float u = Part(t,9.4f,9.72f);
             grabber.Place(On(Mathf.Lerp(-.35f,.02f,Ease(u)),0,Mathf.Lerp(2.1f,2.75f,Ease(u))),Yaw(Mathf.Lerp(62,86,Ease(u))));
-            var knee = new Pose { hips = new(0,.93f,-.08f), bend = 42, nod = -14, left = new(-.1f,.8f,.6f), right = new(.15f,.8f,.6f), leftFoot = new(-.3f,.24f,.3f), rightFoot = new(.24f,.2f,-.62f) };
-            var bent = stand; bent.bend = 40; bent.hips.y = 1.1f; bent.left = new(-.2f,1,.6f); bent.right = new(.2f,1,.6f);
-            grabber.Take(Pose.Lerp(bent,knee,u));
+            Pose Kneel(float at)
+            {
+                var bent = stand; bent.bend = 26; bent.hips.y = 1.1f; bent.left = new(-.2f,1,.6f); bent.right = new(.2f,1,.6f); bent.grip = 40;
+                var knee = new Pose { hips = new(0,.93f,-.08f), bend = 42, nod = -14, left = new(-.1f,.8f,.6f), right = new(.15f,.8f,.6f), leftFoot = new(-.3f,.24f,.3f), rightFoot = new(.24f,.2f,-.62f), grip = 45 };
+                var land = knee; land.hips.y = .82f; land.bend = 52;
+                float will = 1-.75f*Part(at,10.8f,12.3f), ride = Mathf.Max(0,Mathf.Sin(at*4.1f-.35f))*will;
+                knee.hips.y += .06f*ride; knee.bend += 5*ride; knee.twist = 5*Mathf.Sin(at*9.5f-.4f)*will;
+                return ObraActor.Track(at,(9.38f,bent),(9.76f,land),(10.05f,knee),(March+.1f,knee));
+            }
+            grabber.Act(Kneel,t);
         }
         else if (t < Trunk) { WalkAway(grabber,t,.72f,.25f); grabber.GrabRight(writer.LeftShoulder.position); }
         else { ToTrunk(grabber,t,.2f,.85f,false); grabber.GrabRight(writer.Back.position); }
@@ -282,25 +336,43 @@ internal sealed partial class ObraSequence
             looter.Place(On(Mathf.Lerp(-13,-1.9f,u),0,Mathf.Lerp(6.2f,3.3f,u)),0);
             looter.Root.rotation = Quaternion.LookRotation(stage.TransformDirection(11.1f,0,-2.9f));
             looter.Walk(7);
-            looter.Lean(10,0);
+            looter.Lean(Mathf.Lerp(10,-6,Part(t,Impact,Impact+.35f)),0);
         }
         else if (t < 9.6f)
         {
-            // Alumbra desde un costado.
+            // Llega frenando y alumbra desde un costado, siguiéndolos con la luz.
             looter.Place(On(-1.9f,0,3.3f),Yaw(128));
-            var aim = stand; aim.right = new(.2f,1.95f,.62f); aim.left = new(-.3f,1.5f,.35f); aim.bend = 6; aim.leftFoot = new(-.22f,.24f,.25f);
-            looter.Take(aim);
+            Pose Aim(float at)
+            {
+                var skid = stand; skid.hips = new(0,1.12f,-.16f); skid.bend = -8; skid.leftFoot = new(-.22f,.24f,.42f); skid.rightFoot = new(.22f,.24f,-.3f); skid.right = new(.34f,1.8f,.5f); skid.left = new(-.6f,1.6f,.2f);
+                var aim = stand; aim.right = new(.2f,1.95f,.62f); aim.left = new(-.24f,1.62f,.45f); aim.bend = 7; aim.hips = new(.03f*Mathf.Sin(at*2.6f),1.25f+.01f*Mathf.Sin(at*5),.04f); aim.leftFoot = new(-.22f,.24f,.28f); aim.rightFoot = new(.22f,.24f,-.16f); aim.grip = 24;
+                // Da un salto cuando el otro cae al suelo.
+                var flinch = aim; flinch.hips = new(0,1.16f,-.1f); flinch.bend = -4; flinch.left = new(-.5f,1.75f,.4f);
+                return ObraActor.Track(at,(Impact+.3f,skid),(Impact+.75f,aim),(8.95f,aim),(9.18f,flinch),(9.55f,aim),(9.7f,aim));
+            }
+            looter.Act(Aim,t);
         }
         else if (t < March)
         {
-            // Rodea, le arranca la mochila y la vacía.
+            // Rodea, le arranca la mochila de un tirón, la da vuelta y la sacude.
             float walk = Ease(Part(t,9.6f,10.1f));
             looter.Place(On(Mathf.Lerp(-1.9f,.75f,walk),0,Mathf.Lerp(3.3f,4.35f,walk)+.5f*Mathf.Sin(Mathf.PI*walk)),Yaw(Mathf.Lerp(128,186,walk)));
-            var stoop = stand; stoop.bend = 58; stoop.hips = new(0,1.08f,-.12f); stoop.left = new(-.16f,.75f,.8f); stoop.right = new(.16f,.75f,.8f); stoop.leftFoot = new(-.24f,.24f,.2f); stoop.rightFoot = new(.24f,.24f,-.2f);
-            var shake = stand; shake.left = new(-.2f,1.72f,.62f); shake.right = new(.2f,1.72f,.62f); shake.bend = 8; shake.nod = 16;
-            float jerk = Mathf.Sin(t*17)*Part(t,11.05f,11.2f)*(1-Part(t,12.2f,12.4f));
-            shake.left.y += .09f*jerk; shake.right.y += .09f*jerk;
-            looter.Take(t < 10.55f ? Pose.Lerp(stand,stoop,Part(t,10,10.4f)) : Pose.Lerp(stoop,shake,Part(t,10.6f,11)));
+            Pose Empty(float at)
+            {
+                // Los pasos del rodeo: un pie y después el otro.
+                float stride = Part(at,9.6f,10.1f), lift = Mathf.Sin(stride*Mathf.PI*3);
+                var step = stand; step.bend = 12; step.hips.y = 1.24f+.03f*Mathf.Abs(lift); step.leftFoot = new(-.18f,.24f+.2f*Mathf.Max(0,lift),.24f*Mathf.Cos(stride*Mathf.PI*3)); step.rightFoot = new(.18f,.24f+.2f*Mathf.Max(0,-lift),-.24f*Mathf.Cos(stride*Mathf.PI*3)); step.left = new(-.4f,1.35f,.2f-.25f*lift); step.right = new(.4f,1.35f,.2f+.25f*lift);
+                var stoop = stand; stoop.bend = 58; stoop.hips = new(0,1.05f,-.14f); stoop.left = new(-.16f,.75f,.8f); stoop.right = new(.16f,.75f,.8f); stoop.leftFoot = new(-.24f,.24f,.22f); stoop.rightFoot = new(.24f,.24f,-.24f); stoop.grip = 48;
+                var tug = stoop; tug.hips = new(0,.98f,-.26f); tug.bend = 46; tug.left.y = .9f; tug.right.y = .9f;
+                var lifted = stand; lifted.left = new(-.2f,1.92f,.56f); lifted.right = new(.2f,1.92f,.56f); lifted.bend = -8; lifted.hips.y = 1.29f; lifted.grip = 48;
+                var shake = stand; shake.left = new(-.2f,1.7f,.62f); shake.right = new(.2f,1.7f,.62f); shake.bend = 9; shake.nod = 18; shake.hips.y = 1.25f; shake.leftFoot = new(-.24f,.24f,.16f); shake.rightFoot = new(.24f,.24f,-.12f); shake.grip = 48;
+                float jerk = Mathf.Sin(at*15)*Part(at,11.05f,11.2f)*(1-Part(at,12.1f,12.4f));
+                shake.left.y += .12f*jerk; shake.right.y += .12f*jerk; shake.bend -= 4*jerk; shake.hips.y -= .025f*jerk;
+                // Vacía: la deja colgar de una mano y mira al del suelo.
+                var done = stand; done.right = new(.46f,1.3f,.22f); done.left = new(-.4f,1.34f,.12f); done.bend = 6; done.nod = 14; done.hips.x = .05f;
+                return ObraActor.Track(at,(9.6f,step),(10.05f,step),(10.36f,stoop),(10.52f,tug),(10.86f,lifted),(11.08f,shake),(12.45f,shake),(12.85f,done),(March+.1f,done));
+            }
+            looter.Act(Empty,t);
         }
         else if (t < Trunk) { WalkAway(looter,t,-.72f,.3f); looter.GrabLeft(writer.RightShoulder.position); }
         else { ToTrunk(looter,t,-.8f,.35f,false); looter.GrabLeft(writer.RightShoulder.position); }
@@ -312,7 +384,8 @@ internal sealed partial class ObraSequence
         const float pace = 2.3f;
         actor.Place(On(-1.6f-pace*(t-March)+behind,0,4.4f-aside),Yaw(270));
         actor.Walk(pace);
-        Cuff(actor,actor == writer);
+        if (actor != writer) actor.Lean(5+2*Mathf.Sin(t*4.6f),0);
+        else Resist(t);
     }
 
     void ToTrunk(ObraActor actor, float t, float aside, float behind, bool prisoner)
@@ -320,18 +393,21 @@ internal sealed partial class ObraSequence
         const float pace = 2.2f, arrive = 17.35f;
         float left = Mathf.Max(0,pace*(arrive-t));
         var end = stage.InverseTransformPoint(scene.maletero.position);
-        actor.Place(On(end.x+1.2f+left+behind,0,end.z-aside),Yaw(270));
+        // Lo doblan sobre el maletero: cae de golpe, rebota y queda ahí.
+        float bend = Ease(Part(t,arrive,arrive+.24f))-.14f*Mathf.Sin(Mathf.PI*Part(t,arrive+.24f,arrive+.55f));
+        actor.Place(On(end.x+1.2f+left+behind-.2f*bend,0,end.z-aside),Yaw(270));
         actor.Walk(left > 0 ? pace : 0);
-        Cuff(actor,prisoner);
-        // Lo doblan sobre el maletero.
-        if (left <= 0) actor.Lean((prisoner ? 58 : 24)*Ease(Part(t,arrive,arrive+.3f)),0);
-        if (prisoner) Hands();
+        actor.Lean(prisoner ? 88*bend : Mathf.Lerp(6,34,bend),prisoner ? -30*bend : -8*bend);
+        if (!prisoner) return;
+        if (left > 0) Resist(t); else Hands();
     }
 
-    void Cuff(ObraActor actor, bool prisoner)
+    // Camina a la fuerza: se echa atrás, lo empujan y tropieza.
+    void Resist(float t)
     {
-        if (!prisoner) return;
-        actor.Lean(20+3*Mathf.Sin(time*5),26);
+        float shove = Mathf.Exp(-3.2f*Mathf.Repeat(t-March,1.45f)), pull = Mathf.Sin(t*2.17f);
+        writer.Lean(13+20*shove+3*Mathf.Sin(t*6.3f),18-26*shove);
+        writer.Twist(13*pull,20*Mathf.Sin(t*2.17f+.7f),5*Mathf.Sin(t*4.3f));
         Hands();
     }
 
@@ -341,6 +417,8 @@ internal sealed partial class ObraSequence
         var back = writer.Back.position-writer.Root.forward*.36f-Vector3.up*.52f;
         writer.GrabLeft(back-writer.Root.right*.05f);
         writer.GrabRight(back+writer.Root.right*.05f);
+        writer.Close(0,45);
+        writer.Close(1,45);
     }
 
     float Yaw(float local) => stage.eulerAngles.y+local;
@@ -373,7 +451,7 @@ internal sealed partial class ObraSequence
             cans[i].SetPositionAndRotation(spot,Quaternion.AngleAxis(640*roll,axis)*Quaternion.FromToRotation(canAxis,axis));
         }
         // En la espalda hasta que se la quitan.
-        if (t < 10.45f)
+        if (t < 10.42f)
         {
             var back = writer.Back;
             var facing = Vector3.Cross(writer.RightShoulder.position-writer.LeftShoulder.position,Spine(writer)).normalized;
@@ -394,44 +472,11 @@ internal sealed partial class ObraSequence
     // El modelo de la mochila viene con el eje Z hacia arriba.
     static readonly Quaternion PackTurn = Quaternion.Euler(-90,0,0);
 
-    void Sounds()
-    {
-        void At(int beat, float when, AudioClip clip, float volume)
-        {
-            if (beats != beat || time < when) return;
-            beats++;
-            if (clip) sound.PlayOneShot(clip,volume);
-        }
-        At(0,.9f,hiss,.4f);
-        At(1,3.4f,hiss,.42f);
-        At(2,Alert,whistle,.5f);
-        At(3,Alert+1.35f,scene.golpeLata,.55f);
-        At(4,Impact+.3f,thud,.6f);
-        At(5,9.12f,thud,1);
-        At(6,11.8f,scene.golpeLata,.5f);
-        At(7,12.2f,scene.golpeLata,.4f);
-        At(8,17.6f,thud,.7f);
-    }
-
-    static AudioClip MakeThud()
-    {
-        const int hz = 22050;
-        var samples = new float[hz/2];
-        var rng = new System.Random(7);
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = i/(float)hz;
-            samples[i] = .8f*Mathf.Sin(2*Mathf.PI*(46*t+7*(1-Mathf.Exp(-24*t))))*Mathf.Exp(-11*t)+.35f*((float)rng.NextDouble()-.5f)*Mathf.Exp(-38*t);
-        }
-        var clip = AudioClip.Create("Golpe seco",samples.Length,1,hz,false);
-        clip.SetData(samples,0);
-        return clip;
-    }
-
     // En el callejón quedan la pieza a medias y las latas.
     void FinishArrest()
     {
-        if (ending != 5) return;
+        // Al salir de la escena a mitad de película ya no queda nada que ordenar.
+        if (ending != 5 || !stage) return;
         arrested = true;
         Props(Witness);
         foreach (var can in cans) can.SetParent(null,true);
@@ -440,7 +485,5 @@ internal sealed partial class ObraSequence
         piece = null;
         foreach (var torch in torches) torch?.Dispose();
         if (stage) Object.Destroy(stage.gameObject);
-        if (thud) Object.Destroy(thud);
-        if (bgm) bgm.volume = oldVolume;
     }
 }

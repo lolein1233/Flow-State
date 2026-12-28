@@ -6,7 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 
 /// <summary>
-/// Plays the branded startup film once per application session, then reveals the main menu.
+/// Plays the branded startup film once per application session, shows the demo notice until ENTER, then reveals the main menu.
 /// The UI is created at runtime so the menu scene remains untouched.
 /// </summary>
 [DefaultExecutionOrder(-20000)]
@@ -171,15 +171,17 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
 
     private IEnumerator FadeOutAndFinish()
     {
-        float elapsed = 0f;
-
-        while (elapsed < FadeDuration)
+        for (float elapsed = 0f; elapsed < FadeDuration; elapsed += Time.unscaledDeltaTime)
         {
-            elapsed += Time.unscaledDeltaTime;
-            canvasGroup.alpha = 1f - Mathf.Clamp01(elapsed / FadeDuration);
+            videoImage.color = Color.Lerp(Color.white, Color.black, elapsed / FadeDuration);
             yield return null;
         }
+        videoImage.color = Color.black;
 
+        AvisoDemo notice = AvisoDemo.Show();
+        while (notice != null && !notice.Leaving)
+            yield return null;
+        // The notice fades by itself, straight onto the menu.
         FinishImmediately();
     }
 
@@ -229,7 +231,7 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
 
         Canvas canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = short.MaxValue;
+        canvas.sortingOrder = short.MaxValue - 1;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

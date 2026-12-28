@@ -10,12 +10,10 @@ internal sealed partial class ObraSequence
     readonly ObraNewsprint[] leaves = new ObraNewsprint[3];
     RenderTexture negative, portrait, front;
     Material newsprint, portraitPrint, coverStock, insideStock;
-    AudioClip rustle;
     bool flying;
 
     void BuildEdition()
     {
-        rustle = Resources.Load<AudioClip>("CiudadNueva/CallePliego");
         var stock = Resources.Load<Shader>("UI/ObraNewsprint");
         coverStock = new Material(stock);
         insideStock = new Material(stock);
@@ -281,7 +279,7 @@ internal sealed partial class ObraSequence
         return film;
     }
 
-    const float PaperIn = 3.35f, PaperCut = PaperIn+5.48f;
+    const float PaperIn = 3.35f, PaperCut = PaperIn+5.48f, PaperGone = PaperIn+6.45f;
     void FrontPage(float t)
     {
         if (t < 0 || t > 6.5f)
@@ -293,7 +291,6 @@ internal sealed partial class ObraSequence
         {
             flying=true;
             edition.gameObject.SetActive(true);
-            if (rustle) sound.PlayOneShot(rustle,.53f);
         }
         float lift=1-Ease(t/1.29f);
         float settle= Mathf.Max(t-1.03f,0);

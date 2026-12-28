@@ -12,8 +12,8 @@ namespace FlowState.Menu
         [Min(.25f)] public float minimumLoadingSeconds=12f;
         [Min(0f)] public float completedHoldSeconds=.5f;
         [Tooltip("Where the logo sits and how large it is, seen from the loading camera.")]
-        public Vector3 logoOffset=new Vector3(-2.95f,-4.12f,0);
-        [Range(.2f,1.2f)] public float logoScale=.8f;
+        public Vector3 logoOffset=new Vector3(-2.98f,-2.79f,0);
+        [Range(.2f,1.2f)] public float logoScale=.44f;
         public TMP_FontAsset loadingFont;
         Material ink;
         MenuLogoMotion logo;
@@ -77,10 +77,10 @@ namespace FlowState.Menu
         void BuildLoadingScreen()
         {
             var source=FindFirstObjectByType<MenuLogoMotion>();
-            overlay.orthographic=false;overlay.farClipPlane=40f;
+            // Its own lens: the menu's changes with the shape of the window and made the logo outgrow its corner.
+            overlay.orthographic=false;overlay.farClipPlane=40f;overlay.fieldOfView=38f;
             if(source&&source.layers.Length>0)
             {
-                overlay.fieldOfView=Camera.main.fieldOfView;
                 // The layers are built around the menu camera's resting place; here that place is this camera.
                 Vector3 hero=source.layers[0].sharedMaterial.GetVector("_HeroPosition");
                 Transform original=source.layers[0].transform.parent;

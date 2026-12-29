@@ -96,7 +96,7 @@ public sealed class QuickGraffitiTests
         var sprite = Sprite.Create(texture, new Rect(0, 0, 64, 64), Vector2.one * .5f);
         var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Graffiti/QuickGraffitiReveal.mat");
         var piece = Create("Hand painted piece").AddComponent<QuickGraffitiPiece>();
-        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f }, material, hit);
+        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f / 2.72f }, material, hit);
         // La mano sólo pasa por el círculo, en seis pasadas separadas y sin quedarse quieta.
         float seconds = 0f;
         for (int turn = 0; turn < 2 && !piece.IsComplete; turn++)
@@ -128,8 +128,26 @@ public sealed class QuickGraffitiTests
         Assert.That(piece.Nozzle.x, Is.EqualTo(before.x + 0.5f / piece.Size.x).Within(0.001f), "La derecha del jugador es la izquierda de la pieza");
         Assert.That(piece.Nozzle.y, Is.LessThan(before.y));
         float seconds = 0.1f;
-        while (!piece.IsComplete && seconds < 10f) { piece.Advance(1f / 60f); seconds += 1f / 60f; }
-        Assert.That(seconds, Is.InRange(entry.paintSeconds * 0.6f, entry.paintSeconds * 1.2f));
+        while (!piece.IsComplete && seconds < 20f) { piece.Advance(1f / 60f); seconds += 1f / 60f; }
+        Assert.That(seconds, Is.InRange(entry.Seconds * 0.6f, entry.Seconds * 1.2f));
+    }
+
+    // Una pieza de la misión gasta más pintura: sola, demora lo mismo de veces más.
+    [Test] public void AMissionPieceTakesMorePaint()
+    {
+        var entry = QuickGraffitiBookBuilder.LoadCatalog()[2];
+        float Seconds(float coats)
+        {
+            var piece = Create("Coats " + coats).AddComponent<QuickGraffitiPiece>();
+            piece.Initialize(entry, Material, Wall(), coats: coats);
+            float seconds = 0f;
+            while (!piece.IsComplete && seconds < 40f) { piece.Advance(1f / 60f); seconds += 1f / 60f; }
+            return seconds;
+        }
+        float loose = Seconds(1f);
+        Assert.That(loose, Is.InRange(7f, 8.2f), "Un 70 % más que los 4,5 s de antes");
+        Assert.That(Seconds(2f) / loose, Is.EqualTo(2f).Within(.15f));
+        Assert.That(Seconds(2.5f) / loose, Is.EqualTo(2.5f).Within(.2f));
     }
 
     [Test] public void SprayPathAlternatesDirectionsAcrossTheArtwork()
@@ -225,7 +243,7 @@ public sealed class QuickGraffitiTests
         objects.Add(sprite);
         var piece = Create("Notebook artwork").AddComponent<QuickGraffitiPiece>();
         piece.gameObject.layer = 31;
-        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f }, Material, hit);
+        piece.Initialize(new QuickGraffitiEntry { sprite = sprite, width = 2f, paintSeconds = 4f / 2.72f }, Material, hit);
         var cam = Create("Layer test camera").AddComponent<Camera>();
         cam.enabled = false;
         cam.cullingMask = 1 << 31;
@@ -282,7 +300,7 @@ public sealed class QuickGraffitiTests
         var texture = new Texture2D(2,2); objects.Add(texture);
         texture.SetPixels(new[] { Color.white,Color.white,Color.white,Color.white }); texture.Apply();
         var sprite = Sprite.Create(texture,new Rect(0,0,2,2),Vector2.one*0.5f);objects.Add(sprite);
-        var entry = new QuickGraffitiEntry { sprite=sprite,width=2f,paintSeconds=4f };
+        var entry = new QuickGraffitiEntry { sprite=sprite,width=2f,paintSeconds=4f/2.72f };
         var hit = Wall();
         var piece = Create("Reveal test piece").AddComponent<QuickGraffitiPiece>();
         piece.Initialize(entry,Material,hit);

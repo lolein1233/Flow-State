@@ -21,8 +21,7 @@ internal sealed class MenuBotones
         }),
         ("LA CIUDAD", new Color32(168,57,28,255), new Color32(255,122,69,255), new Color32(74,20,12,255), new[]
         {
-            ("POR AHÍ", new[] { "E|Toma y conversa", "V|Marca el rastro", "F|Siéntate un rato", "ENTER|Cierra las fichas", "B|Estos botones", "ESC|Pausa" }),
-            ("TU MÚSICA", new[] { "M|Saca el reproductor", "P|Dale o para", "←  →|Cambia de canción", "↑  ↓|Volumen" })
+            ("POR AHÍ", new[] { "E|Toma y conversa", "V|Marca el rastro", "F|Siéntate un rato", "ENTER|Cierra las fichas", "B|Estos botones", "ESC|Pausa" })
         })
     };
     const float RowStep = 80, Every = .035f, Stamp = .16f;
@@ -89,7 +88,7 @@ internal sealed class MenuBotones
         for (int p = 0; p < Pages.Length; p++)
         {
             pages[p] = BackpackPresentation.Rect(Pages[p].tab,root.transform,Vector2.zero,new(1920,1080));
-            for (int s = 0; s < 2; s++) Sheet(p,s);
+            for (int s = 0; s < Pages[p].sheets.Length; s++) Sheet(p,s);
             pages[p].gameObject.SetActive(false);
         }
 
@@ -108,7 +107,7 @@ internal sealed class MenuBotones
     {
         var (name, lines) = Pages[p].sheets[s];
         const float height = 676;
-        var paper = Scrap(name,pages[p],new(s == 0 ? -440 : 440,-14-s*14),new(820,height),s == 0 ? -1.2f : 1.3f,ObraFicha.Paper,p*7+s*3+2);
+        var paper = Scrap(name,pages[p],new(Pages[p].sheets.Length == 1 ? 0 : s == 0 ? -440 : 440,-14-s*14),new(820,height),s == 0 ? -1.2f : 1.3f,ObraFicha.Paper,p*7+s*3+2);
         var strip = Scrap("Título",paper,new(-150+s*40,height*.5f-10),new(400,82),s == 0 ? 3 : -2,ObraFicha.Ink,p+s*5+13);
         Heading(strip,name,42,82,64);
         // Los textos parten donde termina la tecla más larga de la hoja.

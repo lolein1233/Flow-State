@@ -21,6 +21,7 @@ public sealed partial class ObraMission
     [SerializeField] Transform bajadaCartel;
     [Tooltip("Tablones y rampas del andamio lateral, desde el salto hasta el patio.")]
     [SerializeField] Transform[] fugaAndamio;
+    Bounds andamio;
     [Tooltip("Vallas del andamio: la que se salta cae detrás del jugador y hace tropezar a los guardias.")]
     [SerializeField] Collider[] vallas = System.Array.Empty<Collider>();
 
@@ -64,9 +65,23 @@ public sealed partial class ObraMission
         ChangeStep(Step.Explore);
     }
 
+    bool ducked;
+
+    // La baranda del final de la pasarela cuelga a la altura de la cabeza: al ir hacia ella se agacha solo, y del otro lado se endereza.
+    void DuckUnderRail()
+    {
+        var off = player.transform.position-bajadaCartel.position;
+        float ahead = Vector3.Dot(off,bajadaCartel.forward);
+        bool under = OnWalkway && ahead > -1.7f && ahead < 1.1f && Mathf.Abs(Vector3.Dot(off,bajadaCartel.right)) < 7 &&
+            (ducked || Vector3.Dot(player.transform.forward,bajadaCartel.forward) > .4f);
+        if (under && !player.IsCrouched) ducked = player.TrySetCrouched(true);
+        else if (!under && ducked) ducked = !player.TrySetCrouched(false);
+    }
+
     void Descend()
     {
         if (atGroundAfterSign) { LeaveYard(); return; }
+        if (bajadaCartel) DuckUnderRail();
         // Las esquinas sólo guían: también vale saltarse un tramo hacia abajo.
         for (int i=pisoVigilado; i<=routeIndex; i++)
         {
@@ -286,9 +301,9 @@ public sealed partial class ObraMission
             sticker.Show("A LA SALIDA","Ve al portón derecho",TrailHint);
         else if (CurrentStep == Step.Leave)
         {
-            bool near = Feet < WatchedFloor+6, duck = OnWalkway && !player.IsCrouched && PlanarDistance(bajadaCartel) < 6;
+            bool near = Feet < WatchedFloor+6, duck = OnWalkway && PlanarDistance(bajadaCartel) < 6;
             sticker.Show("A LA SALIDA",near ? "Baja al piso 3" : duck ? "Pasa bajo la baranda" : "Sigue el rastro",
-                painting ? SaveHint : duck ? "[CTRL]   Agáchate" : TrailHint);
+                painting ? SaveHint : TrailHint);
         }
         else if (Time.time-caughtAt < Grace)
             sticker.Show("TE PILLARON",caughtInside ? "Baja por fuera" : "Prueba de nuevo","");

@@ -52,7 +52,11 @@ public sealed partial class ObraMission : MonoBehaviour
     [SerializeField] Texture2D notebookAtlas;
 
     const int PrimerCells = 5;
-    const int SignCells = 7;
+    // Cuánta pintura pide un muro para contar, en manchas de 20 cm: los de la historia y el tutorial, y los secundarios.
+    internal const int SignCells = 49;
+    const int FreeCells = 37;
+    // Lo mismo para una pieza de la libreta, en veces lo que pide una suelta.
+    const float SignPaint = 2.5f, FreePaint = 2;
     const float MajorFall = 7f;
 
     readonly HashSet<Vector3Int> signCoverage = new HashSet<Vector3Int>();
@@ -72,8 +76,10 @@ public sealed partial class ObraMission : MonoBehaviour
     MissionSticker sticker;
     string enterHint, rollerHint, signHint, notebookHint;
     string[][] primerLabels;
-    readonly string[] wallLabels = new string[SignCells + 1];
+    readonly string[] wallLabels = new string[101];
     internal bool PracticeNearby { get; set; }
+    // Cuánto va del primer tag, de 0 a 1.
+    internal float PracticePaint { get; set; }
 
     public Step CurrentStep { get; private set; }
     internal FPSController Player => player;
@@ -99,12 +105,18 @@ public sealed partial class ObraMission : MonoBehaviour
             for (int j = 0; j <= PrimerCells; j++)
                 primerLabels[i][j] = $"Muro {i+1}/{primerWalls.Length} · {j*100/PrimerCells}%";
         }
-        for (int i = 0; i <= SignCells; i++) wallLabels[i] = $"Pinta · {i*100/SignCells}%";
+        for (int i = 0; i < wallLabels.Length; i++) wallLabels[i] = $"Pinta · {i}%";
+        quick.PaintNeeded = PaintNeeded;
         PrepareFreeWalls();
         if (zonaVigilada.size != Vector3.zero)
             foreach (var worker in workers) worker.Watch = zonaVigilada;
         recovery = start;
         fallPeak = player.transform.position.y;
+        if (!CanEscape) return;
+        andamio = new Bounds(fugaAndamio[0].position,Vector3.zero);
+        foreach (var stop in fugaAndamio) andamio.Encapsulate(stop.position);
+        // Hasta la baranda, sin meterse en los pisos del edificio.
+        andamio.Expand(new Vector3(6,8,2.6f));
     }
 
     void OnEnable()
@@ -125,7 +137,7 @@ public sealed partial class ObraMission : MonoBehaviour
 
     void OnDisable()
     {
-        if (player) player.Fleeing = false;
+        if (player) player.Fleeing = player.OnScaffold = false;
         sequence?.Stop();
         morning?.Dispose(); morning = null;
         DismissGuards(false);
@@ -163,6 +175,7 @@ public sealed partial class ObraMission : MonoBehaviour
     void Update()
     {
         player.Fleeing = CurrentStep == Step.Evade && !atGroundAfterSign;
+        player.OnScaffold = andamio.Contains(player.transform.position);
         player.JumpRest = Feet < StreetTop && CurrentStep != Step.Evade ? StreetRest : 0;
         if (Finished || sequence.Playing || PauseMenuController.GameplayInputBlocked) return;
         bool guided = player.Backpack.Guiding;
@@ -570,7 +583,7 @@ public sealed partial class ObraMission : MonoBehaviour
     {
         const string title = "A LA FUGA";
         if (AtMural)
-            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "LA CORNISA", marked ? "Muro listo" : Inked(TargetWall,districtInk),
+            sticker.Show(routeIndex == FirstMural ? "TAPA SU AFICHE" : "LA CORNISA", marked ? "Muro listo" : Inked(TargetWall,districtInk,SignCells),
                 marked ? SaveHint : PaintHint(TargetWall,painting));
         else if (Time.time-spottedAt < 1.6f)
             sticker.Show("TE PILLARON","Deja pasar el foco","");
@@ -696,11 +709,21 @@ public sealed partial class ObraMission : MonoBehaviour
         aim.GetHit().collider != surface ? (surface == billboard ? "Apunta al cartel" : "Apunta al muro") : enterHint;
 
     // Lo pintado a mano se cuenta por celdas; una pieza de la libreta, por lo que lleva.
-    string Inked(Collider surface, HashSet<Vector3Int> cells)
+    string Inked(Collider surface, HashSet<Vector3Int> cells, int needed)
     {
         var piece = quick.CurrentPiece;
-        int done = piece && piece.Surface == surface ? Mathf.FloorToInt(piece.Progress*SignCells) : 0;
-        return wallLabels[Mathf.Min(Mathf.Max(done,cells.Count),SignCells)];
+        float done = piece && piece.Surface == surface ? piece.Progress : 0;
+        return Painted(Mathf.Max(done,cells.Count/(float)needed));
+    }
+
+    string Painted(float done) => wallLabels[Mathf.FloorToInt(Mathf.Clamp01(done)*100)];
+
+    // Los muros de la misión piden más pintura que uno cualquiera.
+    float PaintNeeded(RaycastHit hit)
+    {
+        bool story = CurrentStep == Step.Sign && hit.collider == billboard || AtMural && hit.collider == TargetWall ||
+            CurrentStep == Step.Roof && hit.collider == Board && FacesStreet(hit.point);
+        return story ? SignPaint : Marking && MarkAt(hit.collider.transform,hit.point) >= 0 ? FreePaint : 1;
     }
 
     bool ShowWatch()
@@ -718,7 +741,7 @@ public sealed partial class ObraMission : MonoBehaviour
         if (!painting || !quick.IsQuickMode) { sticker.Show(title,"Usa tu libreta",quick.HasPreparedArtwork && !painting ? enterHint : notebookHint); return; }
         var piece = quick.CurrentPiece;
         bool begun = piece && piece.Surface == billboard;
-        sticker.Show(title,begun ? wallLabels[Mathf.FloorToInt(piece.Progress*SignCells)] : "Deja tu pieza",SaveHint);
+        sticker.Show(title,begun ? Painted(piece.Progress) : "Deja tu pieza",SaveHint);
     }
 
     void ShowObjective()
@@ -731,7 +754,7 @@ public sealed partial class ObraMission : MonoBehaviour
                 if (player.Backpack.Equipped == BackpackItem.Rodillo)
                     sticker.Show("TU PRIMER TAG", "Cambia el rodillo", signHint);
                 else if (painting)
-                    sticker.Show("TU PRIMER TAG", "Deja tu tag", SaveHint);
+                    sticker.Show("TU PRIMER TAG", PracticePaint > 0 ? Painted(PracticePaint) : "Deja tu tag", SaveHint);
                 else
                     sticker.Show("TU PRIMER TAG", "Apunta al muro", enterHint);
                 break;

@@ -3,7 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// El reproductor que se saca con la M: la carcasa con su cruceta que se hunde y la pantalla que pinta la canción que está sonando.
+// El reproductor: la carcasa con su cruceta que se hunde y la pantalla que pinta la canción que está sonando.
 public sealed class ReproductorMP3 : MonoBehaviour
 {
     [Serializable]

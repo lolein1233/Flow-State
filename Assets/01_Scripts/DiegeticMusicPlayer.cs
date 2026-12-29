@@ -1,6 +1,7 @@
 using UnityEngine;
 
 // Saca y guarda el reproductor, y maneja la música del juego: canción, volumen y pausa.
+// No tiene tecla ni sale en el menú de botones: sólo lo saca quien llame a ShowDevice.
 public class DiegeticMusicPlayer : MonoBehaviour
 {
     [Header("Referencias")]
@@ -10,7 +11,6 @@ public class DiegeticMusicPlayer : MonoBehaviour
     public GameObject deviceRoot;
 
     [Header("Input")]
-    public KeyCode toggleKey = KeyCode.M;
     public KeyCode playKey = KeyCode.P;
 
     [Header("Pose diegetica")]
@@ -54,9 +54,6 @@ public class DiegeticMusicPlayer : MonoBehaviour
 
         if (!canUseDevice && isOpen)
             SetOpen(false);
-
-        if (canUseDevice && Input.GetKeyDown(toggleKey))
-            SetOpen(!isOpen);
 
         if (isOpen)
             HandleDeviceInput();

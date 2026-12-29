@@ -170,7 +170,7 @@ internal sealed partial class ObraSequence
 
     // La brigada tapa sólo la pieza: franjas verticales del ancho del rodillo, con una pértiga que no cambia de largo.
     const int Rows=28, Seen=7;
-    const float Walkway=5.36f, Lane=.74f, Nap=.13f, Hem=.1f, Sidestep=.55f, Grip=.62f;
+    const float Walkway=5.36f, Lane=.74f, Nap=.13f, Hem=.1f, Sidestep=.55f, Grip=.7f, Sway=.24f;
     Bounds pieza;
     Rect patch;
     int lanes, covered, laps;
@@ -199,22 +199,23 @@ internal sealed partial class ObraSequence
         // Si pintó medio cartel, cuando empieza la película ya llevan un buen pedazo.
         covered=Mathf.Max(0,lanes-Seen);
         laps=Mathf.Clamp(Mathf.FloorToInt(9.9f/(lanes-covered)),1,6);
-        // Arriba la mano no pasa de la frente; abajo, no baja de la cadera.
-        pole=Mathf.Clamp(new Vector2(patch.yMax-2.5f,1.3f).magnitude,1.9f,5.6f);
-        lowHand=Mathf.Clamp(patch.yMin-.436f*pole,1.12f,1.9f);
-        highHand=Mathf.Clamp(patch.yMax-Mathf.Sqrt(pole*pole-1.69f),lowHand+.12f,2.5f);
-        stance=(Away(0)+Away(1))*.5f+.4f;
+        // El palo cruza por delante del pecho: con esa guata y esos brazos, más abajo no lo alcanza.
+        float size=municipal.Root.lossyScale.y;
+        lowHand=(1.7f+Mathf.Clamp((1.9f-patch.yMin)*.3f,0,.14f))*size;
+        highHand=1.74f*size;
+        pole=Mathf.Clamp(new Vector2(patch.yMax-highHand,2.7f).magnitude+Grip*.5f,3.2f,5.9f);
+        stance=Mathf.Min((Away(0)+Away(1))*.5f,Mathf.Min(Away(0),Away(1))+Sway*size);
         BuildRoller();
     }
 
     float Bottom(int lane) => patch.yMin+.07f*Mathf.Sin(lane*2.4f+1);
     float Top(int lane) => patch.yMax+.07f*Mathf.Sin(lane*3.7f);
     float LaneAt(int lane) => patch.center.x+(lane-(lanes-1)*.5f)*step;
-    // Cuánto se separan del muro las manos, con el rodillo a esa altura de la franja.
+    // Cuánto se separa del muro el medio de las dos manos, con el rodillo a esa altura de la franja.
     float Away(float high)
     {
-        float drop=Mathf.Lerp(patch.yMin,patch.yMax,high)-Mathf.Lerp(lowHand,highHand,high);
-        return Mathf.Sqrt(Mathf.Max(.25f,pole*pole-drop*drop));
+        float drop=Mathf.Lerp(patch.yMin,patch.yMax,high)-Mathf.Lerp(lowHand,highHand,high), arm=pole-Grip*.5f;
+        return Mathf.Sqrt(Mathf.Max(.25f,arm*arm-drop*drop));
     }
 
     void BuildRoller()
@@ -278,27 +279,28 @@ internal sealed partial class ObraSequence
         var way=(OnBoard(spot,palm,Nap+away)-OnBoard(spot,height,Nap)).normalized;
         roller.SetPositionAndRotation(contact,Quaternion.LookRotation(way,Vector3.Cross(way,right)));
 
-        // La pértiga pasa por su costado derecho; el pie izquierdo va adelante.
-        const float aside=.2f;
-        municipal.Place(OnBoard(spot-aside,0,stance+Nap),Quaternion.LookRotation(-normal).eulerAngles.y);
-        float reach=(Away(0)+Away(1))*.5f-away, effort=Mathf.Sin(Mathf.PI*Mathf.Clamp01(stroke-lap));
+        // De costado: el hombro izquierdo al muro y el palo delante del pecho. La cadera va y vuelve con él.
+        float size=municipal.Root.lossyScale.y, effort=Mathf.Sin(Mathf.PI*Mathf.Clamp01(stroke-lap)), sway=Mathf.Clamp((away-stance)/size,-Sway,Sway);
+        municipal.Place(OnBoard(spot-.46f*size,0,stance+Nap+.1f*size),Quaternion.LookRotation(right).eulerAngles.y-8);
         var push=ObraActor.Pose.Stand;
-        push.hips=new Vector3(.03f*effort,Mathf.Lerp(1.17f,1.3f,high)-.03f*effort,Mathf.Clamp(reach*.6f,-.24f,.24f));
-        push.turn=new Vector3(0,20,0);
-        push.bend=Mathf.Lerp(17,1,high)+4*effort;
-        push.twist=Mathf.Lerp(-4,-13,high);
-        push.nod=-Mathf.Atan2(height-2.6f,stance)*Mathf.Rad2Deg*.6f-push.bend*.6f;
-        push.grip=52;
+        push.hips=new Vector3(sway,1.27f-.05f*Mathf.Abs(sway)-.02f*effort,.02f*effort);
+        push.turn=new Vector3(0,0,-14*sway);
+        push.bend=5+3*effort-4*high;
+        push.left=new Vector3(-.26f,1.7f+.15f*high,.46f);
+        push.right=new Vector3(.26f,1.62f,.46f);
         Vector3 Foot(float x,float z,float part)
         {
             part=Mathf.Clamp01(part);
-            return new Vector3(x+Mathf.Lerp(from,to,Ease(part))-spot,.24f+(turn>0 ? .13f*Mathf.Sin(Mathf.PI*part) : 0),z);
+            return new Vector3(x,.24f+(turn>0 ? .13f*Mathf.Sin(Mathf.PI*part) : 0),z+(Mathf.Lerp(from,to,Ease(part))-spot)/size);
         }
-        push.leftFoot=Foot(-.2f,.34f,moved*1.9f-.9f);
-        push.rightFoot=Foot(.24f,-.3f,moved*1.9f);
+        push.leftFoot=Foot(-.34f,.05f,moved*1.9f-.9f);
+        push.rightFoot=Foot(.34f,-.04f,moved*1.9f);
         municipal.Take(push);
-        municipal.GrabRight(contact+way*pole);
-        municipal.GrabLeft(contact+way*(pole-Grip));
+        if(municipal.Look) municipal.Look.Mirar(contact,1);
+        // En una pieza muy alta la cadera no alcanza: al bajar, el palo corre entre las manos.
+        float held=Mathf.Min(pole,(stance+sway*size)/Mathf.Max(.2f,Vector3.Dot(way,normal))+Grip*.5f);
+        municipal.Hold(0,contact+way*(held-Grip),way,Vector3.down,58);
+        municipal.Hold(1,contact+way*held,way,Vector3.up,58);
     }
 
     const float CrewSeconds=18.8f, WashStart=.4f, WashEnd=9, CrewCut=9.4f, HandCut=11.6f, NoteAt=13.4f, TowerAt=15.7f;

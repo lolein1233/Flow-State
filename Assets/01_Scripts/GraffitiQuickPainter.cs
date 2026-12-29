@@ -18,6 +18,8 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
     [Tooltip("Metros que recorre la lata sobre la pared por cada paso del mouse mientras se pinta.")]
     [SerializeField, Min(0f)] float handTravel = .1f;
     public int selectedIndex;
+    // Cuánta más pintura pide ese muro para darse por listo. Lo dice la misión; sin ella, una pieza pide lo justo.
+    internal System.Func<RaycastHit,float> PaintNeeded;
     GraffitiMenuDrawer drawer;
     QuickGraffitiPiece preview;
     QuickGraffitiEntry previewEntry;
@@ -173,7 +175,7 @@ public sealed class GraffitiQuickPainter : MonoBehaviour
             if (pieceCount >= maximumPieces) return false;
             var obj = new GameObject("Graffiti rápido - " + Selected.title);
             currentPiece = obj.AddComponent<QuickGraffitiPiece>();
-            currentPiece.Initialize(Selected, artworkMaterial, hit, sizeMultiplier: selectedSizeMultiplier);
+            currentPiece.Initialize(Selected, artworkMaterial, hit, sizeMultiplier: selectedSizeMultiplier, coats: PaintNeeded?.Invoke(hit) ?? 1f);
             pieceCount++;
         }
         StrokeActive = true;

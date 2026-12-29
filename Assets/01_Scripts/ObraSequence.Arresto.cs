@@ -83,7 +83,7 @@ internal sealed partial class ObraSequence
             var entry = book[Mathf.Min(scene.graffiti,book.Length-1)];
             piece = new GameObject("Pieza inconclusa").AddComponent<QuickGraffitiPiece>();
             piece.Initialize(entry,spray,wallHit,false,Mathf.Min(5.2f/entry.Size.x,3.1f/entry.Size.y));
-            piece.Advance(entry.paintSeconds*.52f);
+            piece.Advance(entry.Seconds*.52f);
         }
         Perform();
     }
@@ -425,7 +425,7 @@ internal sealed partial class ObraSequence
 
     void Props(float t)
     {
-        if (piece && t < Alert+.4f) piece.Advance(Time.deltaTime*piece.Entry.paintSeconds*.055f);
+        if (piece && t < Alert+.4f) piece.Advance(Time.deltaTime*piece.Entry.Seconds*.055f);
         // La primera lata se le cae al darse vuelta; las otras salen de la mochila.
         for (int i = 0; i < cans.Count; i++)
         {

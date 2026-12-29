@@ -107,16 +107,17 @@ internal sealed class ObraActor
         ease = 17;
     }
 
-    // Sobre un Animator que sigue vivo y ya está en su pose de reposo: el jugador. Root lleva la medida real, sin la escala del cuerpo.
-    public ObraActor(Animator live, Transform root)
+    // Sobre un Animator que sigue vivo y ya está en su pose de reposo: el jugador, o un vecino con gap en cero. Root lleva la medida real, sin la escala del cuerpo.
+    public ObraActor(Animator live, Transform root, float gap = ElbowGap)
     {
         Root = root;
         animator = live;
         (bones,rest,hips,head,leftArm,rightArm,leftLeg,rightLeg,hipsRest,leftSole,rightSole) =
             Bind(System.Array.FindAll(live.GetComponentsInChildren<Transform>(),b => b.name.StartsWith("mixamorig")));
         (shown,before,clip) = (new Quaternion[bones.Length],new Quaternion[bones.Length],new Quaternion[bones.Length]);
-        authored = (live,leftArm[1].localPosition,rightArm[1].localPosition);
-        Joints(ElbowGap);
+        if (gap > 0) authored = (live,leftArm[1].localPosition,rightArm[1].localPosition);
+        else girth = Mathf.Max(1,Vector3.Distance(leftArm[0].position,rightArm[0].position)/(.568f*root.lossyScale.y));
+        Joints(gap);
     }
 
     // Clavículas, dedos y codos. gap: a qué parte del antebrazo está el codo de la malla.
@@ -502,6 +503,19 @@ internal sealed class ObraActor
         // El brazo gira según hacia dónde dobló de verdad; el codo pedido sólo decide cuando está casi estirado.
         var fore = (way.normalized*distance-middle).normalized;
         Extend(side,middle.normalized,fore,fore-.05f*pole.normalized);
+    }
+
+    // El puño cerrado en torno a un palo que pasa por point: la muñeca queda detrás y los dedos lo rodean. back: hacia dónde mira el dorso.
+    public void Hold(int side, Vector3 point, Vector3 along, Vector3 back, float curl)
+    {
+        var arm = side == 0 ? leftArm : rightArm;
+        back = Vector3.ProjectOnPlane(back,along).normalized;
+        var ahead = Vector3.Cross(along,back).normalized;
+        if (Vector3.Dot(ahead,point-arm[0].position) < 0) ahead = -ahead;
+        float palm = Vector3.Distance(fingers[side][3].position,arm[2].position);
+        var wrist = point-ahead*(palm*.9f)+back*(palm*.3f);
+        Grab(side,wrist,Elbow(side,wrist));
+        Hand(side,ahead,back,curl,1);
     }
 
     // Los codos quedan abajo, atrás y hacia afuera del torso.

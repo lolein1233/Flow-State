@@ -110,7 +110,7 @@ public sealed partial class ObraMission
         {
             if (tagged[i] || !OnThisWay(i) || !murosLibres[i]) continue;
             bool piece = HasFinishedPiece(murosLibres[i]) && (OnFront(i) || AtMark(i,quick.CurrentPiece.transform.position));
-            if (freeInk[i].Count < SignCells && !piece) continue;
+            if (freeInk[i].Count < FreeCells && !piece) continue;
             tagged[i] = true;
             taggedAt = Time.time;
             Reward("muro."+mascarasMuros[i].name,1,2);
@@ -166,7 +166,7 @@ public sealed partial class ObraMission
             var board = player.Ledge ? player.Ledge.Board : null;
             int spot = board ? System.Array.IndexOf(murosLibres,board) : -1;
             if (spot < 0 || tagged[spot] || !painting && Vector3.ProjectOnPlane(mascarasMuros[spot].transform.position-player.transform.position,Vector3.up).magnitude > 4) return false;
-            sticker.Show("TAPA EL CARTEL",painting ? Inked(board,freeInk[spot]) : "Deja tu tag",
+            sticker.Show("TAPA EL CARTEL",painting ? Inked(board,freeInk[spot],FreeCells) : "Deja tu tag",
                 painting ? PaintHint(board,true) : enterHint);
             return true;
         }
@@ -178,7 +178,7 @@ public sealed partial class ObraMission
             if (painting) sticker.Show("PRÁCTICA LIBRE","Pinta a tu ritmo",SaveHint);
             return painting;
         }
-        sticker.Show("MURO LIBRE",painting ? Inked(murosLibres[mark],freeInk[mark]) : "Deja tu tag",PaintHint(murosLibres[mark],painting));
+        sticker.Show("MURO LIBRE",painting ? Inked(murosLibres[mark],freeInk[mark],FreeCells) : "Deja tu tag",PaintHint(murosLibres[mark],painting));
         return true;
     }
 }

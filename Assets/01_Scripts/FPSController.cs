@@ -292,8 +292,11 @@ public partial class FPSController : MonoBehaviour
     internal float JumpRest { get; set; }
     // En la huida se pasan de una las vallas y cajas que de otro modo habría que subir; corriendo, además, desde más lejos.
     internal bool Fleeing { get; set; }
-    bool Rushing => Fleeing && currentPlanarSpeed >= 5f;
-    const float RushHeight = 3f, RushDepth = 2.4f, RushReach = 2.8f, RushNotice = 4.8f;
+    // En el andamio todo se pasa con el salto de valla, los pies por delante. La pirueta queda para el resto del mapa.
+    internal bool OnScaffold { get; set; }
+    bool PassesOver => Fleeing || OnScaffold;
+    bool Rushing => PassesOver && currentPlanarSpeed >= 3f;
+    const float RushHeight = 3f, RushDepth = 2.4f, RushReach = 2.8f, RushWait = 0.45f;
     float rushAskedUntil = -999f;
     bool freeJump, jumpWaited;
     float restUntil;
@@ -335,6 +338,15 @@ public partial class FPSController : MonoBehaviour
     float lastJumpStartedTime = -999f;
     float takeoffHeight;
     float airRollEndTime = -999f;
+    // La velocidad que toma la pirueta para llegar al otro lado. Cero: no pasa por encima de nada.
+    float airRollSpeed;
+    // La pirueta que pasa rasante por encima de algo. Mientras dura no choca con lo que está saltando.
+    struct Flip { public Vector3 way; public float time, enter, exit, near, far; }
+    Flip flip;
+    bool flipping;
+    // Subida a un bloque que partió con ESPACIO: si se aprieta otra vez enseguida, era una pirueta.
+    Coroutine climbingUp;
+    float climbingUpSince = -999f;
     Vector3 climbNormal;
     Collider climbCollider;
     bool wasGrounded;
@@ -465,6 +477,7 @@ public partial class FPSController : MonoBehaviour
             UpdateCameraOrbit(Time.deltaTime);
 
         if (isClimbing || isParkouring) freeJump = false;
+        if (isParkouring && Input.GetKeyDown(jumpKey)) FlipInsteadOfClimbing(GetThirdPersonMoveDirection(MoveInput()));
         if (isClimbing)
             HandleClimbing();
         else if (!isParkouring)
@@ -619,7 +632,8 @@ public partial class FPSController : MonoBehaviour
         // consumian durante la caida inicial y el visual podia quedar con el
         // offset de importacion, separado del suelo al aterrizar.
         // Tampoco cuentan subiendose a algo: ahi los pies van por el aire y el cuerpo quedaba hundido.
-        if (isParkouring || controller != null && !controller.isGrounded && !stableGrounded)
+        // Ni agachado: la altura que calza con las rodillas dobladas deja flotando al pararse.
+        if (isParkouring || IsCrouched || controller != null && !controller.isGrounded && !stableGrounded)
         {
             groundAlignmentSettles = Time.time + 1.2f;
             return;
@@ -961,7 +975,7 @@ public partial class FPSController : MonoBehaviour
         return true;
     }
 
-    bool TrySetCrouched(bool crouched)
+    internal bool TrySetCrouched(bool crouched)
     {
         if (IsCrouched == crouched)
             return true;
@@ -1011,6 +1025,12 @@ public partial class FPSController : MonoBehaviour
     {
         if (deltaTime <= 0f)
             return;
+
+        if (flipping)
+        {
+            StepFlip(deltaTime);
+            return;
+        }
 
         bool grounded = RefreshStableGroundContact();
 
@@ -1062,6 +1082,9 @@ public partial class FPSController : MonoBehaviour
         {
             bool startedAirRoll = !skating && TryStartAirRoll(grounded, rawInput.sqrMagnitude > 0.01f ? GetThirdPersonMoveDirection(rawInput) : transform.forward);
 
+            // Desde aquí la lleva StepFlip.
+            if (flipping) return;
+
             if (!startedAirRoll)
             {
                 Vector3 forward = GetPlanarCameraForward();
@@ -1075,7 +1098,7 @@ public partial class FPSController : MonoBehaviour
                     return;
 
                 if (grounded && Rushing && !skating && RushAhead(GetThirdPersonMoveDirection(rawInput)))
-                    rushAskedUntil = Time.time + 0.4f;
+                    rushAskedUntil = Time.time + RushWait;
                 else
                     jumpPressedTime = Time.time;
             }
@@ -1092,6 +1115,7 @@ public partial class FPSController : MonoBehaviour
         {
             float moveSpeed = graffitiMode ? graffitiMoveSpeed : IsCrouched ? CrouchWorldSpeed * (sprintHeld ? crouchHurry : 1f) : sprintHeld ? sprintSpeed : walkSpeed;
             targetSpeed = moveSpeed * rawInput.magnitude;
+            if (isAirRolling) targetSpeed = Mathf.Max(targetSpeed, airRollSpeed);
         }
 
         if (!graffitiMode && hasCombatLockPoint)
@@ -1349,24 +1373,116 @@ public partial class FPSController : MonoBehaviour
 
     // Algo delante que se pueda pasar por encima: un salto brusco de altura en el camino, más alto que un peldaño y más bajo que el salto.
     // Una muralla, una rampa o el vacío entre dos techos no cuentan.
-    bool ObstacleToClear(Vector3 way)
+    // near y far: entre qué distancias está; crest: su altura. far en cero: es tan largo, o hay algo tan alto detrás, que no se pasa al otro lado.
+    bool ObstacleToClear(Vector3 way, out float near, out float far, out float crest)
     {
-        const float reach = 4f, step = 0.45f, radius = 0.25f, lowest = 0.4f;
+        const float reach = 4f, step = 0.2f, radius = 0.25f, lowest = 0.4f, longest = 5f;
         float highest = jumpHeight + 0.4f, before = takeoffHeight;
-        for (float ahead = 0f; ahead <= reach; ahead += step)
+        bool found = false;
+        near = far = crest = 0f;
+        for (float ahead = 0f; ahead <= (found ? near + longest : reach); ahead += step)
         {
             Vector3 origin = transform.position + way * ahead;
             origin.y = takeoffHeight + highest + radius;
+            // Más alto que el salto: un barrido que parte adentro no lo vería.
+            if (BlockedAt(origin, origin, radius)) return found;
             int hitCount = Physics.SphereCastNonAlloc(origin, radius, Vector3.down, physicsHitBuffer, highest + 1f,
                 movementCollisionMask, QueryTriggerInteraction.Ignore);
             float top = takeoffHeight - 1f;
             for (int index = 0; index < hitCount; index++)
                 if (physicsHitBuffer[index].distance > 0f && !IsSelf(physicsHitBuffer[index].collider))
                     top = Mathf.Max(top, physicsHitBuffer[index].point.y);
-            if (top - Mathf.Max(before, takeoffHeight) >= lowest) return true;
+            if (found)
+            {
+                if (top - takeoffHeight < lowest)
+                {
+                    far = ahead;
+                    return true;
+                }
+                crest = Mathf.Max(crest, top);
+            }
+            else if (top - Mathf.Max(before, takeoffHeight) >= lowest)
+            {
+                found = true;
+                near = ahead;
+                crest = top;
+            }
             before = top;
         }
+        return found;
+    }
+
+    bool BlockedAt(Vector3 bottom, Vector3 top, float radius)
+    {
+        int count = Physics.OverlapCapsuleNonAlloc(bottom, top, radius, physicsOverlapBuffer, movementCollisionMask, QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < count; index++)
+            if (!IsSelf(physicsOverlapBuffer[index])) return true;
         return false;
+    }
+
+    // Cuánto más arriba que la cápsula van los pies en el clip de la pirueta, según los segundos que lleva.
+    static readonly AnimationCurve FlipFeet = new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.12f, -0.2f), new Keyframe(0.2f, 0.55f),
+        new Keyframe(0.37f, 0.52f), new Keyframe(0.45f, 0.15f), new Keyframe(0.53f, -0.2f), new Keyframe(0.62f, 0f));
+
+    // El arco más bajo con el que los pies pasan sobre el bloque. Falso si ni con el más alto alcanza, o si al otro lado no hay sitio.
+    bool PlanFlip(Vector3 way, float near, float far, float crest)
+    {
+        const float margin = 0.12f, slack = 0.03f, tick = 0.02f, fastest = 10.5f;
+        float bottom = GetControllerBottomY(), depth = far - near + 2f * margin;
+        near = Mathf.Max(0f, near - margin);
+        for (float apex = Mathf.Max(bottom + 0.05f, crest - 0.3f); apex <= crest + 1f; apex += 0.05f)
+        {
+            float rise = Mathf.Sqrt(-2f * gravity * (apex - bottom)), peak = -rise / gravity;
+            bool Clears(float at) => bottom + rise * at + 0.5f * gravity * at * at + FlipFeet.Evaluate(at) >= crest + slack;
+            float enter = peak, exit = peak;
+            if (!Clears(peak)) continue;
+            while (enter > 0f && Clears(enter - tick)) enter -= tick;
+            while (exit < 2f && Clears(exit + tick)) exit += tick;
+            enter = Mathf.Max(enter, near / fastest);
+            if (exit - enter < depth / fastest) continue;
+            // Con aire de sobra no corre más que de costumbre.
+            exit = Mathf.Min(exit, enter + depth / sprintSpeed);
+            // Encima y donde cae tiene que haber sitio para el cuerpo.
+            float radius = GetControllerWorldRadius() * 0.8f;
+            for (float ahead = near; ahead <= near + depth + 0.8f; ahead += 0.5f)
+            {
+                Vector3 body = transform.position + way * ahead;
+                body.y = Mathf.Max(crest, bottom) + radius + 0.25f;
+                if (BlockedAt(body, body + Vector3.up * 1.5f, radius)) return false;
+            }
+            flip = new Flip { way = way, enter = enter, exit = exit, near = near, far = near + depth };
+            verticalVelocity = rise;
+            return true;
+        }
+        return false;
+    }
+
+    // Avanza justo hasta el bloque mientras sube, lo cruza con los pies recogidos y al otro lado sigue cayendo como cualquier salto.
+    void StepFlip(float deltaTime)
+    {
+        float Along(float at) => at < flip.enter ? flip.near * at / Mathf.Max(0.01f, flip.enter)
+            : flip.near + (flip.far - flip.near) * (at - flip.enter) / (flip.exit - flip.enter);
+        float before = flip.time;
+        flip.time += deltaTime;
+        float ahead = Along(flip.time) - Along(before);
+        transform.position += flip.way * ahead + Vector3.up * (verticalVelocity * deltaTime + 0.5f * gravity * deltaTime * deltaTime);
+        verticalVelocity += gravity * deltaTime;
+        currentPlanarSpeed = ahead / deltaTime;
+        currentPlanarVelocity = flip.way * Mathf.Min(currentPlanarSpeed, sprintSpeed);
+        actualBodyFlowVelocity = flip.way * currentPlanarSpeed;
+        bodyFlowMovementFrame = Time.frameCount;
+        RotateToward(flip.way, deltaTime);
+        stableGrounded = hasStableGroundHit = false;
+        lastMovementCollisionFlags = CollisionFlags.None;
+        if (flip.time >= flip.exit) EndFlip();
+    }
+
+    void EndFlip()
+    {
+        if (!flipping) return;
+        flipping = false;
+        controller.enabled = true;
+        Physics.SyncTransforms();
     }
 
     bool TryStartAirRoll(bool grounded, Vector3 way)
@@ -1376,16 +1492,48 @@ public partial class FPSController : MonoBehaviour
             timeSinceJump >= 0.04f &&
             timeSinceJump <= Mathf.Max(0.08f, airRollDoubleTapWindow);
 
-        if (!enableAirRoll || grounded || !insideDoubleTapWindow || graffitiMode || isParkouring || isClimbing || isAirRolling || landingAnimationQueued || !ObstacleToClear(way))
+        if (!enableAirRoll || OnScaffold || grounded || !insideDoubleTapWindow || graffitiMode || isParkouring || isClimbing || isAirRolling || landingAnimationQueued ||
+            !ObstacleToClear(way, out float near, out float far, out float crest))
             return false;
 
+        airRollSpeed = 0f;
+        if (far > 0f && driving && PlanFlip(way, near, far, crest)) StartFlip();
+        Roll();
+        return true;
+    }
+
+    void StartFlip()
+    {
+        flipping = true;
+        airRollSpeed = sprintSpeed;
+        controller.enabled = false;
+    }
+
+    void Roll()
+    {
         isAirRolling = true;
         airRollEndTime = Time.time + Mathf.Max(0.1f, airRollDuration);
         lastJumpStartedTime = -999f;
         jumpPressedTime = -999f;
         SetAnimatorBool(FallingHash, false);
         TriggerAnimator(RollHash);
-        return true;
+    }
+
+    // Muy cerca, el primer ESPACIO empieza a subirse al bloque. El segundo lo cambia por la pirueta.
+    void FlipInsteadOfClimbing(Vector3 way)
+    {
+        if (OnScaffold || climbingUp == null || Time.time - climbingUpSince > airRollDoubleTapWindow || way == Vector3.zero || !enableAirRoll ||
+            !ObstacleToClear(way, out float near, out float far, out float crest) || far <= 0f || !PlanFlip(way, near, far, crest)) return;
+        StopCoroutine(climbingUp);
+        climbingUp = null;
+        isParkouring = false;
+        bodyFlowTraversal = default;
+        ResetAnimatorTrigger(TopOutHash);
+        SetAnimatorBool(ParkourHash, false);
+        if (legacyCapsuleCollider != null) legacyCapsuleCollider.enabled = true;
+        stableGrounded = false;
+        StartFlip();
+        Roll();
     }
 
     Vector3 GetThirdPersonMoveDirection(Vector2 rawInput)
@@ -1499,7 +1647,7 @@ public partial class FPSController : MonoBehaviour
             Mathf.Abs(desiredForward.z) * extents.z;
         float obstacleDepth = Mathf.Max(0f, projectedCenter + projectedExtent);
 
-        if (Fleeing && obstacleHeight > vaultMaxHeight && TryRushOver(wallHit, desiredForward, bounds, obstacleHeight, obstacleDepth))
+        if (PassesOver && obstacleHeight > vaultMaxHeight && TryRushOver(wallHit, desiredForward, bounds, obstacleHeight, obstacleDepth))
             return true;
         if (wallHit.distance > wallCheckDistance)
             return false;
@@ -1532,7 +1680,9 @@ public partial class FPSController : MonoBehaviour
 
             topProbe = climbPoint;
 
-            StartCoroutine(TopOutMove(topProbe, desiredForward, wallHit.collider, wallHit.normal));
+            takeoffHeight = GetControllerBottomY();
+            climbingUpSince = Time.time;
+            climbingUp = StartCoroutine(TopOutMove(topProbe, desiredForward, wallHit.collider, wallHit.normal));
             return true;
         }
 
@@ -1575,7 +1725,7 @@ public partial class FPSController : MonoBehaviour
     {
         Vector3 origin = transform.position;
         origin.y = GetControllerBottomY() + wallCheckHeight;
-        return TryFindParkourWall(origin, forward, out RaycastHit wall, RushNotice) &&
+        return TryFindParkourWall(origin, forward, out RaycastHit wall, RushReach + currentPlanarSpeed * RushWait * 0.9f) &&
             GetParkourSurfaceBounds(wall.collider).max.y - GetControllerBottomY() <= RushHeight + 0.5f;
     }
 
@@ -1695,9 +1845,11 @@ public partial class FPSController : MonoBehaviour
             }
         }
 
-        // Tablón arriba, el rayo pasa por debajo de lo que está más allá: en la huida se mira también a la altura del pecho.
-        if (bestScore == float.MaxValue && Fleeing && origin.y < GetControllerBottomY() + 1f)
-            return TryFindParkourWall(origin + Vector3.up * 0.85f, desiredForward, out bestHit, reach);
+        // Tablón arriba, el rayo pasa por debajo de lo que está más allá: se mira también a la altura del pecho. Dos veces: entre tabla y tabla, una sola puede dar justo en un canto. Y a la de la cabeza, por los tablones cruzados.
+        if (bestScore == float.MaxValue && PassesOver && origin.y < GetControllerBottomY() + 1f)
+            return TryFindParkourWall(origin + Vector3.up * 0.85f, desiredForward, out bestHit, reach) ||
+                TryFindParkourWall(origin + Vector3.up * 1.1f, desiredForward, out bestHit, reach) ||
+                TryFindParkourWall(origin + Vector3.up * 1.6f, desiredForward, out bestHit, reach);
 
         return bestScore < float.MaxValue;
     }
@@ -2943,7 +3095,9 @@ public partial class FPSController : MonoBehaviour
         if (!grounded)
             lastAirborneVerticalSpeed = verticalVelocity;
 
-        if (falling && !landingAnimationQueued && IsLandingImminent())
+        // Lo que pasa por debajo de la pirueta no es dónde va a caer: el giro se termina.
+        bool clearing = isAirRolling && airRollSpeed > 0f;
+        if (falling && !clearing && !landingAnimationQueued && IsLandingImminent())
         {
             isAirRolling = false;
             landingAnimationQueued = true;
@@ -3100,6 +3254,7 @@ public partial class FPSController : MonoBehaviour
         if (!active) return;
         SetSkating(false);
         if (skatePresentation) skatePresentation.CancelDeckPickup();
+        EndFlip();
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 
@@ -3176,6 +3331,7 @@ public partial class FPSController : MonoBehaviour
     {
         SetSkating(false);
         if (skatePresentation) skatePresentation.CancelDeckPickup();
+        EndFlip();
         bool interruptedParkour = isParkouring;
         StopAllCoroutines();
 

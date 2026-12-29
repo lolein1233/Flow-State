@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Gente de la calle: se queda en su lugar o va y vuelve caminando hasta su destino. Si el jugador se le cruza, espera.
+// Gente de la calle: se queda en su lugar, va y vuelve caminando hasta su destino, o da vueltas si el destino tiene más puntos dentro. Si el jugador se le cruza, espera.
 [DisallowMultipleComponent, RequireComponent(typeof(Animator))]
 public sealed class Vecino : MonoBehaviour
 {
@@ -8,15 +8,16 @@ public sealed class Vecino : MonoBehaviour
     static readonly int Rate = Animator.StringToHash("LocomotionRate");
     static readonly int Grounded = Animator.StringToHash("Grounded");
 
-    [Tooltip("Hasta dónde camina. Vacío: se queda donde está.")]
+    [Tooltip("Hasta dónde camina. Vacío: se queda donde está. Sus hijos son los puntos siguientes de una vuelta que termina donde empezó.")]
     [SerializeField] Transform destino;
     [SerializeField, Min(.3f)] float paso = 1.45f;
-    [Tooltip("Segundos que descansa en cada punta.")]
+    [Tooltip("Segundos que descansa en cada punto.")]
     [SerializeField, Min(0)] float pausa = 7;
 
     static FPSController player;
     Animator animator;
-    Vector3 from, to;
+    Vector3[] points;
+    int next = 1;
     float wait;
 
     void Awake()
@@ -26,8 +27,11 @@ public sealed class Vecino : MonoBehaviour
         animator.SetBool(Grounded,true);
         // Que dos personas quietas no respiren a la vez.
         animator.Play("Idle",0,Mathf.Repeat(transform.position.x*.37f+transform.position.z*.61f,1));
-        from = transform.position;
-        to = destino ? destino.position : from;
+        if (!destino) return;
+        points = new Vector3[destino.childCount+2];
+        points[0] = transform.position;
+        points[1] = destino.position;
+        for (int i = 2; i < points.Length; i++) points[i] = destino.GetChild(i-2).position;
     }
 
     void Update()
@@ -40,11 +44,11 @@ public sealed class Vecino : MonoBehaviour
 
     float Walk(float dt)
     {
-        var travel = Vector3.ProjectOnPlane(to-transform.position,Vector3.up);
+        var travel = Vector3.ProjectOnPlane(points[next]-transform.position,Vector3.up);
         float left = travel.magnitude;
         if (left < .06f)
         {
-            (from,to) = (to,from);
+            next = (next+1)%points.Length;
             wait = pausa;
             return 0;
         }

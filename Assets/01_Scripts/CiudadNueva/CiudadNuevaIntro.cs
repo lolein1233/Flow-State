@@ -33,6 +33,7 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
     [SerializeField] string teclas;
 
     readonly HashSet<string> localObjectives = new HashSet<string>();
+    readonly HashSet<Vector3Int> firstTag = new HashSet<Vector3Int>();
     CharacterController body;
     GraffitiRaycastUI surfacePrompt;
     Vector3 canPosition, canScale;
@@ -286,8 +287,11 @@ public sealed class CiudadNuevaIntro : MonoBehaviour
             return;
 
         var surface = canvas.GetComponentInParent<CiudadNuevaPaintSurface>();
-        if (surface != null && System.Array.IndexOf(practiceWalls, surface) >= 0)
-            SignalObjective(WallPainted);
+        if (surface == null || System.Array.IndexOf(practiceWalls, surface) < 0) return;
+        // Un tag, no una gota: lo mismo que piden los muros de la historia.
+        firstTag.Add(Vector3Int.FloorToInt(point.Value / 0.2f));
+        if (obra != null) obra.PracticePaint = firstTag.Count / (float)ObraMission.SignCells;
+        if (firstTag.Count >= ObraMission.SignCells) SignalObjective(WallPainted);
     }
 
     void Refresh()

@@ -10,6 +10,8 @@ public sealed class QuickGraffitiEntry
     public Color sprayColor = Color.white;
     [Min(0.2f)] public float width = 1.8f;
     [Min(0.2f)] public float paintSeconds = 3.5f;
+    // Lo que de verdad demora una pieza suelta: casi tres veces lo anotado en la libreta.
+    public float Seconds => Mathf.Max(.2f, paintSeconds) * 2.72f;
 
     public Vector2 Size
     {
@@ -51,7 +53,9 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     // Dónde apunta la boquilla, de 0 a 1 sobre la pieza.
     public Vector2 Nozzle { get; private set; } = SweepUV(0);
     internal float Brush => Size.y / Rows * .95f;
-    float Pace => (Rows * Size.x + Size.y) / (Mathf.Max(.2f, entry.paintSeconds) * .95f);
+    // Cuántas veces la pintura de una pieza suelta hay que gastar aquí.
+    float coats = 1f;
+    float Pace => (Rows * Size.x + Size.y) / (entry.Seconds * .95f * coats);
     internal int PaintOrder => meshRenderer != null ? meshRenderer.sortingOrder : 0;
     public float Progress { get; private set; }
     public bool IsComplete => Progress >= 1f;
@@ -62,8 +66,9 @@ public sealed class QuickGraffitiPiece : MonoBehaviour
     public float SizeMultiplier { get; private set; } = 1f;
     public Vector2 Size => entry.Size * SizeMultiplier;
 
-    public void Initialize(QuickGraffitiEntry artwork, Material material, RaycastHit hit, bool preview = false, float sizeMultiplier = 1f)
+    public void Initialize(QuickGraffitiEntry artwork, Material material, RaycastHit hit, bool preview = false, float sizeMultiplier = 1f, float coats = 1f)
     {
+        this.coats = Mathf.Max(1f, coats);
         entry = artwork;
         sample = preview;
         SizeMultiplier = Mathf.Max(0.01f, sizeMultiplier);

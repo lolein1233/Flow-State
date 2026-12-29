@@ -98,7 +98,10 @@ namespace FlowState.Menu.Tests
             Assert.That(intro.prototypePaint.TextureCount,Is.Zero);Assert.That(intro.contentProvider.Surface,Is.Null);
             Assert.That(intro.contentProvider.contentCamera.enabled,Is.False);Assert.That(intro.contentProvider.contentCamera.targetTexture,Is.Null);
             Assert.That(intro.menu.IsLocked,Is.True);
-            intro.SkipIntro();intro.SkipIntro();yield return new WaitForSecondsRealtime(.8f);
+            intro.SkipIntro();intro.SkipIntro();
+            // The can comes in and paints the first word before the menu is ready.
+            float limit=Time.realtimeSinceStartup+6;
+            while(!intro.menu.IsReady&&Time.realtimeSinceStartup<limit)yield return null;
             Assert.That(intro.prototypePaint.IsFrozen,Is.False);Assert.That(intro.prototypePaint.Content,Is.Null);
             Assert.That(intro.menu.IsReady,Is.True);Assert.That(intro.menu.painter.StrokeCount,Is.EqualTo(1));
             Assert.That(intro.cameraController.ReactiveEnabled,Is.True);

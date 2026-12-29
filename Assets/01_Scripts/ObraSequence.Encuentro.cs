@@ -17,24 +17,28 @@ internal sealed partial class ObraSequence
     // Dónde queda cada guardia cuando el jugador retoma el control.
     public static Vector3 ChaseStart(Transform corner, int guard) => corner.TransformPoint(GuardRun[guard][2]);
 
-    public void ShowEncounter(Transform corner, Transform control)
+    public void ShowEncounter(Transform corner, Transform control) =>
+        StageChase(7,"Encuentro con los guardias",corner,control,"Obrero ",Cast.obreros[0],Cast.obreros[1]);
+
+    // Maikol y los dos que lo van a perseguir. Sirve para la obra y para el callejón.
+    void StageChase(int film, string title, Transform place, Transform control, string name, params Animator[] pair)
     {
         if (Playing) return;
         if (!screen) BuildOverlay();
-        ending = 7;
+        ending = film;
         official = secondShot = false;
         LockShot();
         Subtitle();
 
-        stage = new GameObject("Encuentro con los guardias").transform;
-        stage.SetPositionAndRotation(corner.position,corner.rotation);
+        stage = new GameObject(title).transform;
+        stage.SetPositionAndRotation(place.position,place.rotation);
         getaway = stage.InverseTransformPoint(control.position);
         maikol = new ObraActor("Maikol",player.animator,stage);
         foreach (var skin in maikol.animator.GetComponentsInChildren<Renderer>(true)) skin.enabled = true;
         HidePlayer(true);
         for (int i = 0; i < 2; i++)
         {
-            sentries[i] = Agent("Obrero "+(i+1),Cast.obreros[i]);
+            sentries[i] = Agent(name+(i+1),pair[i]);
             sentries[i].Show(true);
             beams[i] = new ObraReflector(stage);
         }
@@ -42,7 +46,7 @@ internal sealed partial class ObraSequence
         cornerView = initialPosition;
         cornerLook = initialRotation;
         (initialPosition,initialRotation) = GameView(control.position,control.rotation);
-        Meet(0);
+        if (film == 7) Meet(0); else Hunt(0);
     }
 
     (Vector3, Quaternion) GameView(Vector3 ground, Quaternion facing)
@@ -77,13 +81,15 @@ internal sealed partial class ObraSequence
         else if (t < Fright) Film(new(4,2.9f,13.4f),new(3.6f,2.8f,12.6f),new(.2f,1.8f,1),40,Spotted,Fright);
         else if (t < Bolt) Film(new(1.5f,2.5f,3.9f),new(1.3f,2.45f,3.3f),new(0,2.25f,0),42,Fright,Bolt);
         else if (t < Behind) Film(getaway*.93f+new Vector3(-1.2f,1.1f,-1.4f),getaway*.9f+new Vector3(-1.2f,1.3f,-1.4f),new(-2.2f,1.7f,-.9f),46,Bolt,Behind);
-        else
-        {
-            // Pegada a su espalda mientras corre, hasta entregar el control.
-            var (eye,look) = GameView(maikol.Root.position,Quaternion.LookRotation(stage.TransformDirection(getaway)));
-            camera.transform.SetPositionAndRotation(eye,Quaternion.Slerp(look,initialRotation,Part(t,Behind,MeetSeconds)));
-            camera.fieldOfView = initialFov;
-        }
+        else FollowRunner(Behind,MeetSeconds);
+    }
+
+    // Pegada a su espalda mientras corre, hasta entregar el control.
+    void FollowRunner(float from, float to)
+    {
+        var (eye,look) = GameView(maikol.Root.position,Quaternion.LookRotation(stage.TransformDirection(getaway)));
+        camera.transform.SetPositionAndRotation(eye,Quaternion.Slerp(look,initialRotation,Part(time,from,to)));
+        camera.fieldOfView = initialFov;
     }
 
     // Todo depende sólo del reloj de la película: se puede pausar o saltar.
@@ -145,23 +151,9 @@ internal sealed partial class ObraSequence
             {
                 // Conversando con la linterna baja; al verlo saltan, lo alumbran y uno lo señala.
                 guard.Place(On(run[0].x,0,run[0].z),Yaw(Mathf.Lerp(180+58*side,180+7*side,seen)));
-                float late = Spotted-.1f*i, phase = i*2.3f;
-                Pose Watch(float at)
-                {
-                    float sway = Mathf.Sin(at*2.2f+phase);
-                    var rest = Pose.Stand; rest.hips += new Vector3(.055f*sway,-.015f+.012f*Mathf.Sin(at*4.4f+phase),0); rest.twist = 5*sway; rest.right = new(.42f,1.42f,.42f); rest.nod = 3+4*Mathf.Sin(at*5.1f+phase);
-                    // Uno cuenta algo con la mano; el otro escucha con la suya en la cintura.
-                    rest.left = i == 0 ? new(-.34f+.06f*Mathf.Sin(at*4.7f),1.62f+.1f*Mathf.Sin(at*7.3f),.5f) : new(-.4f,1.34f,.1f);
-                    var jolt = rest; jolt.hips = new(0,1.21f,-.12f); jolt.bend = -9; jolt.nod = -7; jolt.right = new(.4f,1.66f,.4f); jolt.left = new(-.46f,1.72f,.34f);
-                    var alert = Pose.Stand; alert.hips = new(0,1.16f,.2f); alert.bend = 15; alert.nod = -8; alert.right = new(.3f,1.95f,.62f); alert.leftFoot = new(-.22f,.24f,.46f); alert.rightFoot = new(.22f,.24f,-.36f); alert.grip = 20;
-                    alert.left = i == 0 ? new(-.16f,2.04f,1) : new(-.56f,1.6f,.5f); alert.twist = i == 0 ? 14 : -6;
-                    // Cada grito le sacude el cuerpo.
-                    float shout = Mathf.Max(0,Mathf.Sin((at-Spotted)*8.5f))*Part(at,late+.4f,late+.6f);
-                    var hold = alert; hold.hips = new(0,1.2f,.12f); hold.bend = 9+4*shout; hold.left.y -= .05f*shout; hold.left.z -= .08f;
-                    var crouch = hold; crouch.hips = new(0,1.04f,.02f); crouch.bend = 27; crouch.left = new(-.46f,1.36f,.36f); crouch.right = new(.42f,1.5f,.5f);
-                    return ObraActor.Track(at,(late-.1f,rest),(late+.1f,jolt),(late+.36f,alert),(late+.6f,hold),(Bolt+.15f*i-.24f,hold),(Bolt+.15f*i,crouch));
-                }
-                guard.Act(Watch,t);
+                float late = Spotted-.1f*i;
+                int who = i;
+                guard.Act(at => Sentry(who,at,Spotted,Bolt+.15f*who),t);
                 if (i == 0) guard.Close(0,58*seen,true);
                 // Primero gira la cabeza.
                 if (guard.Look) guard.Look.Mirar(Vector3.Lerp(sentries[1-i].Root.position+Vector3.up*2.5f,maikol.Root.position+Vector3.up*2,Ease(Part(t,late-.1f,late+.16f))),.85f);
@@ -186,9 +178,26 @@ internal sealed partial class ObraSequence
         }
     }
 
+    // Tranquilo con la linterna baja; en seen se sobresalta, alumbra y grita, y en go se agacha para salir corriendo.
+    static Pose Sentry(int i, float at, float seen, float go)
+    {
+        float late = seen-.1f*i, phase = i*2.3f, sway = Mathf.Sin(at*2.2f+phase);
+        var rest = Pose.Stand; rest.hips += new Vector3(.055f*sway,-.015f+.012f*Mathf.Sin(at*4.4f+phase),0); rest.twist = 5*sway; rest.right = new(.42f,1.42f,.42f); rest.nod = 3+4*Mathf.Sin(at*5.1f+phase);
+        // Uno cuenta algo con la mano; el otro escucha con la suya en la cintura.
+        rest.left = i == 0 ? new(-.34f+.06f*Mathf.Sin(at*4.7f),1.62f+.1f*Mathf.Sin(at*7.3f),.5f) : new(-.4f,1.34f,.1f);
+        var jolt = rest; jolt.hips = new(0,1.21f,-.12f); jolt.bend = -9; jolt.nod = -7; jolt.right = new(.4f,1.66f,.4f); jolt.left = new(-.46f,1.72f,.34f);
+        var alert = Pose.Stand; alert.hips = new(0,1.16f,.2f); alert.bend = 15; alert.nod = -8; alert.right = new(.3f,1.95f,.62f); alert.leftFoot = new(-.22f,.24f,.46f); alert.rightFoot = new(.22f,.24f,-.36f); alert.grip = 20;
+        alert.left = i == 0 ? new(-.16f,2.04f,1) : new(-.56f,1.6f,.5f); alert.twist = i == 0 ? 14 : -6;
+        // Cada grito le sacude el cuerpo.
+        float shout = Mathf.Max(0,Mathf.Sin((at-seen)*8.5f))*Part(at,late+.4f,late+.6f);
+        var hold = alert; hold.hips = new(0,1.2f,.12f); hold.bend = 9+4*shout; hold.left.y -= .05f*shout; hold.left.z -= .08f;
+        var crouch = hold; crouch.hips = new(0,1.04f,.02f); crouch.bend = 27; crouch.left = new(-.46f,1.36f,.36f); crouch.right = new(.42f,1.5f,.5f);
+        return ObraActor.Track(at,(late-.1f,rest),(late+.1f,jolt),(late+.36f,alert),(late+.6f,hold),(go-.24f,hold),(go,crouch));
+    }
+
     void FinishEncounter()
     {
-        if (ending != 7) return;
+        if (ending < 7) return;
         HidePlayer(false);
         foreach (var beam in beams) beam?.Dispose();
         if (stage) Object.Destroy(stage.gameObject);

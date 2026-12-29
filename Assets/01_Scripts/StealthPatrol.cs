@@ -20,7 +20,7 @@ public sealed class StealthPatrol : MonoBehaviour
     const float HearingRange = 16f;
     const float StepDistance = 0.76f;
     const float EchoDuration = 0.7f;
-    const float PaintLifetime = 1.12f;
+    const float PaintLifetime = 1.7f;
     static readonly int Speed = Animator.StringToHash("Speed");
     static readonly int LocomotionRate = Animator.StringToHash("LocomotionRate");
     static readonly int Grounded = Animator.StringToHash("Grounded");
@@ -35,7 +35,7 @@ public sealed class StealthPatrol : MonoBehaviour
     }
 
     readonly RaycastHit[] obstructions = new RaycastHit[16];
-    readonly Footprint[] prints = new Footprint[3];
+    readonly Footprint[] prints = new Footprint[5];
     int nextPrint;
     Mesh splashMesh;
     Transform leftToe;
@@ -336,7 +336,7 @@ public sealed class StealthPatrol : MonoBehaviour
         var rotation = Quaternion.LookRotation(-floor.normal, Vector3.ProjectOnPlane(transform.forward, floor.normal));
         prints[nextPrint] = new Footprint
         {
-            pose = Matrix4x4.TRS(floor.point + floor.normal * 0.006f, rotation, Vector3.one * (1.08f * scale)),
+            pose = Matrix4x4.TRS(floor.point + floor.normal * 0.006f, rotation, Vector3.one * (2.9f * scale)),
             time = now,
             side = side
         };

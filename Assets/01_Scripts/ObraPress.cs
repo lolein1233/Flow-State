@@ -72,16 +72,12 @@ internal sealed partial class ObraSequence
         titles=Resources.Load<TMP_FontAsset>("UI/PrensaTitular");
         bodyType=Resources.Load<TMP_FontAsset>("UI/PrensaLectura");
         var page=PressBed(lens,512,164,Color.black);
-        const float narrow=.85f;
-        var type=Label(page,0,0,470/narrow,210,titles,166,Color.white);
-        // Partida: una mitad del cartel trae BO y la otra RRAR.
-        type.text="BO<space=.06em>RRAR";
-        type.characterSpacing=6;
-        type.rectTransform.localScale=new Vector3(narrow,1,1);
+        var type=Label(page,0,14,560,210,titles,150,Color.white);
+        type.text="BORRAR";
+        type.characterSpacing=4;
+        type.rectTransform.localScale=new Vector3(.82f,1,1);
         type.alignment=TextAlignmentOptions.Midline;
-        type.ForceMeshUpdate();
-        var letters=type.textInfo.characterInfo;
-        mural.SetFloat("_Cut",.5f+(letters[1].topRight.x+letters[2].topLeft.x)*.5f*narrow/512);
+        Label(page,0,-52,440,24,bodyType,20,Color.white).text="CIUDAD CLARA  ·  ORDEN N.º 1824";
         order=PrintSheet(lens,page,"Ocre · Orden de borrado");
         mural.SetTexture("_Order",order);
     }

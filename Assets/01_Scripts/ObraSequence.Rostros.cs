@@ -7,7 +7,7 @@ internal sealed partial class ObraSequence
     [System.Serializable]
     public sealed class Reparto
     {
-        [Tooltip("Ciudad Clara: sólo aparece en el callejón, llevándose al grafitero.")]
+        [Tooltip("Ciudad Clara: sólo aparece en el callejón, llevándose al grafitero y después persiguiendo a Maikol.")]
         public Animator guardia;
         public Animator grafitero, brigada;
         [Tooltip("Los dos obreros que lo sorprenden al bajar y lo persiguen por el andamio.")]

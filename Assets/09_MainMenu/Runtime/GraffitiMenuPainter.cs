@@ -19,7 +19,7 @@ namespace FlowState.Menu
         float wetness;
         int lastSavedStroke=-1;
         bool painting;
-        // Above 1 it hurries: more options are waiting.
+        // Above 1 it hurries: more options are waiting. Below 1 it takes its time.
         public float Pace {get;set;}=1;
         static byte[] sessionImage;
         public int StrokeCount {get;private set;}
@@ -77,8 +77,8 @@ namespace FlowState.Menu
                 var r=stroke.rect;
                 // Between words it waits at the start of the next one.
                 float done=painting?progress:0;
-                // The mask has empty margins: the hand only covers the letters.
-                float u=r.x+r.z*Mathf.Clamp(done-.5f,-.4f,.36f), v=r.y+(painting?r.w*.3f*Mathf.Sin(done*42):0);
+                // The mask has empty margins: the hand only covers the letters, in three wide up and down strokes.
+                float u=r.x+r.z*Mathf.Clamp(done-.5f,-.4f,.36f), v=r.y+r.w*.3f*Mathf.Sin(done*19);
                 return wall.transform.TransformPoint(new Vector3(u-.5f+SurfaceOffset.x,v-.5f+SurfaceOffset.y,-.008f));
             }
         }

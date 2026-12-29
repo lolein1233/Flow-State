@@ -14,22 +14,28 @@ public static class QuickGraffitiBookBuilder
     public static QuickGraffitiEntry[] LoadCatalog()
     {
         var entries = new List<QuickGraffitiEntry>();
+        Sprite[] tags = AssetDatabase.LoadAllAssetsAtPath(Art + "Blackbook_Piezas.png").OfType<Sprite>().ToArray();
+        foreach (var (name, title, color) in new[] {
+            ("Ken", "Incendio", new Color(1f,0.55f,0.05f)), ("Blanka", "Cocodrilo", new Color(0.2f,0.75f,0.4f)),
+            ("Ryu", "Navaja", new Color(0.75f,0.72f,0.72f)), ("Cammy", "Menta", new Color(0.55f,0.95f,0.6f)),
+            ("ChunLi", "Marea", new Color(0f,0.55f,1f)), ("Manon", "Chicle", new Color(0.85f,0.1f,0.6f)),
+            ("Jamie", "Miel", new Color(0.85f,0.65f,0.1f)), ("DeeJay", "Carnaval", new Color(1f,0.75f,0.1f)),
+            ("Juri", "Cromo", new Color(0.8f,0.78f,0.85f)), ("Bison", "Medianoche", new Color(0.35f,0f,1f)),
+            ("Viper", "Veneno", new Color(0.85f,0.08f,0.25f)), ("Sagat", "Avispa", new Color(1f,0.7f,0.05f)),
+            ("Elena", "Nevada", new Color(0.85f,0.92f,1f)), ("Mai", "Sandia", new Color(1f,0.45f,0.5f)),
+            ("Akuma", "Brasa", new Color(0.8f,0.05f,0.07f)), ("Aki", "Uva", new Color(0.6f,0f,0.4f)),
+            ("Rashid", "Desierto", new Color(0.65f,0.45f,0.12f)), ("Alex", "Asfalto", new Color(0.42f,0.43f,0.46f)),
+            ("Dhalsim", "Lava", new Color(0.95f,0.3f,0.03f)) })
+        {
+            var sprite = tags.Single(s => s.name == name);
+            // Las casi cuadradas, algo más angostas: que ninguna pase del metro y medio de alto.
+            entries.Add(new QuickGraffitiEntry { title = title, sprite = sprite, paintSeconds = 3.8f, sprayColor = color,
+                width = Mathf.Min(2f, 1.55f*sprite.rect.width/sprite.rect.height) });
+        }
         Sprite[] stickers = AssetDatabase.LoadAllAssetsAtPath(Art + "Blackbook_StickersAtlas.png").OfType<Sprite>().ToArray();
         foreach (var pair in new[] { ("Blackbook_StickersAtlas_1", "Pulgar holográfico"), ("Blackbook_StickersAtlas_2", "Libreta con ojos") })
             entries.Add(new QuickGraffitiEntry { title = pair.Item2, sprite = stickers.Single(s => s.name == pair.Item1),
                 width = 1.35f, paintSeconds = 3f, sprayColor = new Color(0.5f, 0.7f, 1f) });
-        string[] titles = { "Bubble rosa", "Sombra violeta", "Flecha dorada", "Wildstyle púrpura", "Throw-up lima", "Lata rosa",
-            "Bubble malva", "Wildstyle cian", "Personaje naranja", "Oliva", "Violeta doble", "Vagón" };
-        Color[] colors = { Color.magenta, new Color(0.35f,0.1f,0.7f), Color.yellow, new Color(0.5f,0f,1f),
-            Color.green, Color.magenta, new Color(0.8f,0.3f,0.6f), Color.cyan, new Color(1f,0.4f,0f),
-            new Color(0.6f,0.65f,0.4f), new Color(0.5f,0.2f,1f), new Color(0.8f,0.3f,0.1f) };
-        Sprite[] tags = AssetDatabase.LoadAllAssetsAtPath(Art + "graffitis.png").OfType<Sprite>().ToArray();
-        for (int i = 0; i < 12; i++)
-        {
-            int index = i;
-            entries.Add(new QuickGraffitiEntry { title = titles[i], sprite = tags.Single(s => s.name.EndsWith("_" + index)),
-                rotateArtwork = true, width = 2f, paintSeconds = 3.8f, sprayColor = colors[i] });
-        }
         return entries.ToArray();
     }
 
@@ -77,13 +83,13 @@ public static class QuickGraffitiBookBuilder
         TMP_FontAsset body = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/05_Tipografias/SpaceGrotesk-Bold SDF.asset");
         Label("Edición", panel, body, "BLACKBOOK  /  COLECCIÓN DE CALLE", new Vector2(0f, 414f), new Vector2(1250f, 38f), 20f);
         var title = Label("Título", panel, marker, "ELIGE TU PRÓXIMA MARCA", new Vector2(0f, 350f), new Vector2(1300f, 95f), 63f);
-        book.selectionLabel = Label("Selección actual", panel, body, "EN LA LATA: PULGAR HOLOGRÁFICO", new Vector2(0f,-330f), new Vector2(1270f, 35f), 22f);
+        book.selectionLabel = Label("Selección actual", panel, body, "EN LA LATA: " + quick.library[0].title.ToUpperInvariant(), new Vector2(0f,-330f), new Vector2(1270f, 35f), 22f);
         Label("Instrucciones", panel, body, "CLIC: ELEGIR  ·  MANTÉN CLIC EN LA PARED PARA PINTAR\nSUELTA PARA PAUSAR  /  E: VOLVER A LIBRE  /  ESC: CERRAR", new Vector2(0f,-389f), new Vector2(1300f, 60f), 20f);
         book.previousButton = Button("Página anterior", panel, body, "← ANTERIOR", new Vector2(-565f,-447f), new Vector2(240f,43f));
         book.nextButton = Button("Página siguiente", panel, body, "SIGUIENTE →", new Vector2(565f,-447f), new Vector2(240f,43f));
         book.closeButton = Button("Cerrar libreta", panel, body, "CERRAR  /  Q", new Vector2(633f,414f), new Vector2(220f,43f));
-        book.pageLabel = Label("Número de página", panel, body, "BLACKBOOK  /  01 — 03", new Vector2(0f,-447f), new Vector2(500f,43f), 21f);
-        book.pages = new GameObject[3];
+        book.pageLabel = Label("Número de página", panel, body, "BLACKBOOK  /  01", new Vector2(0f,-447f), new Vector2(500f,43f), 21f);
+        book.pages = new GameObject[(quick.library.Length+5)/6];
         book.artworkButtons = new UnityEngine.UI.Button[quick.library.Length];
         book.selectionMarks = new GameObject[quick.library.Length];
         float[] angles = { -4f, 3f, 2f, -3f, -2f, 4f };

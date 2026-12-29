@@ -9,7 +9,7 @@ internal sealed partial class ObraSequence
     Rostro readerFace, fenaFace;
     Mirada readerLook;
     ObraActor municipal;
-    Transform block, roller, handle, reader, skater, note, arm, forearm, hand;
+    Transform block, roller, reader, skater, note, arm, forearm, hand;
     Quaternion readerRest;
     RectTransform ticket;
     TMP_Text dialogue;
@@ -104,11 +104,10 @@ internal sealed partial class ObraSequence
     {
         right=Vector3.Cross(normal,Vector3.up);
         municipal=new ObraActor("Brigada de aseo",Cast.brigada,block);
-        roller=Prop("Rodillo",wall,new(1.78f,.39f,.39f),paint);
-        handle=Prop("Pértiga",wall,Vector3.one,blue);
+        roller=new GameObject("Rodillo").transform;
+        roller.SetParent(block,false);
         municipal.Show(false);
         roller.gameObject.SetActive(false);
-        handle.gameObject.SetActive(false);
     }
 
     // Una sola toma: la brigada tapa la firma mientras la crew comenta, y Lucho entrega la nota.
@@ -124,7 +123,7 @@ internal sealed partial class ObraSequence
         if(free) primer=GraffitiSurfaceCanvas.GetOrCreate(sign.transform,free.StampMaterial);
         municipal.Show(true);
         roller.gameObject.SetActive(true);
-        handle.gameObject.SetActive(true);
+        MeasurePatch();
         Wash(0);
 
         readerRest=reader.rotation;
@@ -169,45 +168,137 @@ internal sealed partial class ObraSequence
         ticket.gameObject.SetActive(false);
     }
 
-    const int Rows=28, Passes=10;
+    // La brigada tapa sólo la pieza: franjas verticales del ancho del rodillo, con una pértiga que no cambia de largo.
+    const int Rows=28, Seen=7;
+    const float Walkway=5.36f, Lane=.74f, Nap=.13f, Hem=.1f, Sidestep=.55f, Grip=.62f;
+    Bounds pieza;
+    Rect patch;
+    int lanes, covered, laps;
+    float pole, step, lowHand, highHand, stance;
+
+    // Un punto del cartel: x hacia la derecha de quien lo mira, y desde la pasarela, z hacia afuera.
+    Vector3 OnBoard(float x,float y,float z) => wall+right*x+Vector3.up*(y-Walkway)+normal*z;
+
+    void MeasurePatch()
+    {
+        var edge=sign.bounds.extents;
+        float width=new Vector2(edge.x,edge.z).magnitude-.05f, half=1.4f, tall=.9f, x=0, y=2.9f;
+        if(pieza.size.sqrMagnitude>.01f)
+        {
+            half=new Vector2(pieza.size.x,pieza.size.z).magnitude*.5f;
+            tall=pieza.size.y*.5f;
+            x=Vector3.Dot(pieza.center-wall,right);
+            y=pieza.center.y-wall.y+Walkway;
+        }
+        // Abajo baja un poco más: ahí cuelgan los chorreos.
+        patch=Rect.MinMaxRect(Mathf.Max(x-half-Hem,-width),Mathf.Max(y-tall-2.4f*Hem,Walkway-edge.y+.04f),
+            Mathf.Min(x+half+Hem,width),Mathf.Min(y+tall+Hem,Walkway+edge.y-.04f));
+        // Las franjas se montan un poco: así caben justo en la pieza.
+        lanes=Mathf.Max(1,Mathf.CeilToInt(patch.width/Lane));
+        step=lanes>1 ? (patch.width-Lane)/(lanes-1) : 0;
+        // Si pintó medio cartel, cuando empieza la película ya llevan un buen pedazo.
+        covered=Mathf.Max(0,lanes-Seen);
+        laps=Mathf.Clamp(Mathf.FloorToInt(9.9f/(lanes-covered)),1,6);
+        // Arriba la mano no pasa de la frente; abajo, no baja de la cadera.
+        pole=Mathf.Clamp(new Vector2(patch.yMax-2.5f,1.3f).magnitude,1.9f,5.6f);
+        lowHand=Mathf.Clamp(patch.yMin-.436f*pole,1.12f,1.9f);
+        highHand=Mathf.Clamp(patch.yMax-Mathf.Sqrt(pole*pole-1.69f),lowHand+.12f,2.5f);
+        stance=(Away(0)+Away(1))*.5f+.4f;
+        BuildRoller();
+    }
+
+    float Bottom(int lane) => patch.yMin+.07f*Mathf.Sin(lane*2.4f+1);
+    float Top(int lane) => patch.yMax+.07f*Mathf.Sin(lane*3.7f);
+    float LaneAt(int lane) => patch.center.x+(lane-(lanes-1)*.5f)*step;
+    // Cuánto se separan del muro las manos, con el rodillo a esa altura de la franja.
+    float Away(float high)
+    {
+        float drop=Mathf.Lerp(patch.yMin,patch.yMax,high)-Mathf.Lerp(lowHand,highHand,high);
+        return Mathf.Sqrt(Mathf.Max(.25f,pole*pole-drop*drop));
+    }
+
+    void BuildRoller()
+    {
+        foreach(Transform old in roller) Object.Destroy(old.gameObject);
+        const float side=Lane*.5f+.05f;
+        // El eje azul va por la pértiga, del rodillo a las manos.
+        Transform Tube(string name,Vector3 at,float length,float thick,Material ink,Vector3 turn)
+        {
+            var tube=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            tube.GetComponent<Collider>().enabled=false;
+            tube.name=name;
+            tube.transform.SetParent(roller,false);
+            tube.transform.localPosition=at;
+            tube.transform.localRotation=Quaternion.Euler(turn);
+            tube.transform.localScale=new Vector3(thick,length*.5f,thick);
+            tube.GetComponent<Renderer>().sharedMaterial=ink;
+            return tube.transform;
+        }
+        Vector3 across=new(0,0,90), along=new(90,0,0);
+        var iron=Finish(new Color32(78,84,92,255));
+        Tube("Felpa",Vector3.zero,Lane,Nap*2,paint,across);
+        Tube("Eje",new(side*.5f,0,0),side,.045f,iron,across);
+        Tube("Brazo",new(side,0,.13f),.3f,.04f,iron,along);
+        Tube("Cuello",new(side*.5f,0,.27f),side+.04f,.04f,iron,across);
+        Tube("Mango",new(0,0,.42f),.32f,.085f,blue,along);
+        Tube("Pértiga",new(0,0,(pole+.8f)*.5f),pole-.3f,.058f,Finish(new Color32(222,178,104,255)),along);
+    }
+
     void Wash(float u)
     {
-        int total=Mathf.FloorToInt(Rows*Passes*u);
-        Vector3 Spot(int i)
-        {
-            int strip=i/Rows;
-            int row=i%Rows;
-            if(strip%2!=0) row=Rows-1-row;
-            return wall+right*((strip-4.5f)*1.716f)+Vector3.up*((row-13.5f)*.277f);
-        }
+        int live=lanes-covered;
+        float beat=laps+Sidestep, at=Mathf.Clamp01(u)*live*beat;
+        int turn=Mathf.Min((int)(at/beat),live-1), lane=covered+turn;
+        float local=at-turn*beat, moved=Mathf.Clamp01(local/Sidestep), stroke=Mathf.Max(0,local-Sidestep);
+        int lap=Mathf.Min((int)stroke,laps-1);
+        float run=Ease(stroke-lap);
+        bool Rising(int lap) => lap%2==0;
+        float high=Rising(turn*laps+lap) ? run : 1-run;
+
+        int total=lane*Rows+(lap>0 ? Rows : Mathf.FloorToInt(run*Rows+.001f));
         while(painted<total)
         {
-            var point=Spot(painted++);
+            int strip=painted/Rows, row=painted%Rows;
+            if(strip>=covered && !Rising((strip-covered)*laps)) row=Rows-1-row;
+            painted++;
+            float x=LaneAt(strip), low=Bottom(strip), top=Top(strip);
+            var point=OnBoard(x,Mathf.Lerp(low,top,(row+.5f)/Rows),0);
             if(primer && sign.Raycast(new Ray(point+normal*2,-normal),out var hit,3))
-                primer.AddStamp(hit.point+normal*.006f,normal,right,1.93f,.53f,
-                    new Color32(237,231,207,255),Vector4.zero,new Vector4(GraffitiContactPainter.PrimerStampMode,0,0,0));
+                primer.AddStamp(hit.point+normal*.006f,normal,right,Lane+.07f,(top-low)/Rows*2.4f,
+                    new Color32(246,243,231,255),Vector4.zero,new Vector4(GraffitiContactPainter.PrimerStampMode,0,0,0));
         }
-        var pt=Spot(Mathf.Min(total,Rows*Passes-1));
-        var basePoint=wall+right*Mathf.Lerp(-7.42f,7.42f,u)+normal*1.06f-Vector3.up*5.36f;
-        municipal.Place(basePoint,Quaternion.LookRotation(-normal).eulerAngles.y);
-        var hand=basePoint+Vector3.up*2.05f-normal*.34f;
-        roller.SetPositionAndRotation(pt+normal*.25f,Quaternion.LookRotation(-normal));
-        var end=roller.position;
-        handle.SetPositionAndRotation((end+hand)*.5f,Quaternion.LookRotation(end-hand));
-        handle.localScale=new Vector3(.09f,.09f,(end-hand).magnitude);
-        // Las dos manos en la pértiga, con el cuerpo cargado hacia el muro.
+
+        // De una franja a la otra despega el rodillo y se corre un paso: primero el pie de ese lado, después el otro.
+        int before=turn>0 ? lane-1 : lane;
+        float slide=Ease(moved), from=LaneAt(before), to=LaneAt(lane), spot=Mathf.Lerp(from,to,slide);
+        float height=Mathf.Lerp(Mathf.Lerp(Bottom(before),Bottom(lane),slide),Mathf.Lerp(Top(before),Top(lane),slide),high);
+        float lift=turn>0 ? .2f*Mathf.Sin(Mathf.PI*moved) : .3f*(1-slide);
+        var contact=OnBoard(spot,height,Nap+.01f+lift);
+        float away=Away(high), palm=Mathf.Lerp(lowHand,highHand,high);
+        var way=(OnBoard(spot,palm,Nap+away)-OnBoard(spot,height,Nap)).normalized;
+        roller.SetPositionAndRotation(contact,Quaternion.LookRotation(way,Vector3.Cross(way,right)));
+
+        // La pértiga pasa por su costado derecho; el pie izquierdo va adelante.
+        const float aside=.2f;
+        municipal.Place(OnBoard(spot-aside,0,stance+Nap),Quaternion.LookRotation(-normal).eulerAngles.y);
+        float reach=(Away(0)+Away(1))*.5f-away, effort=Mathf.Sin(Mathf.PI*Mathf.Clamp01(stroke-lap));
         var push=ObraActor.Pose.Stand;
-        float high=Mathf.InverseLerp(wall.y-3.8f,wall.y+3.8f,pt.y);
-        push.hips=new Vector3(.05f*Mathf.Sin(u*40),1.17f+.14f*high,.1f-.12f*high);
-        push.bend=17-15*high;
-        push.nod=-10-18*high;
-        push.twist=6*Mathf.Sin(u*40);
-        push.grip=45;
-        push.leftFoot=new Vector3(-.22f,.24f,.26f);
-        push.rightFoot=new Vector3(.22f,.24f,-.22f);
+        push.hips=new Vector3(.03f*effort,Mathf.Lerp(1.17f,1.3f,high)-.03f*effort,Mathf.Clamp(reach*.6f,-.24f,.24f));
+        push.turn=new Vector3(0,20,0);
+        push.bend=Mathf.Lerp(17,1,high)+4*effort;
+        push.twist=Mathf.Lerp(-4,-13,high);
+        push.nod=-Mathf.Atan2(height-2.6f,stance)*Mathf.Rad2Deg*.6f-push.bend*.6f;
+        push.grip=52;
+        Vector3 Foot(float x,float z,float part)
+        {
+            part=Mathf.Clamp01(part);
+            return new Vector3(x+Mathf.Lerp(from,to,Ease(part))-spot,.24f+(turn>0 ? .13f*Mathf.Sin(Mathf.PI*part) : 0),z);
+        }
+        push.leftFoot=Foot(-.2f,.34f,moved*1.9f-.9f);
+        push.rightFoot=Foot(.24f,-.3f,moved*1.9f);
         municipal.Take(push);
-        municipal.GrabRight(hand);
-        municipal.GrabLeft(hand+(end-hand).normalized*.55f);
+        municipal.GrabRight(contact+way*pole);
+        municipal.GrabLeft(contact+way*(pole-Grip));
     }
 
     const float CrewSeconds=18.8f, WashStart=.4f, WashEnd=9, CrewCut=9.4f, HandCut=11.6f, NoteAt=13.4f, TowerAt=15.7f;
@@ -219,10 +310,11 @@ internal sealed partial class ObraSequence
         if (ending==5) { ArrestShot(); return; }
         if (ending==6) { InviteShot(); return; }
         if (ending==7) { MeetShot(); return; }
+        if (ending==8) { HuntShot(); return; }
         Talk();
         CrewFaces(fenaFace,readerFace);
         if(time<CrewCut) { CoverMural(); return; }
-        if(painted<Rows*Passes) CoverMural();
+        if(painted<Rows*lanes) CoverMural();
         // Alturas desde el suelo de la calle.
         Vector3 At(float x,float y,float z) => court.TransformPoint(new Vector3(x,y,z));
         if(time<HandCut)
@@ -268,15 +360,17 @@ internal sealed partial class ObraSequence
     {
         float u=Mathf.Clamp01((time-WashStart)/(WashEnd-WashStart));
         Wash(u);
+        float size=Mathf.Max(patch.width*.8f,patch.height), x=patch.center.x, y=patch.center.y;
         if(time<5)
         {
-            // De cerca: a un lado ya está blanco, al otro sigue la firma.
-            float x=Mathf.Lerp(-7.42f,7.42f,u);
-            Shot(wall+normal*9+right*(x+1.6f)+Vector3.up*.2f,wall+right*(x+1)-Vector3.up*.6f,46,0);
+            // De costado, para que el cuerpo no tape la pieza: se ve lo que falta y lo que ya no está.
+            float near=Ease(time/5);
+            Shot(OnBoard(x+3.6f-.7f*near+size*.3f,y+.5f,4.2f+size*.75f-.5f*near),OnBoard(x-.1f,Mathf.Lerp(y,1.9f,.42f),.75f),44,0);
             return;
         }
+        // Y de lejos: un parche blanco en medio de un cartel entero.
         float slide=Ease((time-5)/4.4f);
-        Shot(wall+normal*(16+4*slide)+right*Mathf.Lerp(-4,3,slide)+Vector3.up*(2+slide),wall-Vector3.up*.8f,42,0);
+        Shot(OnBoard(x*.4f-6.5f+2*slide,Walkway+1.2f+slide,13.5f+3*slide),OnBoard(x*.45f,Walkway-1.3f,0),42,0);
     }
 
     void Talk()
@@ -319,7 +413,6 @@ internal sealed partial class ObraSequence
             Wash(1);
             municipal.Show(false);
             roller.gameObject.SetActive(false);
-            handle.gameObject.SetActive(false);
             reader.rotation=readerRest;
             if(note) Object.Destroy(note.gameObject);
             if(lamps) lamps.Alcance=lampReach;

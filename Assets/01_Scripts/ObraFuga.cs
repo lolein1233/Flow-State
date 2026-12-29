@@ -187,6 +187,7 @@ public sealed partial class ObraMission
     // Toda vuelta al punto de control devuelve también a los guardias, con ventaja para el jugador.
     void RegroupGuards()
     {
+        if (CurrentStep == Step.Alley || CurrentStep == Step.Ledge) { RegroupHunt(); return; }
         if (CurrentStep != Step.Evade || atGroundAfterSign || guards.Count == 0) return;
         caughtAt = Time.time;
         prints.Clear();
@@ -255,7 +256,7 @@ public sealed partial class ObraMission
         foot.y = Feet;
         if (prints.Count > 0 && (prints[prints.Count-1]-foot).sqrMagnitude < .25f) return;
         prints.Add(foot);
-        if (CurrentStep == Step.Evade)
+        if (CurrentStep != Step.Leave)
             foreach (var guard in guards) guard.AddPrint(foot);
     }
 

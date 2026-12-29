@@ -26,21 +26,44 @@ namespace FlowState.Menu.Tests
             while(!menu.IsReady&&Time.realtimeSinceStartup<limit)yield return null;
             Assert.That(menu.IsReady,Is.True);
         }
-        // The can itself travels to the word, writes it and goes back to its place.
-        [UnityTest] public IEnumerator TheCanWritesTheOptionOnTheWall()
+        // It leaves its place in the foreground, follows the letters it paints and goes back.
+        [UnityTest] public IEnumerator TheCanFliesToTheWallToWriteTheOptionAndComesBack()
         {
             yield return new WaitForSecondsRealtime(1f);
-            var nozzle=menu.motion.nozzle;float rest=nozzle.position.x,farthest=0;int seen=0;
+            Camera camera=menu.motion.cameraController.menuCamera;
+            Vector3 scale=menu.motion.can.localScale;
+            float farthest=0;int painted=0;
             menu.Navigate(1);
             float limit=Time.realtimeSinceStartup+6;
             while(!menu.IsReady&&Time.realtimeSinceStartup<limit)
             {
-                if(menu.painter.IsPainting){farthest=Mathf.Max(farthest,Vector3.Distance(nozzle.position,menu.painter.SprayTarget));seen++;}
-                yield return null;
+                yield return new WaitForEndOfFrame();
+                if(!menu.painter.IsPainting)continue;
+                painted++;
+                farthest=Mathf.Max(farthest,Mathf.Abs(camera.WorldToViewportPoint(menu.motion.nozzle.position).x-camera.WorldToViewportPoint(menu.painter.SprayTarget).x));
             }
-            Assert.That(seen,Is.GreaterThan(5));Assert.That(farthest,Is.LessThan(2.2f),"The nozzle follows the letters");
-            yield return new WaitForSecondsRealtime(1.2f);
-            Assert.That(nozzle.position.x,Is.EqualTo(rest).Within(.4f));
+            Assert.That(painted,Is.GreaterThan(5));
+            Assert.That(farthest,Is.LessThan(.12f),"The nozzle follows the letters while they are painted");
+            yield return new WaitForSecondsRealtime(menu.motion.returnSeconds+.4f);
+            Assert.That(camera.WorldToViewportPoint(menu.motion.nozzle.position).x,Is.GreaterThan(.6f),"Back on the right side; the mouse still sways it");
+            Assert.That(menu.motion.can.localScale.x,Is.EqualTo(scale.x).Within(.001f));
+        }
+        // The startup video holds the input disabled: nothing may play behind it, and then everything appears together.
+        [UnityTest] public IEnumerator TheCanAndTheFirstWordAppearWithTheLogo()
+        {
+            void Cover(Scene scene,LoadSceneMode mode){Object.FindFirstObjectByType<MenuInput>().enabled=false;}
+            SceneManager.sceneLoaded+=Cover;
+            try{yield return SceneManager.LoadSceneAsync(Scene);}finally{SceneManager.sceneLoaded-=Cover;}
+            menu=Object.FindFirstObjectByType<MainMenuController>();var logo=Object.FindFirstObjectByType<MenuLogoMotion>();
+            Camera camera=menu.motion.cameraController.menuCamera;
+            yield return new WaitForSecondsRealtime(.8f);
+            Assert.That(logo.IsPlaying,Is.False);Assert.That(menu.motion.HasEntered,Is.False);Assert.That(menu.painter.IsPainting,Is.False);Assert.That(menu.painter.StrokeCount,Is.Zero);
+            Assert.That(camera.WorldToViewportPoint(menu.motion.nozzle.position).y,Is.LessThan(0),"Hidden under the frame");
+            menu.input.enabled=true;yield return Ready();
+            Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
+            Assert.That(logo.Clock,Is.InRange(1.5f,MenuLogoMotion.LockSeconds),"The word finishes while the logo is still painting itself");
+            yield return new WaitForSecondsRealtime(menu.motion.returnSeconds+.4f);
+            Assert.That(camera.WorldToViewportPoint(menu.motion.nozzle.position).y,Is.GreaterThan(.2f));
         }
         [UnityTearDown] public IEnumerator Teardown()
         {
@@ -92,6 +115,20 @@ namespace FlowState.Menu.Tests
             Assert.That(menu.submenu.IsOpen,Is.True);menu.Back();Assert.That(menu.submenu.IsOpen,Is.False);
             yield return SceneManager.LoadSceneAsync(Scene);menu=Object.FindFirstObjectByType<MainMenuController>();yield return Ready();
             Assert.That(menu.SelectedIndex,Is.Zero);Assert.That(menu.painter.StrokeCount,Is.EqualTo(1));
+        }
+        [UnityTest] public IEnumerator TheGalleryHasACaptionedPhotoPerPageAndTheBookClosesItself()
+        {
+            var submenu=menu.submenu;
+            Assert.That(submenu.gallery,Is.Not.Empty);Assert.That(submenu.gallery,Is.Unique);Assert.That(submenu.gallery,Has.None.Null);
+            Assert.That(submenu.captions.Length,Is.EqualTo(submenu.gallery.Length));
+            var book=submenu.GetComponentsInChildren<Canvas>(true).Single(c=>c.name=="Blackbook · submenus").gameObject;
+            Assert.That(book.activeSelf,Is.False);
+            menu.Navigate(1);yield return Ready();menu.Confirm();
+            Assert.That(book.activeSelf,Is.True);
+            for(int i=0;i<=submenu.gallery.Length;i++){menu.Navigate(i==0?-1:1);yield return new WaitForSecondsRealtime(.1f);}
+            Assert.That(menu.SelectedIndex,Is.EqualTo(1),"The arrows turn photos, not the menu");
+            menu.Back();yield return new WaitForSecondsRealtime(1);
+            Assert.That(book.activeSelf,Is.False);
         }
         [UnityTest] public IEnumerator PlayUsesPaintTransitionAndLoadsGameplay()
         {

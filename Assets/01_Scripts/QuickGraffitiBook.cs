@@ -27,7 +27,7 @@ public sealed class QuickGraffitiBook : MonoBehaviour
     CursorLockMode previousLock;
     bool previousCursor;
     // Desde 0, las dobles páginas de piezas de la escena; las negativas son láminas del álbum, que arma BlackbookBinder.
-    static readonly int[] Order = { 0, -1, 1, -2, 2, -3, -4, -5 };
+    static readonly int[] Order = { 0, -1, 1, -2, 2, -3, 3, -4, -5 };
     static QuickGraffitiBook explorationBook;
     static int closedExplorationFrame = -1;
     public static bool ExplorationInputBlocked => explorationBook != null || closedExplorationFrame == Time.frameCount;

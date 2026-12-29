@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-// Cierre del tutorial: Feña y Toño invitan a Maikol, él se sienta en el borde de la azotea a mirar la ciudad y todo se va a negro.
+// Cierre del tutorial: Feña y Toño invitan a Maikol, él se sienta en el borde de la azotea a mirar la ciudad y sobre ella cae la frase que cierra.
 internal sealed partial class ObraSequence
 {
     [System.Serializable]
@@ -101,7 +101,8 @@ internal sealed partial class ObraSequence
         lamp.intensity = power;
     }
 
-    float InviteBlack() => Mathf.Max(1-Ease((time-.1f)/.5f),Ease((time-InviteFade)/1.8f),
+    // La ciudad no se va: se oscurece y queda de fondo para la frase.
+    float InviteBlack() => time >= InviteSeconds ? CardVeil(time-InviteSeconds) : Mathf.Max(1-Ease((time-.1f)/.5f),Veil*Ease((time-InviteFade)/1.8f),
         // Un parpadeo entre la charla y el borde: pasó un rato.
         1-Ease((Mathf.Abs(time-SitCut)-.3f)/.45f));
 

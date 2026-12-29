@@ -21,7 +21,7 @@ namespace FlowState.Menu
         public FlowStateIntroDirector introDirector;
         public event System.Action MenuEntered;
         readonly Queue<int> queue=new Queue<int>(4);
-        enum Phase{Ready,Turning,Painting,Leaving}
+        enum Phase{Ready,Entering,Turning,Painting,Leaving}
         Phase phase;
         bool prepared, entered;
         public bool IsLocked { get; private set; } = true;
@@ -66,7 +66,7 @@ namespace FlowState.Menu
             if(entered || !Prepare())return;
             entered=true;IsLocked=false;
             input.SetNavigationEnabled(true);
-            visual.Apply(options[0],.01f);phase=Phase.Turning;motion.Enter();
+            visual.Apply(options[0],.01f);phase=Phase.Entering;
             MenuEntered?.Invoke();
         }
         public void Navigate(int direction)
@@ -76,7 +76,7 @@ namespace FlowState.Menu
             DisarmExit();pendingConfirm=false;
             // Bounded queue retains chronological taps; once full the latest intent wins.
             if(queue.Count==4)queue.Dequeue();queue.Enqueue(direction>0?1:-1);
-            if(phase==Phase.Ready)Next();
+            if(phase==Phase.Ready||phase==Phase.Entering)Next();
         }
         void Next()
         {
@@ -98,8 +98,11 @@ namespace FlowState.Menu
         {
             if(IsLocked)return;
             if(exitArmed&&Time.unscaledTime>exitDeadline)DisarmExit();
-            painter.Pace=queue.Count>0?2.5f:1;
-            if(phase==Phase.Turning&&!motion.IsTurning&&motion.AtWall)Paint();
+            // The startup video covers the menu and holds the input disabled: the can waits for the same cue as the logo.
+            if(!motion.HasEntered&&input.isActiveAndEnabled){motion.Enter();audioFeedback.Turn(options[SelectedIndex]);}
+            // The first word takes its time, to finish together with the logo.
+            painter.Pace=queue.Count>0?2.5f:painter.StrokeCount==0?.7f:1;
+            if((phase==Phase.Entering||phase==Phase.Turning)&&!motion.IsTurning&&motion.CanPaint)Paint();
             else if(phase==Phase.Painting&&!painter.IsPainting)
             {
                 audioFeedback.StopSpray();phase=Phase.Ready;

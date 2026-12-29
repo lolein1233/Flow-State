@@ -38,6 +38,9 @@ Shader "FLOWSTATE/Stealth/Spray Footstep"
                 float4 _Stamp;
             CBUFFER_END
 
+            // El aro ocupa el doble que la mancha; lo demás se achica para quedar igual.
+            #define RINGS 1.8
+
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -79,7 +82,7 @@ Shader "FLOWSTATE/Stealth/Spray Footstep"
                     float3 up = TransformWorldToObjectDir(UNITY_MATRIX_V[1].xyz);
                     offset = radius * (right * o.local.x + up * o.local.y * (1.0 + abs(1.0 - 2.0 * t)));
                 }
-                o.positionCS = TransformObjectToHClip(center + offset);
+                o.positionCS = TransformObjectToHClip((center + offset) / RINGS);
                 o.ink.z = a;
                 return o;
             }
@@ -115,7 +118,16 @@ Shader "FLOWSTATE/Stealth/Spray Footstep"
 
                 // Spread fast from the contact, then dry in place. +X is the outer
                 // edge of the shoe and -Y points back along the path.
-                float2 p = input.local * float2(_Stamp.y, 1);
+                float2 p = input.local * float2(_Stamp.y, 1) * RINGS;
+                // El golpe suena: un aro a pincel se abre por el suelo y se corta al alejarse.
+                float far = length(p), open = 1.0 - pow(1.0 - saturate(age / 0.42), 2.0);
+                float2 way = p / max(far, 0.05);
+                float brush = 0.075 * (1.0 - 0.7 * open) * (0.55 + 0.9 * Noise(way * 2.6 + seed));
+                float ring = abs(far - lerp(0.35, RINGS - 0.12, open)) - brush;
+                float ringAA = clamp(fwidth(ring), 0.012, 0.14);
+                float ringOn = 1.0 - smoothstep(0.24, 0.42, age);
+                float ringFill = (1.0 - smoothstep(-ringAA, ringAA, ring)) * ringOn;
+                float ringEdge = (1.0 - smoothstep(-ringAA, ringAA, ring - 0.035)) * ringOn;
                 float spread = 1.0 - pow(1.0 - saturate(age / 0.14), 3.0);
                 float2 q = p / lerp(0.36, 1.0, spread);
                 float grain = FSSRS_Hash21(floor(p * 38.0) + seed);
@@ -145,6 +157,8 @@ Shader "FLOWSTATE/Stealth/Spray Footstep"
                 half3 color = lerp(lerp(pink, dark, border), ink, fill);
                 color = lerp(color, rnd > 0.82 ? mint : pink, spots * (1.0 - border));
                 float coverage = max(spots, max(fringe, border));
+                color = lerp(lerp(dark, mint, ringFill), color, coverage);
+                coverage = max(coverage, ringEdge);
                 float dry = 1.0 - fade;
                 coverage *= smoothstep(-0.25, 0.0, grain - dry * 0.93);
                 return half4(color, coverage * _Signal * fade);

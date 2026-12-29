@@ -92,6 +92,7 @@ public sealed partial class ObraMission
                 recovery=techoAuto.transform;
                 ChangeStep(Step.Alley);
                 break;
+            case Step.Alley: RunFromAgents(); break;
             case Step.Roof: StartCoroutine(Finish()); break;
         }
     }
@@ -170,6 +171,10 @@ public sealed partial class ObraMission
         {
             recovery=callejon[1];
             routeIndex=2;
+            // Los que se llevaron al otro todavía están ahí.
+            if (player.IsGraffitiMode()) player.ExitGraffitiMode();
+            sequence.ShowChase(callejon[1],Sprint);
+            return;
         }
         else if (routeIndex == 0 && Feet > callejon[0].position.y-.6f && Near(callejon[0],4)) routeIndex=1;
         if (routeIndex < 2 || !Near(callejon[2],5)) return;
@@ -178,7 +183,72 @@ public sealed partial class ObraMission
         if (subida.Length > 0) { ChangeStep(Step.Ledge); return; }
         Debug.LogWarning("La escena abierta no trae las cornisas: vuelve a abrir Obra_L01 sin guardar la que está en memoria.",this);
         escapedAt=Time.time;
+        DismissGuards(false);
         ChangeStep(Step.FreePractice);
+    }
+
+    // Más adelante por el callejón y mirando a las cornisas: donde el jugador retoma el control, con ellos detrás.
+    Transform sprint;
+    Transform Sprint
+    {
+        get
+        {
+            if (sprint) return sprint;
+            sprint=new GameObject("Callejón · Carrera").transform;
+            sprint.SetParent(transform,false);
+            var from=callejon[1].TransformPoint(1.2f,0,16);
+            sprint.SetPositionAndRotation(from,Quaternion.LookRotation(Vector3.ProjectOnPlane(callejon[2].position-from,Vector3.up)));
+            return sprint;
+        }
+    }
+
+    // Lo que sigue a la película: él ya corre y los dos de Ciudad Clara le pisan los talones.
+    void RunFromAgents()
+    {
+        player.ResumeRunning(Sprint);
+        fallPeak=player.transform.position.y;
+        prints.Clear();
+        for (int i=0; i<2; i++)
+        {
+            var agent=new ObraGuardia(reparto.guardia,transform,null,i*1.3f);
+            agent.Root.name="Agente de Ciudad Clara";
+            agent.Place(ObraSequence.HuntStart(Sprint,i),Sprint.position);
+            agent.Pursue(prints);
+            guards.Add(agent);
+        }
+    }
+
+    // Corren detrás hasta el pie del edificio. Con él ya trepando se quedan alumbrándolo desde abajo. Devuelve true si lo agarraron.
+    bool Hunted()
+    {
+        if (guards.Count == 0) return false;
+        float ground=callejon[1].position.y;
+        if (Feet > ground+25) { DismissGuards(false); return false; }
+        bool low=Feet < ground+1.2f, hold=Time.time-caughtAt < Grace, caught=false;
+        if (low) LeavePrint();
+        var feet=body.bounds.center;
+        feet.y=Feet;
+        for (int i=0; i<guards.Count; i++)
+        {
+            // Acorralado contra el muro ya no corren: queda tiempo para encontrar el borde.
+            if (low && CurrentStep == Step.Ledge) guards[i].Stumble(.1f);
+            caught |= guards[i].Chase(player,feet,ground-1,hold ||
+                i > 0 && (guards[i].Root.position-guards[0].Root.position).sqrMagnitude < 5.3f,Time.deltaTime);
+        }
+        if (!caught || !low || !body.isGrounded || player.IsParkouring() || player.IsClimbing()) return false;
+        if (player.IsGraffitiMode()) player.ExitGraffitiMode();
+        ResetToCheckpoint();
+        return true;
+    }
+
+    // Vuelven a salir desde el auto azul, con ventaja para el jugador.
+    void RegroupHunt()
+    {
+        if (guards.Count == 0 || lastLedge) return;
+        caughtAt=Time.time;
+        prints.Clear();
+        var car=new Vector3(detencion.maletero.position.x+2,callejon[1].position.y,callejon[2].position.z);
+        for (int i=0; i<guards.Count; i++) guards[i].Regroup(new[] { car, recovery.position },15+4*i);
     }
 
     [Header("La subida por las cornisas")]
@@ -254,17 +324,25 @@ public sealed partial class ObraMission
         else sticker.Show(title,"Cuélgate del borde",player.LedgeInReach ? "[ESPACIO]   Salta" : "Acércate al muro");
     }
 
+    bool ShowHunt()
+    {
+        if (guards.Count == 0 || Time.time-caughtAt > Grace) return false;
+        sticker.Show("TE PILLARON","Prueba de nuevo","");
+        return true;
+    }
+
     void ShowLedges()
     {
-        if (ShowFreeWall(player.IsGraffitiMode())) return;
+        if (ShowHunt() || ShowFreeWall(player.IsGraffitiMode())) return;
         if (routeIndex == 0 && !player.IsOnLedge) sticker.Show("POR LA CORNISA","Trepa al basurero",Near(subida[0],7) ? GrabHint : TrailHint);
         else ShowClimb("Sube a la azotea");
     }
 
     void ShowAlley()
     {
-        string action = routeIndex == 0 ? "Salta el muro" : routeIndex == 1 ? "Baja al callejón" : "Huye por el callejón";
-        sticker.Show("SIN QUE TE VEAN",action,routeIndex > 1 ? TrailHint : routeIndex == 1 ? "[ESPACIO]   Salta" :
+        if (ShowHunt()) return;
+        if (routeIndex > 1) { sticker.Show("TE VIERON","¡Al edificio!","[SHIFT]   Corre"); return; }
+        sticker.Show("SIN QUE TE VEAN",routeIndex == 0 ? "Salta el muro" : "Baja al callejón",routeIndex == 1 ? "[ESPACIO]   Salta" :
             Feet < techoAuto.bounds.min.y ? "Sube al auto rojo" : GrabHint);
     }
 

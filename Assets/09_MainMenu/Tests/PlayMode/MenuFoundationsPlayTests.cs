@@ -23,6 +23,7 @@ namespace FlowState.Menu.Tests
         InputSettings previousInputSettings, testInputSettings;
         bool hadMotionPreference;
         float previousMotionPreference;
+        int previousMotionChosen;
         readonly List<InputDevice> suspendedDevices=new List<InputDevice>();
 
         IEnumerator Load(IntroMode mode=IntroMode.Disabled,bool debugComplete=false)
@@ -81,6 +82,7 @@ namespace FlowState.Menu.Tests
             hadMotionPreference=PlayerPrefs.HasKey("FS.Menu.Motion");
             previousMotionPreference=PlayerPrefs.GetFloat("FS.Menu.Motion",1);
             PlayerPrefs.SetFloat("FS.Menu.Motion",1);
+            previousMotionChosen=PlayerPrefs.GetInt(MenuSubmenu.MotionChosen,0);
             // A real mouse moving over the editor must not replace the synthetic test source.
             suspendedDevices.Clear();
             foreach(var device in InputSystem.devices)
@@ -105,6 +107,8 @@ namespace FlowState.Menu.Tests
             suspendedDevices.Clear();
             if(hadMotionPreference)PlayerPrefs.SetFloat("FS.Menu.Motion",previousMotionPreference);
             else PlayerPrefs.DeleteKey("FS.Menu.Motion");
+            if(previousMotionChosen==1)PlayerPrefs.SetInt(MenuSubmenu.MotionChosen,1);
+            else PlayerPrefs.DeleteKey(MenuSubmenu.MotionChosen);
             PlayerPrefs.Save();
             yield return null;
             Assert.That(bindingsUnchanged,Is.True,"Shared input asset was modified.");
@@ -179,9 +183,15 @@ namespace FlowState.Menu.Tests
             Assert.That(camera.Response.magnitude,Is.LessThan(.01f));
             Assert.That(Vector3.Distance(camera.menuCamera.transform.position,camera.heroAnchor.position),Is.LessThan(.001f));
         }
-        [UnityTest] public IEnumerator LegacyZeroMotionPreferenceBecomesReducedInsteadOfDisabled()
+        [UnityTest] public IEnumerator MotionIsFullUntilThePlayerPicksReducedAndReducedNeverDisablesIt()
         {
-            PlayerPrefs.SetFloat("FS.Menu.Motion",0);
+            PlayerPrefs.DeleteKey(MenuSubmenu.MotionChosen);
+            PlayerPrefs.SetFloat("FS.Menu.Motion",MenuSubmenu.ReducedMotionScale);
+            yield return Load();
+            Assert.That(menu.motion.motionScale,Is.EqualTo(1),"A leftover value is not a choice.");
+            Assert.That(PlayerPrefs.GetFloat("FS.Menu.Motion"),Is.EqualTo(1));
+            var settings=Object.FindFirstObjectByType<MenuSubmenu>(FindObjectsInactive.Include);
+            settings.Open(MenuAction.Settings);settings.Navigate(1);settings.Confirm();settings.Close();
             yield return Load();
             Assert.That(menu.cameraFeedback.motionScale,Is.EqualTo(MenuSubmenu.ReducedMotionScale).Within(.001f));
             Assert.That(menu.motion.motionScale,Is.EqualTo(MenuSubmenu.ReducedMotionScale).Within(.001f));

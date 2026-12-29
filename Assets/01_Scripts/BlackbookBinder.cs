@@ -147,7 +147,7 @@ internal sealed class BlackbookBinder
             for(int i=0;i<4;i++) Stock(proof,9,-78+i*52,0,49,105,Inks[i]);
             Stock(proof,4,-80,62,130,35,new Color32(214,198,166,230),12);
         }
-        else if (set==2)
+        else if (set==3)
         {
             // Keep the film below the tags and clear of the ticket on the outer corner.
             var strip=Rect("Negativo",spread.left,-284,-436,147,574,87);
@@ -157,7 +157,7 @@ internal sealed class BlackbookBinder
             {
                 Stock(strip,9,0,209-i*139,101,128,Papers[i]);
                 var art=book.artworkButtons[i+2].transform.Find("Sprite recortado - Editable").GetComponent<Image>();
-                var negative=Rect("Fotograma",strip,0,209-i*139,94,122).gameObject.AddComponent<Image>();
+                var negative=Rect("Fotograma",strip,0,209-i*139,122,94,-90).gameObject.AddComponent<Image>();
                 negative.sprite=art.sprite;
                 negative.color=new Color32(85,61,88,220);
                 negative.preserveAspect=true;
@@ -232,11 +232,11 @@ internal sealed class BlackbookBinder
         var gallery=Object.FindFirstObjectByType<QuickGraffitiBook>(FindObjectsInactive.Include);
         if(gallery)
         {
-            Sticker(collage,gallery,6,-686,451,333,-77);
-            Sticker(collage,gallery,2,-799,132,351,-32);
-            Sticker(collage,gallery,5,-771,-172,338,-64);
-            Sticker(collage,gallery,4,-604,-496,316,-101);
-            Sticker(collage,gallery,10,-201,-469,292,-80);
+            Sticker(collage,gallery,6,-686,451,333,13);
+            Sticker(collage,gallery,2,-799,132,351,58);
+            Sticker(collage,gallery,5,-771,-172,338,26);
+            Sticker(collage,gallery,4,-604,-496,316,-11);
+            Sticker(collage,gallery,10,-201,-469,292,10);
         }
         collage.Find("Pulgar repetido - esquina").gameObject.SetActive(false);
         note.anchoredPosition=new Vector2(-402,-390);
@@ -250,7 +250,7 @@ internal sealed class BlackbookBinder
         var source=gallery.artworkButtons[index].transform.Find("Sprite recortado - Editable");
         if(!source || !source.TryGetComponent<Image>(out var art) || !art.sprite) return;
         var size=art.sprite.rect.size;
-        var decal=Rect("Sticker "+art.sprite.name,parent,x,y,width*size.x/size.y,width,tilt);
+        var decal=Rect("Sticker "+art.sprite.name,parent,x,y,width,width*size.y/size.x,tilt);
         var image=decal.gameObject.AddComponent<Image>();
         image.sprite=art.sprite;
         image.raycastTarget=false;
@@ -321,19 +321,20 @@ internal sealed class BlackbookBinder
         if(gallery)
         {
             Text(spread.left,"ELIGE TU MARCA",hand,42,-318,359,592,96,Ink,3);
-            string caption=set==0?"BLACKBOOK   /   COLECCIÓN DE CALLE":set==1?"TINTAS   /   VOL. 02":"PIEZAS   /   FORMATO GRANDE";
+            string caption=set==0?"BLACKBOOK   /   COLECCIÓN DE CALLE":set==3?"PIEZAS   /   FORMATO GRANDE":"TINTAS   /   VOL. 0"+(set+1);
             Text(spread.right,caption,body,33,set==1?271:336,361,535,58,Ink,-2);
-            Text(spread.left,"CLIC PARA ELEGIR    /    MANTÉN CLIC PARA PINTAR",body,set==1?20:26,set==1?-250:-357,set==2?-319:-400,624,56,Ink);
+            Text(spread.left,"CLIC PARA ELEGIR    /    MANTÉN CLIC PARA PINTAR",body,set==1?20:26,set==1?-250:-357,set==3?-319:-400,624,56,Ink);
             Text(spread.right,"E   /   TRAZO LIBRE",body,29,155,-398,252,56,Ink,3);
         }
         for(int j=0;j<count;j++)
         {
             var item=(RectTransform)root.GetChild(0);
-            int side=item.anchoredPosition.x<0?-1:1;
+            int id=set*6+j;
+            bool artwork=gallery && item.GetComponent<Button>();
+            int side=(artwork ? Spots[id%Spots.Length].x : item.anchoredPosition.x)<0?-1:1;
             var sheet=side<0?spread.left:spread.right;
             item.SetParent(sheet,false);
-            if(gallery && item.TryGetComponent<Button>(out var button))
-                MountArtwork(item,side,j/2,count<=2,set*6+j);
+            if(artwork) MountArtwork(item,side,j/2,id==18,id);
         }
         Paste(spread,set);
         spread.leftRim = MakeRim(spread.left,leftPile,-1,index);
@@ -533,7 +534,9 @@ internal sealed class BlackbookBinder
     static readonly Vector3[] Spots = {
         new(-366,202,-3), new(352,194,4), new(-450,-24,4), new(446,-24,-4), new(-344,-250,-4), new(334,-260,3),
         new(-378,196,-4), new(346,188,3), new(-446,-28,3), new(452,-20,-3), new(-336,-252,-3), new(364,-246,4),
-        new(-372,-14,-4), new(380,-4,4) };
+        new(-360,204,4), new(348,190,-3), new(-448,-26,-4), new(444,-22,3), new(-350,-248,3), new(356,-254,-4),
+        // La última hoja lleva una pieza grande sola y las dos calcomanías enfrente.
+        new(-372,-14,-4), new(330,150,4), new(396,-150,-3) };
 
     void MountArtwork(RectTransform item,int side,int row,bool large,int id)
     {
@@ -562,13 +565,13 @@ internal sealed class BlackbookBinder
             Stock(mount,4,side*(w*.5f-6),18,111,38,Inks[id%Inks.Length],side*82);
         else
             Stock(mount,4,(id%3-1)*132,h*.5f-5,116,30,id%3==0?Inks[0]:new Color32(197,187,155,218),side*9);
-        // Middle of the paper that the name leaves free.
-        art.anchoredPosition=new Vector2(0,20);
+        // Middle of the paper that the name leaves free. The small ones stick out over the top, like die-cut stickers.
+        art.anchoredPosition=new Vector2(0,large?20:32);
         // Las letras vienen acostadas en la lámina: se enderezan hacia el mismo lado que al pintarlas.
         art.localRotation=Quaternion.Euler(0,0,book.owner.library[id].rotateArtwork?-90:0);
         float longest=Mathf.Max(art.sizeDelta.x,art.sizeDelta.y);
         float shortest=Mathf.Min(art.sizeDelta.x,art.sizeDelta.y);
-        float fit=Mathf.Min((w-46)/Mathf.Max(1,longest),(h-(large?80:57))/Mathf.Max(1,shortest));
+        float fit=Mathf.Min((w-46)/Mathf.Max(1,longest),(h-(large?80:20))/Mathf.Max(1,shortest));
         art.localScale=Vector3.one*fit*1.08f;
         label.rectTransform.anchoredPosition=new Vector2(0,-h*.5f+22);
         label.rectTransform.sizeDelta=new Vector2(w-12,37);

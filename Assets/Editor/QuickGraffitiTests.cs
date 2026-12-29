@@ -28,12 +28,12 @@ public sealed class QuickGraffitiTests
         return hit;
     }
 
-    [Test] public void CatalogContainsOnlyTheTwoHologramsAndTwelveTrimmedGraffitis()
+    [Test] public void CatalogContainsTheNineteenPiecesAndTheTwoHolograms()
     {
         var catalog = QuickGraffitiBookBuilder.LoadCatalog();
-        Assert.That(catalog.Length, Is.EqualTo(14));
-        Assert.That(catalog.Select(e=>e.sprite).Distinct().Count(), Is.EqualTo(14));
-        Assert.That(catalog.Count(e=>e.rotateArtwork), Is.EqualTo(12));
+        Assert.That(catalog.Length, Is.EqualTo(21));
+        Assert.That(catalog.Select(e=>e.sprite).Distinct().Count(), Is.EqualTo(21));
+        Assert.That(catalog.Any(e=>e.rotateArtwork), Is.False);
         foreach (var entry in catalog)
         {
             Assert.That(entry.sprite, Is.Not.Null);

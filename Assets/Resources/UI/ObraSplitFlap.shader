@@ -15,7 +15,6 @@ Shader "FLOWSTATE/Panel de solapas"
         _To ("Afiche de llegada", Float) = 1
         _Reveal ("Giro", Range(0,1)) = 0
         _Order ("Orden municipal", 2D) = "black" {}
-        _Cut ("Dónde se parte la palabra, en la orden", Range(0,1)) = .36
         _Return ("Retorno a la campaña", Range(0,1)) = 0
         _PrintScale ("Encuadre de la pieza", Vector) = (1,.528,0,0)
     }
@@ -33,7 +32,7 @@ Shader "FLOWSTATE/Panel de solapas"
             #include "UnityCG.cginc"
             sampler2D _MainTex, _Campaign, _AdA, _AdB, _Order;
             float _Reveal, _Return, _From, _To, _Rotated, _Loop;
-            float _Rows, _Cut;
+            float _Rows;
             float4 _PrintScale;
             // Consecutive slats show the same incoming row until their own row locks.
             // The first blank is the dark reverse of the old advertisement.
@@ -58,27 +57,38 @@ Shader "FLOWSTATE/Panel de solapas"
                 a+=dot(a,a.yzx+31.3);
                 return frac((a.x+a.y)*a.z);
             }
+            float cloud(float2 p)
+            {
+                float2 c=floor(p), f=p-c;
+                f*=f*(3-2*f);
+                return lerp(lerp(randCell(c),randCell(c+float2(1,0)),f.x),lerp(randCell(c+float2(0,1)),randCell(c+1),f.x),f.y);
+            }
             // El encuadre se calcula al fotografiar la pieza. La cámara del diario
             // comparte la textura, pero aquí se respeta la proporción de la pancarta.
-            float3 muralPrint(float2 uv, float2 dx, float2 dy)
+            float3 muralPrint(float2 uv, float2 dx, float2 dy, bool ordered)
             {
                 float2 st=(uv-.5)*_PrintScale.xy+.5;
                 // Para piezas altas prolongar el papel del margen del negativo.
                 float3 ink=tex2Dgrad(_MainTex,saturate(st),dx*_PrintScale.xy,dy*_PrintScale.xy).rgb;
                 float grain=randCell(floor(uv*float2(1820,866)));
                 ink*=.988+.024*grain;
-                // Sello en coordenadas del pliego, antes de girar cada solapa. El hueco de la palabra cae en la junta de las dos mitades.
-                float2x2 turn=float2x2(.9986,.0523,-.0523,.9986);
+                if (!ordered) return ink;
+                // Un timbre de goma entintado a mano: carga más de un lado y se come los bordes.
+                float2x2 turn=float2x2(.9962,.0872,-.0872,.9962);
                 float2x2 frame=mul(float2x2(.728,0,0,2.27),mul(turn,float2x2(2.08,0,0,1)));
-                float2 q=mul(frame,uv-.5)+float2(_Cut,.5);
+                float2 q=mul(frame,uv-.5)+.5;
                 float2 edge=min(q,1-q)*float2(3.12,1);
                 float d=min(edge.x,edge.y);
-                float pressure=smoothstep(-.006,.006,d+(grain-.5)*.012);
+                float2 flat=uv*float2(2.08,1);
+                float worn=cloud(flat*17)*.5+cloud(flat*43)*.3+cloud(flat*118)*.2;
+                float pressure=smoothstep(-.007,.007,d+(worn-.52)*.03);
                 float text=tex2Dgrad(_Order,q,mul(frame,dx),mul(frame,dy)).r;
-                float rule=1-smoothstep(.003,.009,abs(d-.033));
-                float3 red=float3(.67,.016,.023)*(.9+.18*grain);
-                float3 stamp=lerp(red,float3(1,.91,.74),max(rule,text));
-                return lerp(ink,stamp,pressure*(.97-.28*step(.976,grain)));
+                float rule=1-smoothstep(.004,.010,abs(d-.045));
+                float mask=saturate(max(rule,text)+(worn-.5)*.35*step(.2,max(rule,text)));
+                float3 red=float3(.70,.018,.028)*(.80+.34*worn);
+                float3 stamp=lerp(red,float3(1,.93,.80),mask);
+                float dry=smoothstep(.60,.74,worn+.10*(q.x-.5));
+                return lerp(ink,stamp,pressure*(.97-.55*dry));
             }
             // El lienzo de UI no recibe iluminación de URP. Proyectar la huella
             // de los cinco focos sobre el metal y las láminas en coordenadas fijas.
@@ -107,8 +117,54 @@ Shader "FLOWSTATE/Panel de solapas"
                     ad = tex2Dgrad(_AdB,float2(uv.x,.49+.5*uv.y),dx,dy).rgb;
                 else if (frame > 1.5)
                     ad = tex2Dgrad(_AdA,uv,dx,dy).rgb;
-                else ad=muralPrint(uv,dx,dy);
+                else ad=muralPrint(uv,dx,dy,false);
                 return ad;
+            }
+            static const float Bars=36;
+            // Cuánto giró esta barra en una pasada, en caras. La fila arranca de izquierda a derecha,
+            // ninguna engancha justo a tiempo, y cada una se pasa un poco antes de calzar.
+            float barTurn(float n, float went)
+            {
+                float lag=.02+.58*n/(Bars-1)+.036*(randCell(float2(n,3.7))-.5);
+                float u=saturate((went-lag)/.36);
+                return smoothstep(0,.70,u)+.05*sin(UNITY_PI*saturate((u-.70)/.30))*step(.70,u);
+            }
+            // El Ocre es un cartel de prismas. Cada barra tiene tres caras: la campaña, la foto de la pieza
+            // y la misma foto con la orden encima.
+            float3 prisms(float2 uv, float2 dx, float2 dy)
+            {
+                const float r=.57735, third=2.0943951;
+                float at=uv.x*Bars, home=floor(at), best=-9, side=0, face=0, lean=0, bar=0, spin=0;
+                for (int k=-1;k<=1;k++)
+                {
+                    float n=home+k;
+                    if (n<0 || n>=Bars) continue;
+                    float turn=barTurn(n,saturate(_Reveal/.45))+barTurn(n,saturate((_Reveal-.62)/.38))+barTurn(n,_Return);
+                    float x=(at-n-.5)*2;
+                    for (int j=0;j<3;j++)
+                    {
+                        float a=(j-turn)*third;
+                        a-=6.2831853*round(a/6.2831853);
+                        float c=cos(a), sn=sin(a);
+                        if (c<.03) continue;
+                        float s=(x-r*sn)/c, z=r*c-s*sn;
+                        if (abs(s)<=1 && z>best) { best=z; side=s; face=j; lean=a; bar=n; spin=saturate(abs(turn-round(turn))*9); }
+                    }
+                }
+                // Entre barra y barra se ve el fondo del cajón.
+                if (best<-8) return float3(.010,.014,.018);
+                float2 st=float2((bar+.5+side*.5)/Bars,uv.y);
+                float wide=1/max(.18,cos(lean));
+                dx.x*=wide; dy.x*=wide;
+                float3 color=face<.5 ? printFrame(0,st,dx,dy) : muralPrint(st,dx,dy,face>1.5);
+                // La lona brilla justo cuando la cara pasa frente a los focos, y se apaga de canto.
+                float lit=saturate(cos(lean));
+                float gleam=exp2(-pow((lean-.42)/.15,2))+.6*exp2(-pow((lean+.36)/.13,2));
+                color=color*lerp(.10,1,lit*lit)+gleam*spin*float3(.30,.31,.34)*(.45+.55*cloud(float2(bar*7.3,uv.y*9)));
+                float aa=2*Bars*fwidth(uv.x);
+                float rim=smoothstep(.93-aa*.5,.93+aa*.5,abs(side));
+                color=lerp(color,float3(.30,.32,.35)*lit,rim*spin*.85);
+                return color*(1-.17*smoothstep(1-aa*1.4,1,abs(side)));
             }
             half4 frag(interpolator i):SV_Target
             {
@@ -132,24 +188,6 @@ Shader "FLOWSTATE/Panel de solapas"
                 float u=turns-last;
                 float3 oldStrip=strip(last,row,rows,from,to);
                 float3 nextStrip=strip(last+1,row,rows,from,to);
-                // Las dos baterías de solapas descubren una única imagen continua.
-                // Cada lámina conserva su propia fila de la foto, incluso a medio giro.
-                if (_Loop<=0 && to==1)
-                {
-                    if (_Return>0)
-                    {
-                        from=1;
-                        to=0;
-                        progress=_Return;
-                    }
-                    float bank=step(.5,uv.x);
-                    // De ida, primero la izquierda entera, un respiro, y después la derecha: cada una trae su parte de la palabra.
-                    float3 beat=_Return>0 ? float3(.27,.49,.235) : float3(.57,.291,.14);
-                    float delay=bank*beat.x+beat.y*row/(rows-1);
-                    u=saturate((progress-delay)/beat.z);
-                    oldStrip=float3(from,0,1);
-                    nextStrip=float3(to,0,1);
-                }
                 float h=cos(UNITY_PI*smoothstep(.04,.92,u));
                 float depth=sqrt(saturate(1-h*h));
                 float radius=abs(y)/max(.0001,abs(h)+.22*depth*abs(y));
@@ -173,21 +211,20 @@ Shader "FLOWSTATE/Panel de solapas"
                 float gap=1-smoothstep(0,aa+.013,seam);
                 float hinge=1-smoothstep(0,aa*.67,abs(y));
                 float detail=saturate(1.25-aa*3);
-                // Las juntas recuperan todo su contraste al moverse las solapas.
-                if (_Loop<=0 && _To==1)
-                    detail*=lerp(.30,1,depth);
                 float glint=saturate(1-abs(seam/aa-1))*step(0,y);
                 float pin=step(abs(y),.085)*step(min(uv.x,1-uv.x),.014);
                 color*=1-(gap*.87+hinge*.49)*detail;
                 color+=.062*glint*detail+depth*.14*saturate(1-abs(y-h)/aa);
                 color=lerp(color,float3(.12,.13,.15),pin*detail);
+                bool ocre=_Loop<=0 && _To==1;
+                if (ocre) color=prisms(uv,dx,dy);
                 // Keep the metal surround still even when the display is flipping.
                 float2 corner=abs((uv-.5)*float2(2.08,1))-float2(.995,.455);
                 float sd=length(max(corner,0))+min(max(corner.x,corner.y),0)-.045;
                 float border=smoothstep(-.018,-.007,sd);
                 float metal=.024+.22*exp(-abs(sd+.006)*395);
                 color=lerp(color,metal.xxx,border);
-                if (_Loop<=0 && _To==1) color=floodlight(uv,color);
+                if (ocre) color=floodlight(uv,color);
                 return half4(color,1-smoothstep(-.002,0,sd));
             }
             ENDCG

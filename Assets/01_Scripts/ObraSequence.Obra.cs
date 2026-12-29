@@ -192,7 +192,8 @@ internal sealed partial class ObraSequence
             if (!shown) continue;
             Vector2 view = camera.WorldToViewportPoint(head);
             arrows[i].anchoredPosition = Vector2.Scale(view-Vector2.one*.5f,screen.rect.size)+Vector2.up*(7*motion*Mathf.Sin(time*7));
-            arrows[i].localScale = Vector3.one*(1+.6f*(1-Ease(age/.22f)));
+            arrows[i].localScale = Vector3.one*(1+.25f*(1-Ease(age/.3f)));
+            arrows[i].GetComponent<RawImage>().material.SetFloat("_Beat",age);
         }
     }
 

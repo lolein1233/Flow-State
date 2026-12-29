@@ -79,9 +79,13 @@ namespace FlowState.Menu.Tests
         public IEnumerator CanTakesTheRightSideAndForegroundMovesInDepth()
         {
             yield return SceneManager.LoadSceneAsync(Scene);
-            yield return new WaitForSecondsRealtime(3f);
-
             MainMenuController menu = Object.FindFirstObjectByType<MainMenuController>();
+            // The can comes back to its place once the first word is written.
+            float limit = Time.realtimeSinceStartup + 8f;
+            while (!menu.IsReady && Time.realtimeSinceStartup < limit)
+                yield return null;
+            yield return new WaitForSecondsRealtime(menu.motion.returnSeconds + 0.8f);
+
             Camera camera = Object.FindFirstObjectByType<FlowStateMenuCameraController>().menuCamera;
             float left = 1f, right = 0f;
             // The mesh is not readable at runtime: trace the cylinder around its local Z axis instead.

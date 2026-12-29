@@ -367,6 +367,7 @@ public partial class FPSController : MonoBehaviour
     static readonly int FallingHash = Animator.StringToHash("Falling");
     static readonly int LandHash = Animator.StringToHash("Land");
     static readonly int RollHash = Animator.StringToHash("Roll");
+    static readonly int AirRollState = Animator.StringToHash("AirRoll");
     static readonly int PaintHash = Animator.StringToHash("Paint");
     static readonly int SkatePushingHash = Animator.StringToHash("SkatePushing");
     static readonly int CrouchedHash = Animator.StringToHash("Crouched");
@@ -920,12 +921,7 @@ public partial class FPSController : MonoBehaviour
             skateBoard?.Hide();
             SetAnimatorBool(SkatePushingHash, false);
             if (!isParkouring && !isClimbing && animator && animator.isActiveAndEnabled && animator.isInitialized)
-            {
-                int walking = Animator.StringToHash("Base Layer.Walk");
-                if (currentPlanarSpeed > 0.5f && animator.HasState(0, walking))
-                    animator.CrossFadeInFixedTime(walking, 0.10f, 0);
-                else animator.CrossFadeInFixedTime("Idle", 0.10f, 0);
-            }
+                FadeToLocomotion();
             return true;
         }
 
@@ -2970,8 +2966,25 @@ public partial class FPSController : MonoBehaviour
             landingAnimationQueued = false;
         }
 
+        // En el suelo no queda nada del salto: ni un gatillo pendiente ni el clip a medias, que se vería como otro salto.
+        if (grounded && wasGrounded && canUseAirborneAnimations && animator.isInitialized)
+        {
+            ResetAnimatorTrigger(JumpHash);
+            ResetAnimatorTrigger(RollHash);
+            int state = (animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0)).shortNameHash;
+            if (state == JumpHash || state == AirRollState) FadeToLocomotion();
+        }
+
         SetAnimatorBool(FallingHash, falling && !landingAnimationQueued && !isAirRolling);
         wasGrounded = grounded;
+    }
+
+    void FadeToLocomotion()
+    {
+        int walking = Animator.StringToHash("Base Layer.Walk");
+        if (currentPlanarSpeed > 0.5f && animator.HasState(0, walking))
+            animator.CrossFadeInFixedTime(walking, 0.10f, 0);
+        else animator.CrossFadeInFixedTime("Idle", 0.10f, 0);
     }
 
     static bool ShouldPlayFallingAnimation(

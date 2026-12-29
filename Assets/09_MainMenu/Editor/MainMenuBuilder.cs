@@ -164,37 +164,22 @@ namespace FlowState.Menu.Editor
             var ink=Shape("Lens pigment",PrimitiveType.Quad,new Vector3(0,0,1),new Vector3(12,4,1),inkMat,transitionRoot.transform);ink.layer=31;
             overlayCamera.enabled=false;
             var transition=transitionRoot.AddComponent<MenuTransition>();transition.inkPlane=ink.GetComponent<Renderer>();transition.minimumLoadingSeconds=12f;transition.completedHoldSeconds=.5f;
-            var submenu=root.AddComponent<MenuSubmenu>();submenu.motion=motion;submenu.cameraFeedback=feedback;submenu.sound=audio;
-            var sub=Node("Pasted sheets · submenus",root.transform);sub.transform.localPosition=new Vector3(.51f,0,0);submenu.presentation=sub;
-            var sheetMat=Material("ArchivePaper","Universal Render Pipeline/Unlit");sheetMat.color=new Color(.9f,.87f,.79f);
-            var sheet=Shape("Archive sheet",PrimitiveType.Quad,new Vector3(-3,.1f,-.15f),new Vector3(6.3f,5.1f,1),sheetMat,sub.transform);sheet.transform.localEulerAngles=new Vector3(0,0,1.5f);
-            Shape("Paper drop shadow",PrimitiveType.Quad,new Vector3(-2.84f,-.06f,-.08f),new Vector3(6.48f,5.25f,1),dark,sub.transform);
-            var submenuAccent=Material("SubmenuAccent","Universal Render Pipeline/Unlit");submenuAccent.color=Color.white;
-            var polish=Node("Submenu polish",sub.transform);
-            var headerAccent=Shape("Header paint underline",PrimitiveType.Quad,new Vector3(-3.05f,1.69f,-.255f),new Vector3(5.18f,.095f,1),submenuAccent,polish.transform);headerAccent.transform.localEulerAngles=new Vector3(0,0,-1.2f);
-            var registration=Shape("Registration slash",PrimitiveType.Quad,new Vector3(-5.78f,2.02f,-.255f),new Vector3(.1f,.62f,1),submenuAccent,polish.transform);registration.transform.localEulerAngles=new Vector3(0,0,-13);
-            var galleryDecor=Node("Gallery comic frame",polish.transform);
-            var galleryAccent=Shape("Gallery offset pigment",PrimitiveType.Quad,new Vector3(-2.92f,-.18f,-.205f),new Vector3(5.62f,3.3f,1),submenuAccent,galleryDecor.transform);galleryAccent.transform.localEulerAngles=new Vector3(0,0,-.8f);
-            Shape("Gallery ink frame",PrimitiveType.Quad,new Vector3(-3,-.18f,-.235f),new Vector3(5.48f,3.18f,1),dark,galleryDecor.transform);
-            Shape("Gallery footer ink",PrimitiveType.Quad,new Vector3(-3,-1.68f,-.27f),new Vector3(5.48f,.92f,1),dark,galleryDecor.transform);
-            var settingsDecor=Node("Settings ink cards",polish.transform);
-            Shape("Settings ink slab",PrimitiveType.Quad,new Vector3(-3,-.18f,-.235f),new Vector3(5.48f,3.28f,1),dark,settingsDecor.transform);
-            var settingsRail=Shape("Settings pigment rail",PrimitiveType.Quad,new Vector3(-5.62f,-.18f,-.275f),new Vector3(.12f,3.12f,1),submenuAccent,settingsDecor.transform);
-            var dividerTop=Shape("Settings divider top",PrimitiveType.Quad,new Vector3(-3,.28f,-.275f),new Vector3(4.85f,.025f,1),submenuAccent,settingsDecor.transform);
-            var dividerBottom=Shape("Settings divider bottom",PrimitiveType.Quad,new Vector3(-3,-.72f,-.275f),new Vector3(4.85f,.025f,1),submenuAccent,settingsDecor.transform);
-            submenu.galleryDecoration=galleryDecor;submenu.settingsDecoration=settingsDecor;
-            submenu.accentRenderers=new[]{headerAccent.GetComponent<Renderer>(),registration.GetComponent<Renderer>(),galleryAccent.GetComponent<Renderer>(),settingsRail.GetComponent<Renderer>(),dividerTop.GetComponent<Renderer>(),dividerBottom.GetComponent<Renderer>()};
-            submenu.heading=Text("Archive heading","GALERÍA",new Vector3(-5.72f,2.18f,-.31f),new Vector2(5.35f,.78f),5.35f,owned,sub.transform);
-            submenu.body=Text("Archive instructions","",new Vector3(-5.48f,-1.42f,-.34f),new Vector2(4.95f,1.25f),1.9f,secondary,sub.transform);
-            var artMat=Material("ArchiveArtwork","Universal Render Pipeline/Unlit");
-            submenu.artwork=Shape("Original project artwork",PrimitiveType.Quad,new Vector3(-3,-.03f,-.305f),new Vector3(5.08f,2.34f,1),artMat,sub.transform).GetComponent<Renderer>();
-            submenu.gallery=new Texture[]{logo,Asset<Texture2D>("Assets/04_Materiales e Imagenes/imagenes/ChatGPT Image 3 may 2026, 09_07_59 p.m..png"),Asset<Texture2D>("Assets/04_Materiales e Imagenes/imagenes/yslogo-removebg-preview.png")};sub.SetActive(false);
+            var submenu=root.AddComponent<MenuSubmenu>();submenu.motion=motion;submenu.cameraFeedback=feedback;WireSubmenu(submenu);
             var controller=root.AddComponent<MainMenuController>();controller.options=opts;controller.input=input;controller.motion=motion;controller.visual=visual;controller.painter=painter;controller.audioFeedback=audio;controller.cameraFeedback=feedback;controller.spray=spray;controller.transition=transition;controller.submenu=submenu;controller.legend=legend;controller.exitTag=exit;controller.exitBackdrop=exitBackdrop;controller.previewWord=preview.gameObject;
             exit.gameObject.SetActive(false);
             AssetDatabase.SaveAssets();EditorSceneManager.SaveScene(scene,ScenePath);
             var buildScenes=EditorBuildSettings.scenes.ToList();if(!buildScenes.Any(s=>s.path==ScenePath))buildScenes.Insert(0,new EditorBuildSettingsScene(ScenePath,true));EditorBuildSettings.scenes=buildScenes.ToArray();
             Selection.activeGameObject=root;
             Debug.Log("FLOW STATE main menu authored. Play to paint. Original scenes preserved.");
+        }
+        public static void WireSubmenu(MenuSubmenu submenu)
+        {
+            var photos=AssetDatabase.FindAssets("t:Texture2D",new[]{Root+"/Galeria"}).Select(AssetDatabase.GUIDToAssetPath).OrderBy(p=>p,StringComparer.Ordinal);
+            submenu.gallery=photos.Select(Asset<Texture2D>).ToArray();
+            submenu.captions=new[]{"LA TORRE PARDEL","LA CREW","LA OBRA","QUE NO TE OIGAN","DE CORNISA EN CORNISA","TU FIRMA EN EL CARTEL","TE PERSIGUEN"};
+            submenu.stickers=Asset<Texture2D>("Assets/04_Materiales e Imagenes/GraffitiBlackbook/Blackbook_StickersAtlas.png");
+            submenu.marker=Asset<TMP_FontAsset>("Assets/05_Tipografias/owned SDF.asset");
+            submenu.small=Asset<TMP_FontAsset>("Assets/05_Tipografias/SpaceGrotesk-Bold SDF.asset");
         }
         public static void ConfigureOptics(VolumeProfile profile)
         {

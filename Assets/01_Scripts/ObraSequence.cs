@@ -22,8 +22,8 @@ internal sealed partial class ObraSequence
     Quaternion initialRotation;
     float initialFov, time, framing;
     public bool Playing { get; private set; }
-    // El cartel gira de ida en dos tiempos, para leer BO y después RRAR; de vuelta, de corrido.
-    const float ReturnStart = 5.12f, FlipSeconds = 1.48f, OrderStart = 1.36f, OrderSeconds = 2.49f;
+    // El cartel gira dos veces: primero aparece la pieza, después la misma foto con la orden encima. Y una tercera para volver a la campaña.
+    const float ReturnStart = 5.12f, FlipSeconds = 1.48f, OrderStart = 1.05f, OrderSeconds = 2.85f;
     const float CampaignCut = ReturnStart + FlipSeconds + .9f, SweepDuration = 5.2f;
     public bool ShowSweep => ending==0 && official && secondShot;
     // El diario ya tapó la pantalla: al irse queda el juego.
@@ -51,6 +51,7 @@ internal sealed partial class ObraSequence
         shutter.color = Color.black;
         official = broadcast;
         secondShot = false;
+        pieza = art;
         if (broadcast && !negative) art = billboard.bounds;
         focus = art.center;
         wall = billboard.bounds.center;
@@ -85,7 +86,7 @@ internal sealed partial class ObraSequence
         if (PauseMenuController.GameplayInputBlocked) return false;
         time += Time.deltaTime;
         float cut = official ? CampaignCut : PaperCut;
-        float duration = ending==1 ? CrewSeconds : ending==3 ? MarkSeconds : ending==4 ? siteSeconds : ending==5 ? ArrestSeconds : ending==6 ? InviteSeconds + CardSeconds : ending==7 ? MeetSeconds : official ? CampaignCut + SweepDuration : PaperGone;
+        float duration = ending==1 ? CrewSeconds : ending==3 ? MarkSeconds : ending==4 ? siteSeconds : ending==5 ? ArrestSeconds : ending==6 ? InviteSeconds + CardSeconds : ending==7 ? MeetSeconds : ending==8 ? ChaseSeconds : official ? CampaignCut + SweepDuration : PaperGone;
         bool skip = time > .5f && Input.GetKeyDown(KeyCode.Space);
         // Saltarse la invitación no se salta la frase que cierra.
         if (skip && ending==6 && time < InviteSeconds) { time = InviteSeconds; skip = false; }
@@ -103,11 +104,12 @@ internal sealed partial class ObraSequence
         // Cut under the passing sheet or directly from the face on the wall to the street.
         float cover = PaperLeaves ? 1 : Mathf.Min(time,duration-time);
         shutter.color = new Color(0,0,0,ending==6 ? InviteBlack() : ending>=3 ? 0 : 1-Ease((cover-.08f)/.26f));
-        float bars = Mathf.Min(Ease(time / .3f), Ease((duration - time) / .35f));
+        // Con la frase que cierra, la pantalla se abre entera.
+        float bars = Mathf.Min(Ease(time / .3f), Ease(((ending==6 ? InviteSeconds : duration) - time) / .35f));
         upper.anchoredPosition = Vector2.up * (1 - bars) * 96;
         lower.anchoredPosition = Vector2.down * (1 - bars) * 96;
-        // El encuentro empieza y termina en vistas distintas: maneja la cámara de punta a punta.
-        if (cover < .08f && ending!=7)
+        // El encuentro y la persecución empiezan y terminan en vistas distintas: manejan la cámara de punta a punta.
+        if (cover < .08f && ending<7)
         {
             camera.transform.SetPositionAndRotation(initialPosition, initialRotation);
             camera.fieldOfView = initialFov;
@@ -148,7 +150,6 @@ internal sealed partial class ObraSequence
         {
             float printPass = Mathf.Clamp01((time-OrderStart)/OrderSeconds);
             float back = Mathf.Clamp01((time-ReturnStart)/FlipSeconds);
-            // La orden va impresa en las mismas láminas que la pieza: una mitad trae BO y la otra RRAR.
             if (back >= 1) ResetNotice();
             else PresentNotice(printPass,back);
 

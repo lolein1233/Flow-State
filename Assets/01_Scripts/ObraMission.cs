@@ -243,10 +243,10 @@ public sealed partial class ObraMission : MonoBehaviour
                 HeadToCar();
                 break;
             case Step.Alley:
-                HeadDownAlley();
+                if (!Hunted()) HeadDownAlley();
                 break;
             case Step.Ledge:
-                ClimbLedges();
+                if (!Hunted()) ClimbLedges();
                 break;
             case Step.Roof:
                 PaintRoof();

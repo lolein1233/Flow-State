@@ -6,7 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 
 /// <summary>
-/// Plays the branded startup film once per application session, shows the demo notice until ENTER, then reveals the main menu.
+/// Plays the branded startup film once per application session, then the demo notice, and cuts to the main menu on the drop of its song.
 /// The UI is created at runtime so the menu scene remains untouched.
 /// </summary>
 [DefaultExecutionOrder(-20000)]
@@ -17,6 +17,8 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
     private const float SkipDelay = 0.75f;
     private const float PrepareTimeout = 10f;
     private const float FadeDuration = 0.45f;
+    // Second of the film where the studio logo lights up: the menu song starts there.
+    private const float LogoTime = 0.7f;
 
     private static bool hasPlayedThisSession;
 
@@ -26,6 +28,9 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
     private AudioSource videoAudio;
     private RenderTexture renderTexture;
     private MenuInput menuInput;
+    private MenuAudio menuAudio;
+    private bool musicStarted;
+    private float musicStartedAt;
     private bool menuInputWasEnabled;
     private bool previousAudioPause;
     private bool stateRestored;
@@ -62,6 +67,11 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
 
         previousAudioPause = AudioListener.pause;
         AudioListener.pause = true;
+        menuAudio = Object.FindFirstObjectByType<MenuAudio>(FindObjectsInactive.Include);
+
+        if (menuAudio != null)
+            menuAudio.music.Stop();
+
         BuildOverlay();
     }
 
@@ -96,6 +106,8 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
         videoPlayer.playOnAwake = false;
         videoPlayer.waitForFirstFrame = true;
         videoPlayer.skipOnDrop = true;
+        // Game time caps each hitch; the default clock charges the whole loading freeze at once and jumps to the last frame.
+        videoPlayer.timeUpdateMode = VideoTimeUpdateMode.GameTime;
         videoPlayer.isLooping = false;
         videoPlayer.source = VideoSource.VideoClip;
         videoPlayer.clip = clip;
@@ -122,6 +134,16 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
     {
         if (finishing)
             return;
+
+        if (prepared && videoPlayer.time >= LogoTime)
+            StartMusic();
+
+        // loopPointReached is not raised when dropped frames land on the last one.
+        if (prepared && videoPlayer.frame >= (long)videoPlayer.frameCount - 1)
+        {
+            BeginFinish();
+            return;
+        }
 
         float elapsed = Time.realtimeSinceStartup - startedAt;
 
@@ -166,6 +188,7 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
         if (videoPlayer != null)
             videoPlayer.Pause();
 
+        StartMusic();
         StartCoroutine(FadeOutAndFinish());
     }
 
@@ -178,11 +201,42 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
         }
         videoImage.color = Color.black;
 
+        // The notice leaves by itself just before the drop; ENTER brings the drop forward.
         AvisoDemo notice = AvisoDemo.Show();
-        while (notice != null && !notice.Leaving)
+        notice.HideKey();
+        while (!notice.Leaving && MusicTime < Drop - AvisoDemo.Leave)
             yield return null;
-        // The notice fades by itself, straight onto the menu.
+
+        bool skipped = notice.Leaving;
+        notice.Dismiss();
+        while (notice != null || (!skipped && MusicTime < Drop))
+            yield return null;
+
+        if (skipped && menuAudio != null)
+            menuAudio.music.time = Drop;
+
         FinishImmediately();
+    }
+
+    private float Drop => menuAudio != null ? menuAudio.drop : 0f;
+
+    // The clock takes over if the song lags over a second, so a machine without audio still reaches the menu.
+    private float MusicTime => Mathf.Max(menuAudio != null ? menuAudio.music.time : 0f,
+        Time.realtimeSinceStartup - musicStartedAt - 1f);
+
+    private void StartMusic()
+    {
+        if (musicStarted)
+            return;
+
+        musicStarted = true;
+        musicStartedAt = Time.realtimeSinceStartup;
+
+        if (menuAudio == null)
+            return;
+
+        menuAudio.music.ignoreListenerPause = true;
+        menuAudio.music.Play();
     }
 
     private void FinishImmediately()
@@ -197,7 +251,11 @@ public sealed class FlowStateStartupVideo : MonoBehaviour
             return;
 
         stateRestored = true;
+        StartMusic();
         AudioListener.pause = previousAudioPause;
+
+        if (menuAudio != null)
+            menuAudio.music.ignoreListenerPause = false;
 
         if (menuInput != null && menuInputWasEnabled)
             menuInput.enabled = true;

@@ -1305,15 +1305,18 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.IsNull(Notice(), "De vuelta a la mitad que se juega no avisa");
     }
 
-    // Al terminar el video de inicio el menú espera detrás del aviso de la demo.
+    // Al terminar el video de inicio el aviso de la demo se va solo y el menú aparece en el golpe de la canción; con ENTER se adelanta.
     [UnityTest]
-    public IEnumerator TheDemoNoticeWaitsForEnterAfterTheStartupFilm()
+    public IEnumerator TheMenuAppearsOnTheDropAfterTheStartupFilm([Values(false, true)] bool enter)
     {
         yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/MainMenu_FlowState.unity", new LoadSceneParameters(LoadSceneMode.Single));
         yield return null;
         var type = Gameplay("AvisoDemo");
         Component Notice() => (Component)UnityEngine.Object.FindFirstObjectByType(type);
         var input = (Behaviour)Array.Find(UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None), script => script.GetType().Name == "MenuInput");
+        var menuAudio = (Component)Array.Find(UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None), script => script.GetType().Name == "MenuAudio");
+        var music = (AudioSource)menuAudio.GetType().GetField("music").GetValue(menuAudio);
+        float drop = (float)menuAudio.GetType().GetField("drop").GetValue(menuAudio);
         var film = new GameObject("Video").AddComponent(Gameplay("FlowStateStartupVideo"));
         yield return new WaitForSecondsRealtime(.5f);
         Assert.IsFalse(input.enabled);
@@ -1323,12 +1326,33 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.IsFalse(input.enabled, "El menú sigue cerrado");
         Assert.IsTrue(film, "El negro del video se queda debajo");
         var said = string.Join(" ", Array.ConvertAll(Notice().GetComponentsInChildren<MaskableGraphic>(), text => text.GetType().GetProperty("text")?.GetValue(text)));
-        foreach (string part in new[] { "DEMO", "mecánicas", "calidad final", "Gracias", "Flow State", "[ENTER]" }) StringAssert.Contains(part, said);
-        type.GetField("left", Private).SetValue(Notice(), 0f);
-        yield return new WaitForSecondsRealtime(1);
-        Assert.IsNull(Notice());
+        foreach (string part in new[] { "DEMO", "mecánicas", "calidad final", "Gracias", "Flow State" }) StringAssert.Contains(part, said);
+        StringAssert.DoesNotContain("[ENTER]", said, "Se va solo: no pide la tecla");
+        Assert.IsTrue(music.isPlaying, "La canción ya suena desde el logo");
+        Assert.Less(music.time, drop);
+        if (enter) type.GetField("left", Private).SetValue(Notice(), 0f);
+        for (float end = Time.realtimeSinceStartup + (enter ? 1 : drop); film && Time.realtimeSinceStartup < end;) yield return null;
         Assert.IsFalse(film);
-        Assert.IsTrue(input.enabled, "Con ENTER se llega al menú");
+        Assert.IsNull(Notice());
+        Assert.IsTrue(input.enabled, "Se llega al menú");
+        Assert.That(music.time, Is.EqualTo(drop).Within(.1f), "El menú aparece en el golpe");
+    }
+
+    // Al abrir el juego la carga congela varios segundos: el logo igual se anima desde el principio y no salta al último cuadro.
+    [UnityTest]
+    public IEnumerator TheStartupFilmPlaysWholeAfterALoadingFreeze()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/MainMenu_FlowState.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var film = new GameObject("Video").AddComponent(Gameplay("FlowStateStartupVideo"));
+        yield return null;
+        var video = film.GetComponent<UnityEngine.Video.VideoPlayer>();
+        for (float end = Time.realtimeSinceStartup + 8; !video.isPlaying && Time.realtimeSinceStartup < end;) yield return null;
+        System.Threading.Thread.Sleep(4000);
+        yield return new WaitForSecondsRealtime(.5f);
+        Assert.IsTrue(film, "La película sigue en pantalla");
+        Assert.That(video.frame, Is.InRange(5, 60), "Medio segundo después va recién empezando");
+        UnityEngine.Object.Destroy(film.gameObject);
     }
 
     // Las salidas que todavía no llevan a ninguna parte están tapadas por una nube, que lo dice al acercarse y lo repite si se vuelve.
@@ -3814,6 +3838,43 @@ public sealed class CiudadNuevaScenePlayTests
         Assert.That(Vector3.ProjectOnPlane(player.position - gate.position, Vector3.up).magnitude, Is.LessThan(2.5f), "Quien se queda a la vista vuelve al portón");
         Assert.That(Time.time - started, Is.GreaterThan(2.4f), "Una mirada suelta se perdona");
         Assert.That((float)Read("sneakGrace"), Is.GreaterThan(1));
+    }
+
+    // Los obreros caminan sin ruido, pero cada paso sigue alimentando la escucha y dejando su huella de pintura.
+    [UnityTest]
+    public IEnumerator TheWorkersStepInSilenceAndTheirStepsStillFeedTheStealth()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        fps.GetType().GetField("canMove").SetValue(fps, true);
+        mission.GetType().GetMethod("ChangeStep", Private).Invoke(mission, new[] { Enum.Parse(mission.GetType().GetNestedType("Step"), "Stealth") });
+        fps.GetType().GetMethod("TeleportTo").Invoke(fps, new object[] { new Vector3(222, 36.7f, -1722.8f), Quaternion.identity });
+        mission.GetType().GetField("fallPeak", Private).SetValue(mission, 36.7f);
+        var worker = (Component)((Array)mission.GetType().GetField("workers", Private).GetValue(mission)).GetValue(0);
+        var type = worker.GetType();
+        worker.transform.position = new Vector3(216.5f, 35, -1722);
+        // Que siga su ronda sin fijarse en el jugador, y callado: así lo que se escucha son sólo los pasos.
+        type.GetProperty("Watch", Private).SetValue(worker, new Bounds(Vector3.one * 9999, Vector3.one));
+        type.GetField("nextVoiceTime", Private).SetValue(worker, float.PositiveInfinity);
+        yield return new WaitForSeconds(.5f);
+        Assert.IsTrue((bool)fps.GetType().GetMethod("TrySetCrouched", Private).Invoke(fps, new object[] { true }));
+        var held = fps.GetType().GetField("listeningHeld", Private);
+        var echo = type.GetProperty("HasListeningEcho");
+        bool heard = false;
+        for (float end = Time.time + 3; Time.time < end;)
+        {
+            held.SetValue(fps, true);
+            yield return null;
+            heard |= (bool)echo.GetValue(worker);
+            foreach (var source in worker.GetComponentsInChildren<AudioSource>()) Assert.IsFalse(source.isPlaying, source.name + " suena al caminar");
+        }
+        Assert.IsTrue(heard, "Escuchando con X, sus pasos se siguen percibiendo");
+        int prints = 0;
+        foreach (var print in (Array)type.GetField("prints", Private).GetValue(worker))
+            if ((float)print.GetType().GetField("side").GetValue(print) != 0) prints++;
+        Assert.Greater(prints, 1, "Y siguen dejando huellas");
     }
 
     [UnityTest]

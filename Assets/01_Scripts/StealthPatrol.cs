@@ -7,9 +7,6 @@ public sealed class StealthPatrol : MonoBehaviour
     [SerializeField] FPSController player;
     [SerializeField] Animator animator;
     [SerializeField] SkinnedMeshRenderer body;
-    [SerializeField] AudioSource footstepSource;
-    [SerializeField] AudioLowPassFilter footstepFilter;
-    [SerializeField] AudioClip footstep;
     [SerializeField] AudioClip voiceLine;
     [SerializeField, Min(0f)] float firstVoiceDelay = 2.8f;
     [SerializeField] Material listeningMaterial;
@@ -57,7 +54,6 @@ public sealed class StealthPatrol : MonoBehaviour
     float lastStepTime = float.NegativeInfinity;
     float voiceEndsAt = float.NegativeInfinity;
     float nextVoiceTime;
-    float footstepLevel;
 
     public bool IsAlerted => isActiveAndEnabled && Time.time < noticeUntil;
     public bool HasListeningEcho { get; private set; }
@@ -86,13 +82,6 @@ public sealed class StealthPatrol : MonoBehaviour
             }
         }
 
-        if (footstepSource != null)
-        {
-            footstepLevel = footstepSource.volume;
-            footstepSource.ignoreListenerVolume = true;
-            footstepSource.maxDistance = HearingRange;
-        }
-
         if (voiceLine != null)
             CreateVoiceSource();
         nextVoiceTime = Time.time + firstVoiceDelay;
@@ -119,7 +108,7 @@ public sealed class StealthPatrol : MonoBehaviour
         if (distanceSinceStep >= StepDistance)
         {
             distanceSinceStep %= StepDistance;
-            EmitFootstep(now);
+            MarkFootstep(now);
         }
 
         TrySpeak(now);
@@ -139,7 +128,6 @@ public sealed class StealthPatrol : MonoBehaviour
         }
         float level = StealthListenFocus.UnduckedVolume;
         bool focused = player != null && player.IsListening;
-        if (footstepSource != null) footstepSource.volume = footstepLevel * level * (focused ? 1f : 0.68f);
         if (voiceSource != null) voiceSource.volume = level * (focused ? 0.8f : 0.48f);
         UpdateListening(focused, Time.time);
     }
@@ -149,7 +137,6 @@ public sealed class StealthPatrol : MonoBehaviour
         HasListeningEcho = false;
         pendingSplash = false;
         System.Array.Clear(prints, 0, prints.Length);
-        if (footstepSource != null) footstepSource.Stop();
         if (voiceSource != null) voiceSource.Stop();
         lastStepTime = float.NegativeInfinity;
         voiceEndsAt = float.NegativeInfinity;
@@ -173,8 +160,6 @@ public sealed class StealthPatrol : MonoBehaviour
         }
 
         muffled = IsObstructed(eyes, target);
-        if (footstepFilter != null)
-            footstepFilter.cutoffFrequency = muffled ? 1200f : 22000f;
         if (voiceFilter != null)
             voiceFilter.cutoffFrequency = muffled ? 2300f : 22000f;
 
@@ -237,16 +222,13 @@ public sealed class StealthPatrol : MonoBehaviour
         return moved;
     }
 
-    void EmitFootstep(float now)
+    // Sin sonido: el paso sólo alimenta la escucha del sigilo y la huella de pintura.
+    void MarkFootstep(float now)
     {
         lastStepTime = now;
         alternateStep = !alternateStep;
         pendingSplash = splashMesh && player &&
             (player.transform.position - transform.position).sqrMagnitude <= HearingRange * HearingRange;
-        if (footstepSource == null || footstep == null) return;
-
-        footstepSource.pitch = alternateStep ? 0.94f : 1.06f;
-        footstepSource.PlayOneShot(footstep);
     }
 
     void CreateVoiceSource()

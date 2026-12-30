@@ -4,6 +4,8 @@ namespace FlowState.Menu
     public sealed class MenuAudio : MonoBehaviour
     {
         public AudioSource metal, aerosol, music;
+        [Tooltip("Segundo de la canción en que entra el golpe: ahí el arranque muestra el menú. Ajustar al cambiar la canción.")]
+        public float drop=10.7f;
         public void Turn(MenuOptionData data)
         {
             metal.pitch=data.pitch*Random.Range(.94f,1.06f);

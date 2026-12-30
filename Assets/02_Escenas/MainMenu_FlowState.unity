@@ -497,8 +497,8 @@ AudioSource:
   m_Enabled: 1
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
-  m_audioClip: {fileID: 8300000, guid: bcf58c1f3b67dcf4e925f6386337e981, type: 3}
-  m_Resource: {fileID: 8300000, guid: bcf58c1f3b67dcf4e925f6386337e981, type: 3}
+  m_audioClip: {fileID: 8300000, guid: 16eba15d736504b4aa7cf6104befd64a, type: 3}
+  m_Resource: {fileID: 8300000, guid: 16eba15d736504b4aa7cf6104befd64a, type: 3}
   m_PlayOnAwake: 1
   m_Volume: 0.13
   m_Pitch: 1
@@ -7658,7 +7658,6 @@ MonoBehaviour:
   small: {fileID: 11400000, guid: afcbd04768ca0dc4b895dd838d52af97, type: 2}
   motion: {fileID: 1619861824}
   cameraFeedback: {fileID: 320452557}
-  openDuration: 0.28
 --- !u!114 &1619861821
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7691,6 +7690,7 @@ MonoBehaviour:
   metal: {fileID: 505040224}
   aerosol: {fileID: 1854044954}
   music: {fileID: 200229556}
+  drop: 10.7
 --- !u!114 &1619861823
 MonoBehaviour:
   m_ObjectHideFlags: 0

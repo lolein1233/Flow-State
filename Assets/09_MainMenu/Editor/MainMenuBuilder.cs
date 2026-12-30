@@ -145,7 +145,7 @@ namespace FlowState.Menu.Editor
             var spray=mistGO.AddComponent<MenuSpray>();spray.mist=ps;spray.nozzle=nozzle.transform;spray.painter=painter;
             var audio=root.AddComponent<MenuAudio>();audio.metal=Node("Can Foley",root.transform).AddComponent<AudioSource>();audio.aerosol=Node("Aerosol pressure",root.transform).AddComponent<AudioSource>();audio.music=Node("Neon Dust · menu bed",root.transform).AddComponent<AudioSource>();
             foreach(var source in new[]{audio.metal,audio.aerosol,audio.music}){source.playOnAwake=false;source.spatialBlend=0;}
-            audio.music.clip=Asset<AudioClip>("Assets/08_Musica/Neon Dust.mp3");audio.music.loop=true;audio.music.volume=.13f;audio.music.playOnAwake=true;
+            audio.music.clip=Asset<AudioClip>("Assets/08_Musica/Tema menu.ogg");audio.music.loop=true;audio.music.volume=.13f;audio.music.playOnAwake=true;
 
             var opts=new MenuOptionData[4];string[] words={"JUGAR","GALERÍA","CONFIG","SALIR"};var emotions=new[]{FlowEmotion.CreativeFlow,FlowEmotion.Anger,FlowEmotion.Neutral,FlowEmotion.Comic};var profiles=new[]{flow,anger,neutral,comic};
             var accents=new[]{new Color(1,.55f,.04f),new Color(.93f,.15f,.10f),new Color(.24f,.32f,.88f),new Color(.22f,.25f,.26f)};

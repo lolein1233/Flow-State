@@ -15,9 +15,10 @@ namespace FlowState.Menu
         public Vector3 logoOffset=new Vector3(-2.98f,-2.79f,0);
         [Range(.2f,1.2f)] public float logoScale=.44f;
         public TMP_FontAsset loadingFont;
-        [Tooltip("Game captures shown behind the logo while the scene loads, in order.")]
+        [Tooltip("Game captures shown behind the logo while the scene loads, in order. Each load starts on a different one.")]
         public Texture2D[] photos;
         [Min(1f)] public float photoSeconds=2.5f;
+        int firstPhoto;
         Material ink;
         MenuLogoMotion logo;
         TextMeshPro word;
@@ -84,6 +85,8 @@ namespace FlowState.Menu
             var source=FindFirstObjectByType<MenuLogoMotion>();
             // Its own lens: the menu's changes with the shape of the window and made the logo outgrow its corner.
             overlay.orthographic=false;overlay.farClipPlane=40f;overlay.fieldOfView=38f;
+            // A usual load only has time for five.
+            if(photos!=null)firstPhoto=Random.Range(0,photos.Length);
             ShowPhotos(0);
             if(source&&source.layers.Length>0)
             {
@@ -123,8 +126,8 @@ namespace FlowState.Menu
         {
             if(photos==null||photos.Length==0)return;
             int index=Mathf.FloorToInt(seconds/photoSeconds);float age=seconds-index*photoSeconds;
-            ink.SetTexture("_PhotoA",photos[Mathf.Max(0,index-1)%photos.Length]);
-            ink.SetTexture("_PhotoB",photos[index%photos.Length]);
+            ink.SetTexture("_PhotoA",photos[(firstPhoto+Mathf.Max(0,index-1))%photos.Length]);
+            ink.SetTexture("_PhotoB",photos[(firstPhoto+index)%photos.Length]);
             ink.SetFloat("_ZoomA",1+PhotoZoomPerSecond*(age+photoSeconds));
             ink.SetFloat("_ZoomB",1+PhotoZoomPerSecond*age);
             ink.SetFloat("_Blend",index==0?1:Mathf.SmoothStep(0,1,age/PhotoFade));

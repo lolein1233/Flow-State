@@ -7,6 +7,7 @@ Shader "FLOWSTATE/Menu/Ink Transition"
   _PhotoA("Outgoing capture",2D)="black"{}
   _PhotoB("Incoming capture",2D)="black"{}
   _Blend("Crossfade",Range(0,1))=1
+  _Veil("Black veil",Range(0,1))=.72
   _ZoomA("Outgoing zoom",Float)=1
   _ZoomB("Incoming zoom",Float)=1
  }
@@ -19,7 +20,7 @@ Shader "FLOWSTATE/Menu/Ink Transition"
  TEXTURE2D(_PhotoA);TEXTURE2D(_PhotoB);
  CBUFFER_START(UnityPerMaterial)
  float4 _PhotoA_TexelSize,_PhotoB_TexelSize;
- float _Progress,_Blend,_ZoomA,_ZoomB;
+ float _Progress,_Blend,_Veil,_ZoomA,_ZoomB;
  CBUFFER_END
  float4 vert(float4 positionOS:POSITION):SV_POSITION{return TransformObjectToHClip(positionOS.xyz);}
  // Fills the screen at any aspect ratio, cropping instead of stretching.
@@ -33,9 +34,9 @@ Shader "FLOWSTATE/Menu/Ink Transition"
   float2 uv=GetNormalizedScreenSpaceUV(positionCS);
   half3 a=SAMPLE_TEXTURE2D(_PhotoA,sampler_LinearClamp,Cover(uv,_PhotoA_TexelSize,_ZoomA)).rgb;
   half3 b=SAMPLE_TEXTURE2D(_PhotoB,sampler_LinearClamp,Cover(uv,_PhotoB_TexelSize,_ZoomB)).rgb;
-  // The logo and the word sit along the bottom: keep it dark enough to read them.
+  // A black veil over the whole capture, heavier along the bottom: the logo and the word lead.
   float shade=smoothstep(0,.5,uv.y)*smoothstep(.2,.65,length(uv));
-  half3 photo=lerp(a,b,_Blend)*lerp(.12,1,shade);
+  half3 photo=lerp(a,b,_Blend)*(1-_Veil)*lerp(.12,1,shade);
   return half4(photo,smoothstep(0,1,saturate(_Progress)));
  }
  ENDHLSL

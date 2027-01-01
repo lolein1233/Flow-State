@@ -7,6 +7,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
     [SerializeField, Min(0.1f)] float rollerReach = 1.65f;
     [SerializeField, Min(0.1f)] float rollerWidth = 0.46f;
     [SerializeField, Min(0.02f)] float rollerContactDepth = 0.105f;
+    [SerializeField] KeyCode rollerColorKey = KeyCode.Q;
     [Header("Plumón")]
     [SerializeField, Min(0.1f)] float markerReach = 1.30f;
     [SerializeField, Min(0.004f)] float markerWidth = 0.023f;
@@ -31,6 +32,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
     Transform applicator;
     Transform drum;
     Quaternion drumRest;
+    Color rollerInk = Color.white;
     float drumDegrees;
     bool posed;
     AudioSource friction;
@@ -99,6 +101,9 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         bool held = Input.GetMouseButton(0);
         if (!held) armed = true;
 
+        // La Q que entra al modo graffiti no cuenta.
+        if (Roller && Input.GetKeyDown(rollerColorKey) && !painter.fps.EnteredGraffitiModeThisFrame()) SwitchRoller();
+
         if (!Roller && Input.mouseScrollDelta.y != 0f)
         {
             markerWidth = Mathf.Clamp(markerWidth * Mathf.Pow(1.15f, Input.mouseScrollDelta.y),
@@ -129,9 +134,27 @@ public sealed class GraffitiContactPainter : MonoBehaviour
         }
         if (cards == null) return;
         string line = full ? "Muro lleno" : hit.collider == null || blockedFootprint ? "Apunta al muro" : !ready ? "Acércate" :
-            Roller ? "Parejito" : Mathf.RoundToInt(markerWidth * 1000f) + " mm";
-        if (Roller) cards.ShowCard("RODILLO", "[CLIC]  Mantén     [MOUSE]  Arrastra", line);
+            Roller ? (rollerInk == Color.black ? "En negro" : "En blanco") : Mathf.RoundToInt(markerWidth * 1000f) + " mm";
+        if (Roller) cards.ShowCard("RODILLO", "[CLIC]  Mantén     [MOUSE]  Arrastra     [" + rollerColorKey + "]  Color", line);
         else cards.ShowCard("LÁPICES", "[CLIC]  Dibuja     [RUEDA]  Grosor     [Q]  Color     " + cards.BagKey, line);
+    }
+
+    void SwitchRoller()
+    {
+        rollerInk = rollerInk == Color.black ? Color.white : Color.black;
+        SoakDrum();
+    }
+
+    // El cilindro se ve empapado en la pintura que lleva.
+    void SoakDrum()
+    {
+        if (!Roller || drum == null) return;
+        var soaked = new MaterialPropertyBlock();
+        soaked.SetTexture("_BaseMap", Texture2D.whiteTexture);
+        // Un negro puro borraría la forma del cilindro.
+        soaked.SetColor("_Color", rollerInk == Color.black ? new Color(.07f, .06f, .09f) : Color.white);
+        foreach (var part in drum.GetComponentsInChildren<Renderer>())
+            if (part.sharedMaterial.GetFloat("_Outline") <= 0f) part.SetPropertyBlock(soaked);
     }
 
     internal bool ApplyStroke(RaycastHit hit)
@@ -229,7 +252,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
             return false;
         }
 
-        Color ink = Roller ? Color.white : painter.currentSprayColor;
+        Color ink = Roller ? rollerInk : painter.currentSprayColor;
         ink.a = 1f;
         var profile = new Vector4(Roller ? 0f : width / length, 0f, 0f, 0f);
         var settings = new Vector4(Roller ? PrimerStampMode : -2f, 0f, 0f, 0f);
@@ -273,6 +296,7 @@ public sealed class GraffitiContactPainter : MonoBehaviour
             drumRest = drum != null ? drum.localRotation : Quaternion.identity;
             applicator = tool != null && !Roller ? tool.transform.Find("Punta de tinta") : drum;
             drumDegrees = 0f;
+            SoakDrum();
             posed = false;
             ResetStroke();
             if (friction == null)

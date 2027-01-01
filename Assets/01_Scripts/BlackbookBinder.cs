@@ -20,7 +20,8 @@ internal sealed class BlackbookBinder
     readonly QuickGraffitiBook book;
     readonly Canvas canvas;
     readonly Material stock;
-    readonly TMP_FontAsset body, hand;
+    // read: la de leer, para teclas, créditos y números. La manuscrita queda para lo que Maikol anota.
+    readonly TMP_FontAsset body, hand, read;
     readonly List<Spread> spreads = new();
     readonly Dictionary<RectTransform, BlackbookCurl[]> curls = new();
     RectTransform moving;
@@ -55,6 +56,8 @@ internal sealed class BlackbookBinder
         body = paper.Find(book ? "Edición" : "BlackbookEdition").GetComponent<TMP_Text>().font;
         if (book && book.titles) hand = book.titles;
         if (book && book.letters) body = book.letters;
+        var lettering = book ? GraffitiBackpack.Lettering : null;
+        read = lettering && lettering.ReadFont ? lettering.ReadFont : body;
         var night = Rect("Fondo de mesa", paper.parent, 0,0,0,0);
         night.anchorMin = Vector2.zero;
         night.anchorMax = Vector2.one;
@@ -85,8 +88,9 @@ internal sealed class BlackbookBinder
         Leather(cover,1);
         var mark = Rect("Marquilla",cover,355,270,482,128,-2);
         Stock(mark,9,0,0,482,128,new Color32(59,59,64,255));
-        Text(mark,"FLOW STATE",hand,94,0,0,445,118,Cream);
-        Text(cover,"BLACKBOOK     /     MAIKOL",body,26,348,161,560,56,Cream);
+        Text(mark,"FLOW STATE",hand,book && book.titles ? 42 : 94,0,0,445,118,Cream);
+        if (book) Text(cover,"Blackbook de Maikol",body,42,348,161,560,56,Cream);
+        else Text(cover,"BLACKBOOK     /     MAIKOL",body,26,348,161,560,56,Cream);
         Stock(cover,9,371,-95,688,8,new Color32(10,11,14,180),-19);
         Stock(cover,9,370,-90,688,4,new Color32(185,185,178,255),-19);
         Stock(cover,9,377,-91,19,14,new Color32(200,199,183,255),-19);
@@ -176,9 +180,9 @@ internal sealed class BlackbookBinder
         var stub = Rect("Boleto",page,x,y,182,216,tilt);
         Stock(stub,8,7,-9,215,248,new Color(0,0,0,.4f));
         Stock(stub,9,0,0,182,216,Cream);
-        Text(stub,"SANTIAGO\nBOLETO  /  094",body,19,0,51,165,68,Ink);
+        Text(stub,book?"SANTIAGO\nBOLETO 094":"SANTIAGO\nBOLETO  /  094",read,19,0,51,165,68,Ink);
         Stock(stub,6,0,-54,155,60,Ink);
-        Text(stub,"0 1    9 4    1 7 2",body,14,0,-92,157,18,Ink);
+        Text(stub,"0 1    9 4    1 7 2",read,14,0,-92,157,18,Ink);
     }
 
     void Seal(Spread spread)
@@ -287,18 +291,18 @@ internal sealed class BlackbookBinder
         foreach(string name in new[]{"Título","Edición","Instrucciones"})
             paper.Find(name).GetComponent<TMP_Text>().enabled=false;
         for(int i=0;i<book.pages.Length;i++) AddPage(i);
-        Dock(book.previousButton,-281,-545,218);
-        Dock(book.nextButton,281,-545,218);
-        Dock(book.closeButton,597,-545,200);
+        Dock(book.previousButton,"← Anterior",-281,-545,218);
+        Dock(book.nextButton,"Siguiente →",281,-545,218);
+        Dock(book.closeButton,"[Q] Cerrar",597,-545,200);
         var count=book.pageLabel.rectTransform;
         count.SetParent(tools,false);
         count.anchoredPosition=new Vector2(0,-545);
-        book.pageLabel.color=Ink;
-        book.pageLabel.font=body;
-        book.pageLabel.fontSize=26;
+        book.pageLabel.color=Cream;
+        book.pageLabel.font=read;
+        book.pageLabel.fontSize=28;
     }
 
-    void Dock(Button button,float x,float y,float w)
+    void Dock(Button button,string caption,float x,float y,float w)
     {
         var r=(RectTransform)button.transform;
         r.SetParent(tools,false);
@@ -306,9 +310,10 @@ internal sealed class BlackbookBinder
         r.sizeDelta=new Vector2(w,56);
         button.image.color=Ink;
         var text=button.GetComponentInChildren<TMP_Text>();
-        text.font=body;
-        text.fontSize=30;
+        text.font=read;
+        text.fontSize=29;
         text.color=Cream;
+        text.text=caption;
     }
 
     void AddPage(int index)
@@ -320,11 +325,11 @@ internal sealed class BlackbookBinder
         bool gallery=set>=0;
         if(gallery)
         {
-            Text(spread.left,"ELIGE TU MARCA",hand,42,-318,359,592,96,Ink,3);
-            string caption=set==0?"BLACKBOOK   /   COLECCIÓN DE CALLE":set==3?"PIEZAS   /   FORMATO GRANDE":"TINTAS   /   VOL. 0"+(set+1);
-            Text(spread.right,caption,body,33,set==1?271:336,361,535,58,Ink,-2);
-            Text(spread.left,"CLIC PARA ELEGIR    /    MANTÉN CLIC PARA PINTAR",body,set==1?20:26,set==1?-250:-357,set==3?-319:-400,624,56,Ink);
-            Text(spread.right,"E   /   TRAZO LIBRE",body,29,155,-398,252,56,Ink,3);
+            Text(spread.left,"ELIGE TU MARCA",hand,39,-290,357,560,96,Ink,3);
+            string caption=set==0?"Colección de calle":set==3?"Formato grande":"Tintas, vol. "+(set+1);
+            Text(spread.right,caption,body,50,set==1?271:336,359,535,64,Ink,-2);
+            Text(spread.left,"[CLIC] Elegir    [MANTÉN CLIC] Pintar",read,set==1?22:29,set==1?-250:-357,set==3?-319:-400,624,56,Ink);
+            Text(spread.right,"[E] Trazo libre",read,set==1?22:29,182,-398,252,56,Ink);
         }
         for(int j=0;j<count;j++)
         {
@@ -374,7 +379,7 @@ internal sealed class BlackbookBinder
             case -1:
                 Plate(left,"estr",-1);
                 Plate(right,"duo",1);
-                Text(right,"ESTR Y CORTINA EN AV. LA PAZ, SANTIAGO, 2017   /   FOTOS: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,15,370,-449,640,18,Ink);
+                Credit(right,"Estr y cortina en Av. La Paz, Santiago, 2017\nFotos: Rodrigo Fernández, CC BY-SA 4.0",1);
                 Decal(left,"boquilla",-700,-316,178,13);
                 Decal(right,"mtv",702,112,214,-11);
                 break;
@@ -382,15 +387,15 @@ internal sealed class BlackbookBinder
                 Print(left,"tren",-366,262,530,353,4);
                 Print(left,"ny78",-466,-32,580,266,-4);
                 Print(left,"vagon",-332,-276,486,324,3);
-                Caption(left,"METRO DE NUEVA YORK, AÑOS 70   /   FOTOS: ERIK CALONIUS Y DAN McCOY (NARA); ACABASHI, CC BY-SA 4.0",-48,60);
+                Credit(left,"Metro de Nueva York, años 70\nFotos: Erik Calonius y Dan McCoy (NARA);\nAcabashi, CC BY-SA 4.0",-1);
                 Plate(right,"wild",1);
-                Caption(left,"WILDSTYLE, SANTIAGO   /   FOTO: McKAY SAVAGE, CC BY 2.0",-24,60);
+                Credit(right,"Wildstyle, Santiago\nFoto: McKay Savage, CC BY 2.0",1);
                 Decal(right,"staind",690,-300,262,-82);
                 break;
             case -3:
                 Photo(left,"dragon_i",-349,0,698,878);
                 Photo(right,"dragon_d",349,0,698,878);
-                Text(right,"CALLE ELEUTERIO RAMÍREZ, SANTIAGO, 2017   /   FOTO: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,15,370,-449,640,18,Ink);
+                Credit(right,"Calle Eleuterio Ramírez, Santiago, 2017\nFoto: Rodrigo Fernández, CC BY-SA 4.0",1);
                 Decal(left,"rundmc",-712,232,186,-8);
                 Decal(right,"slipknot",684,-318,290,12);
                 break;
@@ -398,15 +403,15 @@ internal sealed class BlackbookBinder
                 Plate(left,"faya",-1);
                 Photo(right,"hosio",366,236,600,400);
                 Photo(right,"cekis",366,-184,600,322);
-                Text(right,"HOSIO, SANTIAGO   /   FOTO: McKAY SAVAGE, CC BY 2.0",body,18,366,19,600,26,Ink);
-                Text(right,"CEKIS, METRO QUINTA NORMAL   /   FOTO: RODRIGO FERNÁNDEZ, CC BY-SA 4.0",body,18,366,-362,600,26,Ink);
-                Caption(right,"FAYA, BARRIO BELLAVISTA   /   FOTO: R. FERNÁNDEZ, CC BY-SA 4.0",24,120);
+                Text(right,"Hosio, Santiago · Foto: McKay Savage, CC BY 2.0",read,18,366,19,600,26,Ink);
+                Text(right,"Cekis, Metro Quinta Normal · Foto: Rodrigo Fernández, CC BY-SA 4.0",read,18,366,-362,600,26,Ink);
+                Credit(left,"Faya, Barrio Bellavista\nFoto: Rodrigo Fernández, CC BY-SA 4.0",-1);
                 Decal(left,"korn",-706,-300,190,11);
                 Decal(right,"mudvayne",694,-22,270,-12);
                 break;
             case -5:
                 Plate(left,"matiz",-1);
-                Caption(right,"MATIZ, CALLE DARDIGNAC, SANTIAGO   /   FOTO: R. FERNÁNDEZ, CC BY-SA 4.0",24,60);
+                Credit(left,"Matiz, calle Dardignac, Santiago\nFoto: Rodrigo Fernández, CC BY-SA 4.0",-1);
                 Decal(right,"mtv",236,288,300,9);
                 Decal(right,"rundmc",520,214,250,-7);
                 Decal(right,"limpbizkit",262,54,372,-6);
@@ -434,8 +439,17 @@ internal sealed class BlackbookBinder
         Photo(page,name,x,y,w,h,angle);
     }
 
-    // Reads from the top of the page down, next to the gutter or the photograph.
-    void Caption(Transform page,string text,float x,float y) => Text(page,text,body,15.5f,x,y,680,20,Ink,-90);
+    // A paper label over the photograph, at the foot of the page and clear of the gutter.
+    void Credit(Transform page,string text,int side)
+    {
+        const float size=19;
+        var lines=text.Split('\n');
+        float w=34,h=18+lines.Length*size*1.12f;
+        foreach(string line in lines) w=Mathf.Max(w,34+line.Length*size*.5f);
+        float x=side*(46+w*.5f),y=-428+h*.5f;
+        Stock(page,9,x,y,w,h,Cream,side);
+        Text(page,text,read,size,x,y,w,h,Ink,side);
+    }
 
     static void Decal(Transform page,string name,float x,float y,float w,float tilt)
     {
@@ -566,7 +580,7 @@ internal sealed class BlackbookBinder
         else
             Stock(mount,4,(id%3-1)*132,h*.5f-5,116,30,id%3==0?Inks[0]:new Color32(197,187,155,218),side*9);
         // Middle of the paper that the name leaves free. The small ones stick out over the top, like die-cut stickers.
-        art.anchoredPosition=new Vector2(0,large?20:32);
+        art.anchoredPosition=new Vector2(0,large?20:40);
         // Las letras vienen acostadas en la lámina: se enderezan hacia el mismo lado que al pintarlas.
         art.localRotation=Quaternion.Euler(0,0,book.owner.library[id].rotateArtwork?-90:0);
         float longest=Mathf.Max(art.sizeDelta.x,art.sizeDelta.y);
@@ -575,8 +589,11 @@ internal sealed class BlackbookBinder
         art.localScale=Vector3.one*fit*1.08f;
         label.rectTransform.anchoredPosition=new Vector2(0,-h*.5f+22);
         label.rectTransform.sizeDelta=new Vector2(w-12,37);
-        label.font=body;
-        label.fontSize=31;
+        label.font=hand;
+        label.fontSize=22;
+        label.textWrappingMode=TextWrappingModes.NoWrap;
+        // La de los títulos no trae barra.
+        label.text=label.text.Replace(" / ","  ");
         label.color=Ink;
         mark.anchoredPosition=label.rectTransform.anchoredPosition;
         mark.sizeDelta=new Vector2(w*.85f,34);

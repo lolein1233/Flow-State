@@ -26,10 +26,11 @@ public sealed class BackpackPresentation : MonoBehaviour
     [SerializeField] MeshCollider bagCollider;
     [SerializeField] SkinnedMeshRenderer fabric;
     [SerializeField] Slot[] slots;
-    [Tooltip("La letra gruesa de los títulos y la escrita a mano: las del cartel de misión.")]
-    [SerializeField] TMP_FontAsset titleFont, textFont;
+    [Tooltip("La letra gruesa de los títulos y la escrita a mano, las del cartel de misión; y la de leer, para teclas y créditos.")]
+    [SerializeField] TMP_FontAsset titleFont, textFont, readFont;
     internal TMP_FontAsset TitleFont => titleFont;
     internal TMP_FontAsset TextFont => textFont;
+    internal TMP_FontAsset ReadFont => readFont;
     [SerializeField] Texture2D notebookAtlas;
     [SerializeField] Texture2D graffitiAtlas;
     [SerializeField] AudioClip clasp;
@@ -320,7 +321,7 @@ public sealed class BackpackPresentation : MonoBehaviour
             -tuck * lag + motion * 0.05f * bounce + lift * reach, 0.04f * lag);
         rect.localRotation = slot.restRotation * Quaternion.Euler(0f, 0f,
             motion * (sign * (10f * lag - 3f * bounce) - 4f * side * lift));
-        rect.localScale = slot.restScale * (1f + lift * (slot.item == BackpackItem.Rodillo ? 0.05f : 0.14f));
+        rect.localScale = slot.restScale * (1f + lift * (slot.item == BackpackItem.Rodillo ? 0.05f : 0.08f));
     }
 
     static MaterialPropertyBlock edging;

@@ -97,6 +97,22 @@ public sealed class GraffitiContactTests
     }
 
     [Test]
+    public void RollerSwitchesBetweenWhiteAndBlackAndBothCountAsPrimer()
+    {
+        Equip(BackpackItem.Rodillo);
+        foreach (byte tone in new byte[] { 255, 0, 255 })
+        {
+            Invoke(typeof(GraffitiContactPainter), "Suspend", contact);
+            Assert.That(Apply(Target(0f)), Is.True);
+            var canvas = wall.GetComponentInChildren<GraffitiSurfaceCanvas>();
+            var stamp = GetStamp(canvas, canvas.GetStampCount() - 1);
+            Assert.That(stamp.color, Is.EqualTo(new Color32(tone, tone, tone, 255)));
+            Assert.That(stamp.spray.x, Is.EqualTo(-1f));
+            Invoke(typeof(GraffitiContactPainter), "SwitchRoller", contact);
+        }
+    }
+
+    [Test]
     public void FastMarkerStrokeHasContinuousCapsAndKeepsTheSelectedColor()
     {
         Equip(BackpackItem.Plumon);

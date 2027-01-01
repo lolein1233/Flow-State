@@ -2342,9 +2342,19 @@ public sealed class CiudadNuevaScenePlayTests
             Assert.IsTrue(pieces[i].transform.IsChildOf(pages[page].transform), "Página de la pieza " + (i + 1));
         }
         book.GetType().GetMethod("OpenForExploration").Invoke(book, new object[] { 0, false });
+        // Ningún texto se sale de su papel: ni el título de la tapa ni los nombres largos.
+        void TextsFit(Transform sheet)
+        {
+            foreach (var text in sheet.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                if (text.GetType().Name == "TextMeshProUGUI")
+                    Assert.LessOrEqual(((Bounds)text.GetType().GetProperty("textBounds").GetValue(text)).size.x, text.rectTransform.rect.width + 1, "No cabe: " + text.GetType().GetProperty("text").GetValue(text));
+        }
+        yield return null;
+        TextsFit(Array.Find(((GameObject)book.GetType().GetField("canvasRoot").GetValue(book)).GetComponentsInChildren<Transform>(true), part => part.name == "Tapa negra"));
         for (int i = 0; i < pages.Length; i++)
         {
             yield return new WaitForSecondsRealtime(.8f);
+            TextsFit(pages[i].transform);
             Assert.IsTrue(pages[i].activeInHierarchy, "Página " + (i + 1));
             foreach (var picture in pages[i].GetComponentsInChildren<UnityEngine.UI.RawImage>())
                 if (picture.name.StartsWith("Sticker ")) Assert.IsNotNull(picture.texture, picture.name);
@@ -3390,7 +3400,7 @@ public sealed class CiudadNuevaScenePlayTests
             var inks = ((Mesh)Read("mesh")).colors32;
             Assert.That(inks.Length, Is.GreaterThan(0));
             Assert.AreEqual(255, inks[0].a, "La primera letra está puesta");
-            Assert.That(line.anchoredPosition.y, Is.GreaterThan(logo.rectTransform.anchoredPosition.y + 300), "La frase va arriba del logo");
+            Assert.That(line.anchoredPosition.y, Is.GreaterThan(logo.rectTransform.anchoredPosition.y + 250), "La frase va arriba del logo");
         }
         yield return new WaitForSeconds(3);
         var print = (RenderTexture)logo.texture;

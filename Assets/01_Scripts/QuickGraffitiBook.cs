@@ -158,7 +158,7 @@ public sealed class QuickGraffitiBook : MonoBehaviour
         for (int i = 0; i < pages.Length; i++) pages[i].SetActive(i == page);
         for (int i = 0; i < selectionMarks.Length; i++) selectionMarks[i].SetActive(i == owner.selectedIndex);
         if (pageLabel != null)
-            pageLabel.text = "BLACKBOOK  /  " + (page + 1).ToString("00") + " — " + pages.Length.ToString("00");
+            pageLabel.text = "Página " + (page + 1) + " de " + pages.Length;
         if (selectionLabel != null && owner.Selected != null)
             selectionLabel.text = "EN LA LATA: " + owner.Selected.title.ToUpperInvariant();
         if (EventSystem.current != null && Content(page) >= 0)

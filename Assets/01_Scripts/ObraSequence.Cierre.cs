@@ -123,13 +123,13 @@ internal sealed partial class ObraSequence
         lens.GetUniversalAdditionalCameraData().renderPostProcessing = false;
         lens.targetTexture = logoPrint = new RenderTexture(2048,Mathf.RoundToInt(2048*box.size.y/box.size.x),16,RenderTextureFormat.ARGB32);
         const float wide = 1560;
-        logoImage = Panel("Logo",card,0,-130,wide,wide*box.size.y/box.size.x).gameObject.AddComponent<RawImage>();
+        logoImage = Panel("Logo",card,0,-12,wide,wide*box.size.y/box.size.x).gameObject.AddComponent<RawImage>();
         logoImage.raycastTarget = false;
         logoImage.texture = logoPrint;
         logoImage.material = new Material(Resources.Load<Shader>("UI/LogoSobreFondo"));
 
         string[] says = { "DEJA TU", "HUELLA" };
-        const float type = 300, gap = 72, across = 1600;
+        const float type = 300, gap = 65, across = 1440;
         var widths = new float[2];
         for (int row = 0; row < 2; row++)
         {
@@ -152,7 +152,7 @@ internal sealed partial class ObraSequence
                 widths[row] = label.textBounds.size.x;
             }
         }
-        // Primero dos renglones que llenan la pantalla; después, uno solo arriba.
+        // Primero dos renglones que llenan la pantalla; después, uno solo del ancho del logo y pegado a él: se leen como una sola marca, al centro.
         float small = (across-gap)/(widths[0]+widths[1]);
         for (int row = 0; row < 2; row++)
         {
@@ -160,7 +160,7 @@ internal sealed partial class ObraSequence
             line.big = new Vector2(0,row == 0 ? 215 : -165);
             line.bigSize = (row == 0 ? 1320 : 1560)/widths[row];
             line.smallSize = small;
-            line.small = new Vector2((row == 0 ? -1 : 1)*(across-widths[row]*small)*.5f,385);
+            line.small = new Vector2((row == 0 ? -1 : 1)*(across-widths[row]*small)*.5f,272);
         }
     }
 

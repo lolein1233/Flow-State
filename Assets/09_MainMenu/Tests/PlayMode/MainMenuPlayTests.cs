@@ -136,6 +136,8 @@ namespace FlowState.Menu.Tests
             float timeout=Time.realtimeSinceStartup+60f;
             while(!menu.transition.IsBusy&&Time.realtimeSinceStartup<timeout)yield return null;
             Assert.That(menu.transition.IsBusy,Is.True);
+            Assert.That(menu.transition.photos,Is.Not.Empty.And.All.Not.Null);
+            Assert.That(menu.transition.inkPlane.sharedMaterial.GetTexture("_PhotoB"),Is.SameAs(menu.transition.photos[0]),"The loading screen opens on a game capture, not on black");
             while(SceneManager.GetActiveScene().path!=destination&&Time.realtimeSinceStartup<timeout)yield return null;
             Assert.That(SceneManager.GetActiveScene().path,Is.EqualTo(destination));
             while(Object.FindFirstObjectByType<MenuTransition>()!=null&&Time.realtimeSinceStartup<timeout)yield return null;

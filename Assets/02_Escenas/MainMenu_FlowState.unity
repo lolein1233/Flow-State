@@ -359,6 +359,13 @@ MonoBehaviour:
   logoOffset: {x: -2.98, y: -2.79, z: 0}
   logoScale: 0.44
   loadingFont: {fileID: 11400000, guid: 2e2a21d24a8116b43be62f49d579b1f8, type: 2}
+  photos:
+  - {fileID: 2800000, guid: 6d3dc8ca0935423498062aa6e3070b7a, type: 3}
+  - {fileID: 2800000, guid: aee9f20cf335eff4084628ba8f607d97, type: 3}
+  - {fileID: 2800000, guid: 8ebc846849e3dab45af698e663de87cb, type: 3}
+  - {fileID: 2800000, guid: a81148b641d4bf24cbf7a83a3de57753, type: 3}
+  - {fileID: 2800000, guid: c7fe43b633a880244bb4ae9292ccaf19, type: 3}
+  photoSeconds: 2.5
 --- !u!114 &120336590
 MonoBehaviour:
   m_ObjectHideFlags: 0

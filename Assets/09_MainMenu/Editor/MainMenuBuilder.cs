@@ -163,7 +163,7 @@ namespace FlowState.Menu.Editor
             var inkMat=Material("PaintInvasion","FLOWSTATE/Menu/Ink Transition");
             var ink=Shape("Lens pigment",PrimitiveType.Quad,new Vector3(0,0,1),new Vector3(12,4,1),inkMat,transitionRoot.transform);ink.layer=31;
             overlayCamera.enabled=false;
-            var transition=transitionRoot.AddComponent<MenuTransition>();transition.inkPlane=ink.GetComponent<Renderer>();transition.minimumLoadingSeconds=12f;transition.completedHoldSeconds=.5f;
+            var transition=transitionRoot.AddComponent<MenuTransition>();transition.inkPlane=ink.GetComponent<Renderer>();transition.minimumLoadingSeconds=12f;transition.completedHoldSeconds=.5f;transition.photos=Photos("Carga");
             var submenu=root.AddComponent<MenuSubmenu>();submenu.motion=motion;submenu.cameraFeedback=feedback;WireSubmenu(submenu);
             var controller=root.AddComponent<MainMenuController>();controller.options=opts;controller.input=input;controller.motion=motion;controller.visual=visual;controller.painter=painter;controller.audioFeedback=audio;controller.cameraFeedback=feedback;controller.spray=spray;controller.transition=transition;controller.submenu=submenu;controller.legend=legend;controller.exitTag=exit;controller.exitBackdrop=exitBackdrop;controller.previewWord=preview.gameObject;
             exit.gameObject.SetActive(false);
@@ -172,10 +172,11 @@ namespace FlowState.Menu.Editor
             Selection.activeGameObject=root;
             Debug.Log("FLOW STATE main menu authored. Play to paint. Original scenes preserved.");
         }
+        // Every capture in a menu folder, ordered by file name.
+        public static Texture2D[] Photos(string folder)=>AssetDatabase.FindAssets("t:Texture2D",new[]{Root+"/"+folder}).Select(AssetDatabase.GUIDToAssetPath).OrderBy(p=>p,StringComparer.Ordinal).Select(Asset<Texture2D>).ToArray();
         public static void WireSubmenu(MenuSubmenu submenu)
         {
-            var photos=AssetDatabase.FindAssets("t:Texture2D",new[]{Root+"/Galeria"}).Select(AssetDatabase.GUIDToAssetPath).OrderBy(p=>p,StringComparer.Ordinal);
-            submenu.gallery=photos.Select(Asset<Texture2D>).ToArray();
+            submenu.gallery=Photos("Galeria");
             submenu.captions=new[]{"LA TORRE PARDEL","LA CREW","LA OBRA","QUE NO TE OIGAN","DE CORNISA EN CORNISA","TU FIRMA EN EL CARTEL","TE PERSIGUEN"};
             submenu.stickers=Asset<Texture2D>("Assets/04_Materiales e Imagenes/GraffitiBlackbook/Blackbook_StickersAtlas.png");
             submenu.marker=Asset<TMP_FontAsset>("Assets/05_Tipografias/owned SDF.asset");

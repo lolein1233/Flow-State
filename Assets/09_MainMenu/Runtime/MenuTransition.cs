@@ -15,10 +15,13 @@ namespace FlowState.Menu
         public Vector3 logoOffset=new Vector3(-2.98f,-2.79f,0);
         [Range(.2f,1.2f)] public float logoScale=.44f;
         public TMP_FontAsset loadingFont;
+        [Tooltip("Game captures shown behind the logo while the scene loads, in order.")]
+        public Texture2D[] photos;
+        [Min(1f)] public float photoSeconds=2.5f;
         Material ink;
         MenuLogoMotion logo;
         TextMeshPro word;
-        float shownFor;
+        float shownFor,photosUntil=float.PositiveInfinity;
         Vector3 logoHome;
         Camera overlay;
         public bool IsBusy {get;private set;}
@@ -63,6 +66,8 @@ namespace FlowState.Menu
                     AnimateLoading();
                     yield return null;
                 }
+                // Finish on the current capture: the scene activation freezes the frame and must not catch a crossfade.
+                photosUntil=(Mathf.Floor(shownFor/photoSeconds)+1)*photoSeconds;
                 for(float held=0;held<completedHoldSeconds;held+=Time.unscaledDeltaTime){AnimateLoading();yield return null;}
                 load.allowSceneActivation=true;
                 while(!load.isDone){AnimateLoading();yield return null;}
@@ -73,12 +78,13 @@ namespace FlowState.Menu
             yield return Wipe(1,0,option.transitionDuration*.9f);
             Destroy(gameObject);
         }
-        // The menu's own living logo, repainted over plain black at the lower left, with the word at the lower right.
+        // The menu's own living logo, repainted over the game captures at the lower left, with the word at the lower right.
         void BuildLoadingScreen()
         {
             var source=FindFirstObjectByType<MenuLogoMotion>();
             // Its own lens: the menu's changes with the shape of the window and made the logo outgrow its corner.
             overlay.orthographic=false;overlay.farClipPlane=40f;overlay.fieldOfView=38f;
+            ShowPhotos(0);
             if(source&&source.layers.Length>0)
             {
                 // The layers are built around the menu camera's resting place; here that place is this camera.
@@ -95,7 +101,7 @@ namespace FlowState.Menu
                 {
                     layer.gameObject.layer=inkPlane.gameObject.layer;
                     var paint=layer.material;
-                    // Above the black, which is itself drawn after everything else.
+                    // Above the captures, which are themselves drawn after everything else.
                     paint.renderQueue+=1400;
                     paint.SetVector("_HeroPosition",transform.position);
                     // The loading camera has no tonemapping to compensate.
@@ -111,6 +117,18 @@ namespace FlowState.Menu
             word.fontMaterial.renderQueue=4300;
             label.SetActive(false);
         }
+        const float PhotoFade=.45f,PhotoZoomPerSecond=.012f;
+        // Each capture drifts closer and dissolves into the next one; the list repeats if the load takes longer.
+        void ShowPhotos(float seconds)
+        {
+            if(photos==null||photos.Length==0)return;
+            int index=Mathf.FloorToInt(seconds/photoSeconds);float age=seconds-index*photoSeconds;
+            ink.SetTexture("_PhotoA",photos[Mathf.Max(0,index-1)%photos.Length]);
+            ink.SetTexture("_PhotoB",photos[index%photos.Length]);
+            ink.SetFloat("_ZoomA",1+PhotoZoomPerSecond*(age+photoSeconds));
+            ink.SetFloat("_ZoomB",1+PhotoZoomPerSecond*age);
+            ink.SetFloat("_Blend",index==0?1:Mathf.SmoothStep(0,1,age/PhotoFade));
+        }
         const float WordSize=4.1f,WordDistance=10f,WordCycle=2.4f;
         void AnimateLoading()
         {
@@ -120,6 +138,7 @@ namespace FlowState.Menu
         // Deterministic: any frame of the loading screen can be inspected directly.
         public void Evaluate(float seconds)
         {
+            ShowPhotos(Mathf.Min(seconds,photosUntil));
             // Both stay pinned to their corner at any aspect ratio.
             float slope=Mathf.Tan(overlay.fieldOfView*.5f*Mathf.Deg2Rad),half=WordDistance*slope;
             if(logo)

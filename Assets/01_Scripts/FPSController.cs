@@ -778,7 +778,7 @@ public partial class FPSController : MonoBehaviour
         if (!requirePaintableToEnterGraffiti)
             return true;
 
-        return graffitiRaycast == null || graffitiRaycast.CanDetectGraffitiSurface();
+        return graffitiRaycast == null || graffitiRaycast.TryFindWall(PaintEye, out _);
     }
 
     void HandleLook()
@@ -3421,6 +3421,8 @@ public partial class FPSController : MonoBehaviour
             animator.ResetTrigger(hash);
     }
 
+    Vector3 PaintEye => transform.TransformPoint(Vector3.up * firstPersonOffset.y);
+
     public void EnterGraffitiMode()
     {
         if (!GraffitiAvailable || (IsCrouched && !TrySetCrouched(false)))
@@ -3441,6 +3443,13 @@ public partial class FPSController : MonoBehaviour
 
         if (ledge && enteringNewMode)
             pitch = LedgePaintPitch;
+        else if (enteringNewMode && graffitiRaycast != null && graffitiRaycast.TryFindWall(PaintEye, out var wall))
+        {
+            // El cuerpo puede estar de espaldas: se da vuelta hacia el muro antes de mirar por sus ojos.
+            var view = Quaternion.LookRotation(wall - PaintEye).eulerAngles;
+            transform.rotation = Quaternion.Euler(0f, view.y, 0f);
+            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, view.x), graffitiMinPitch, graffitiMaxPitch);
+        }
 
         graffitiMode = true;
         if (enteringNewMode)

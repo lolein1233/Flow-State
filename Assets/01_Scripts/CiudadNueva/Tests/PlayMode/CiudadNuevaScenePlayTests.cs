@@ -925,6 +925,44 @@ public sealed class CiudadNuevaScenePlayTests
     }
 
     [UnityTest]
+    public IEnumerator EnteringGraffitiLooksAtTheWall()
+    {
+        yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
+        yield return null;
+        var mission = (Behaviour)Get("Misión 01 · Primera marca").GetComponent(Gameplay("ObraMission"));
+        var fps = Get("Player").GetComponent(Gameplay("FPSController"));
+        object Read(string name) => mission.GetType().GetField(name, Private).GetValue(mission);
+        var walls = (Collider[])Read("murosLibres");
+        var masks = (Renderer[])Read("mascarasMuros");
+        mission.enabled = false;
+        var type = fps.GetType();
+        type.GetField("canMove").SetValue(fps, true);
+        type.GetProperty("GraffitiAvailable").SetValue(fps, true);
+        var view = Camera.main.transform;
+        var wrong = new System.Collections.Generic.List<string>();
+        // Hacia dónde quedan el cuerpo y la cámara respecto del muro.
+        foreach (var (stands, looks) in new[] { (0f, 0f), (180f, 0f), (110f, 0f), (180f, 180f), (0f, 180f), (180f, 90f) })
+            for (int i = 0; i < 12; i += 3)
+            {
+                var face = -masks[i].transform.forward;
+                float yaw = Quaternion.LookRotation(-face).eulerAngles.y;
+                type.GetMethod("TeleportTo").Invoke(fps, new object[] { masks[i].transform.position + face * 1.9f, Quaternion.Euler(0, yaw + stands, 0) });
+                foreach (string name in new[] { "orbitYaw", "cameraYaw" }) type.GetField(name, Private).SetValue(fps, yaw + looks);
+                type.GetField("pitch", Private).SetValue(fps, 8f);
+                yield return new WaitForSeconds(.5f);
+                string what = masks[i].name + " cuerpo " + stands + " cámara " + looks;
+                if (!(bool)type.GetMethod("CanEnterGraffitiMode", Private).Invoke(fps, null)) { wrong.Add(what + ": la Q no entra"); continue; }
+                type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
+                yield return new WaitForSeconds(.6f);
+                if (!Physics.Raycast(view.position, view.forward, out var seen, 4, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || seen.collider != walls[i])
+                    wrong.Add(what + ": mira " + (seen.collider ? seen.collider.name : "al aire"));
+                type.GetMethod("ExitGraffitiMode").Invoke(fps, null);
+                yield return null;
+            }
+        Assert.IsEmpty(wrong, string.Join("\n", wrong));
+    }
+
+    [UnityTest]
     public IEnumerator MasksShowAndFadeWithTheTrail()
     {
         yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/02_Escenas/Obra_L01.unity", new LoadSceneParameters(LoadSceneMode.Single));
@@ -2829,6 +2867,9 @@ public sealed class CiudadNuevaScenePlayTests
         type.GetMethod("EnterGraffitiMode").Invoke(fps, null);
         yield return new WaitForSeconds(1.5f);
         var ui = painter.GetType().GetField("raycastUI").GetValue(painter);
+        Assert.AreEqual(wall, ((RaycastHit)ui.GetType().GetMethod("GetHit").Invoke(ui, null)).collider, "Entra mirando el muro");
+        // El barrido de abajo parte a la altura de los ojos.
+        type.GetField("pitch", Private).SetValue(fps, 0f);
         // La válvula necesita tiempo real por cuadro: a cientos de cuadros por segundo no alcanza a salir pintura.
         Time.captureDeltaTime = 1f / 60;
         for (int k = 0; k < 560; k++)

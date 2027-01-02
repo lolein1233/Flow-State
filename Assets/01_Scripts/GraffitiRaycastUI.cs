@@ -126,6 +126,35 @@ public class GraffitiRaycastUI : MonoBehaviour
             (fps == null || !fps.IsClimbing() && !fps.IsParkouring()));
     }
 
+    // A dónde mirar al entrar al modo graffiti: el muro que apuntaba la cámara o, si ese no queda a mano, el más cercano.
+    internal bool TryFindWall(Vector3 eye, out Vector3 point)
+    {
+        point = currentHit.point;
+        var contact = painter != null ? painter.ContactPainter : null;
+        if (contact == null) return canDetectGraffitiSurface;
+        float nearest = painter.MaximumPaintDistance;
+        if (canDetectGraffitiSurface)
+        {
+            // De frente y a la altura que se miraba; el punto exacto al final: la cámara va corrida hacia el hombro y quedaría en diagonal.
+            var square = Vector3.Project(point - eye, Vector3.ProjectOnPlane(currentHit.normal, Vector3.up));
+            foreach (var way in new[] { square + Vector3.up * (point.y - eye.y), square, point - eye })
+                if (contact.TryAim(new Ray(eye, way), nearest, out var aimed) && aimed.collider == currentHit.collider)
+                {
+                    point = aimed.point;
+                    return true;
+                }
+        }
+        bool found = canDetectGraffitiSurface;
+        for (int turn = 0; turn < 360; turn += 10)
+        {
+            if (!contact.TryAim(new Ray(eye, Quaternion.Euler(0f, turn, 0f) * Vector3.forward), nearest, out var near)) continue;
+            nearest = near.distance;
+            point = near.point;
+            found = true;
+        }
+        return found;
+    }
+
     public bool CanPaint() => canPaint;
     public bool CanDetectGraffitiSurface() => canDetectGraffitiSurface;
     public RaycastHit GetHit() => currentHit;
